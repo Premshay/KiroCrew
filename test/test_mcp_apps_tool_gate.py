@@ -82,9 +82,10 @@ def test_sage_dispatch_and_refusal(monkeypatch) -> None:
     assert "app disabled" in mcp_core._call_tool(SAGE, {"method": "GET", "path": "/runs"})
     assert calls == ["/api/apps/code-review-sage/runs"]
     assert SAGE not in _listed()
+    assert calls == ["/api/apps/code-review-sage/runs", "/api/app-tools/list"]
     result = mcp_core._call_tool(SAGE, {"method": "GET", "path": "/settings"})
     assert result.startswith("Error")
-    assert calls == ["/api/apps/code-review-sage/runs"]
+    assert calls == ["/api/apps/code-review-sage/runs", "/api/app-tools/list"]
 
 
 @pytest.mark.parametrize(

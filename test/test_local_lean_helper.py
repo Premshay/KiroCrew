@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from kiro_crew.acp.types import ACP_BACKEND_CLAUDE
+from kiro_crew.agent_sdk.drivers.acp import provider_label_for_backend
 from kiro_crew.context import ContextBuilder
 from kiro_crew.context_assembly import sections
 from kiro_crew.context_assembly.agent_spec import _read_prompt_file
@@ -220,7 +221,7 @@ def _resolve(builder: ContextBuilder, agent: str | None, session_key: str, is_cc
         project=None,
         mode="",
         session_key=session_key,
-        is_cc=is_cc,
+        provider_type=provider_label_for_backend(ACP_BACKEND_CLAUDE) if is_cc else None,
         private_owner=False,
         session_start=True,
     )

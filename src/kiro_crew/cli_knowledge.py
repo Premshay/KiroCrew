@@ -17,10 +17,12 @@ import json
 import logging
 import os
 import sys
+import time
 
 from kiro_crew.config import KiroCrewConfig, config_dir
 from kiro_crew.config.loader import build_provider_factory
 from kiro_crew.history import ConversationLog, HistoryConsolidator
+from kiro_crew.history_consolidation import _lease_holder_is_live
 from kiro_crew.knowledge import store as knowledge_store
 from kiro_crew.knowledge.dedup import dedup_sweep
 from kiro_crew.knowledge.store import KnowledgeStore
@@ -101,6 +103,10 @@ def _knowledge_evaluate(args) -> int:
 # The facade's logger, by name: records from here carry ``kiro_crew.cli``.
 logger = logging.getLogger("kiro_crew.cli")
 _MANUAL_CONSOLIDATION_AGENT = "kirocrew-consolidate-maintenance"
+
+# How often ``kirocrew consolidate`` re-reads a peer's consolidation lease while it
+# waits for that process to finish the session.
+_PEER_LEASE_POLL_SECS = 1.0
 
 
 def _knowledge_stats(args) -> int:
@@ -342,6 +348,28 @@ def _consolidate_cmd(args) -> None:
         consolidation_agent=_MANUAL_CONSOLIDATION_AGENT,
     )
 
+    async def _await_peer_consolidation(key: str) -> bool:
+        """Wait while another process holds *key*'s consolidation lease.
+
+        True when one did. The lease's own liveness test bounds the wait: a holder
+        that dies or stops renewing reads as free.
+        """
+
+        def _held() -> bool:
+            meta = conv_log.get_metadata(key)
+            return isinstance(meta, dict) and _lease_holder_is_live(meta, now=time.monotonic())
+
+        if not await asyncio.to_thread(_held):
+            return False
+        print(
+            f"  {key}: another Kiro Crew process is consolidating this session, "
+            "waiting for it to finish...",
+            flush=True,
+        )
+        while await asyncio.to_thread(_held):
+            await asyncio.sleep(_PEER_LEASE_POLL_SECS)
+        return True
+
     async def _run(keys: list[str]) -> int:
         # Keys that did not finish. Each one gets a single stderr line naming
         # the key and the outcome (an exception's type, never its message, which
@@ -365,20 +393,29 @@ def _consolidate_cmd(args) -> None:
                 # Flushed so a stderr outcome line lands after it in a combined log.
                 print(f"  {key}: consolidating {count} messages...", flush=True)
                 outcome = await consolidator.consolidate_now(key)
-                if not outcome.completed and not (
-                    outcome.status == "skipped" and outcome.detail == "sensitive session"
+                left = None
+                while outcome.status == "skipped" and outcome.detail == "consolidation refused":
+                    peer = await _await_peer_consolidation(key)
+                    left = await asyncio.to_thread(conv_log.unconsolidated_count, key)
+                    if not left or not peer:
+                        break
+                    outcome = await consolidator.consolidate_now(key)
+                    left = None
+                if left == 0:
+                    print(f"  {key}: consolidated by another Kiro Crew process")
+                    continue
+                # The command exits without an idle sweep. Check the persisted
+                # tail even if a pass reported success.
+                if left is None:
+                    left = await asyncio.to_thread(conv_log.unconsolidated_count, key)
+                if (
+                    not outcome.completed
+                    and not (outcome.status == "skipped" and outcome.detail == "sensitive session")
+                    and left
                 ):
                     print(f"  {key}: {outcome.describe()}", file=sys.stderr)
                     unfinished += 1
                     continue
-                # consolidate_now drains the tail over as many bounded passes as
-                # it takes, but it can stop short — a backoff armed part-way
-                # through, or a span it could not advance over. Report what the
-                # transcript says rather than the call's success flag: this
-                # process exits here, with no idle sweep behind it to finish a
-                # remainder, so a bare "done" would be the last word on messages
-                # nothing has read.
-                left = await asyncio.to_thread(conv_log.unconsolidated_count, key)
                 if left and _session_touched_sensitive(
                     await asyncio.to_thread(conv_log._read_messages, key)
                 ):

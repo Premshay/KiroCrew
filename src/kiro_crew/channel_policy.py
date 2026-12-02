@@ -80,6 +80,8 @@ CHANNEL_AGENT_BLOCKED_DISPATCH_TOOLS: tuple[str, ...] = (
     "register_hook",
     "pod_up",
     "pod_restart",
+    "pod_api",
+    "pod_provision_start",
 )
 
 # One tool on the same boundary cannot be held by NAME.  ``ops_mission_control_api``
@@ -220,6 +222,7 @@ CHANNEL_AGENT_BLOCKED_TOOLS: tuple[str, ...] = (
     "work_ask_record",
     "work_ledger_rebuild",
     "accept_eval",
+    "worker_capabilities",
 ) + CHANNEL_AGENT_BLOCKED_DISPATCH_TOOLS
 
 # Boundary-aware matcher: the tool name must stand alone in the rendered

@@ -1140,12 +1140,18 @@ class TestClaudeAutonomousReader:
             mcp_gateway_overlay=tmp_path / "missing",
         )
 
-        assert client._claude_session_meta()["claudeCode"]["options"] == {}
+        options = client._claude_session_meta()["claudeCode"]["options"]
+        assert options == {
+            "settings": {"permissions": {"ask": ["CronCreate", "CronDelete", "ScheduleWakeup"]}}
+        }
 
     def test_default_mcp_profile_keeps_existing_setting_sources(self, tmp_path):
         client = AcpClient(work_dir=tmp_path, acp_backend=ACP_BACKEND_CLAUDE)
 
-        assert client._claude_session_meta()["claudeCode"]["options"] == {}
+        options = client._claude_session_meta()["claudeCode"]["options"]
+        assert options == {
+            "settings": {"permissions": {"ask": ["CronCreate", "CronDelete", "ScheduleWakeup"]}}
+        }
 
     @pytest.mark.asyncio
     async def test_explicit_stub_is_not_injected_twice(self, tmp_path, monkeypatch):

@@ -7,14 +7,9 @@ cannot run on, the loader runs them on KAS instead and logs why
 the operator; this note is for the person, in the bell, and it opens the Agent
 Harness panel, which shows the same fact beside the picker.
 
-One Crew bot can also run on KAS on its own: its file sets something for its
-workers the harness it inherits cannot carry (worker tool limits, ``hooks``,
-``permissions``, ``toolsSettings``; ``crewmate_harness.worker_spec_forces_kas``). It gets its own note, which opens its
-page on the Bots page.
-
-Sent at gateway start and on every config change that touches either harness field,
-once per fact per process: the bell is not refilled on each reload, and a fact that
-stops holding and holds again is told again.
+Sent at gateway start and on changes to either harness field, once per fact per
+process. A cold start can also report an updated route on the bell bound at
+gateway start (:func:`bound_state`).
 
 A person whose unpinned Bots left KAS because they now follow the Settings harness
 (Claude Code, Codex, Pi) gets one more note, once per install (RFC
@@ -79,11 +74,11 @@ def fallback_notes(config: Any) -> list[dict[str, str]]:
             (
                 key,
                 {
-                    "title": f"Bots run on {used}, not {chosen}",
+                    "title": f"Bots use {used}, not {chosen}",
                     "body": (
-                        f"Your Agent Harness is {chosen}, which bots cannot run on. Bot "
-                        f"chats and the workers they open run on {used} instead. To choose "
-                        "another harness for a bot, set " + ROUTE
+                        f"Bots can't run on {chosen}, the agent picked in Settings → Agent "
+                        f"Harness. So bot chats, and the worker chats they start, use {used}. "
+                        "To give one bot a different agent, set " + ROUTE
                     ),
                     "url": NOTE_URL,
                 },
@@ -111,11 +106,11 @@ def fallback_notes(config: Any) -> list[dict[str, str]]:
                 (
                     key,
                     {
-                        "title": f"{crew} runs on {used}, not {inherited}",
+                        "title": f"{crew} uses {used}, not {inherited}",
                         "body": (
-                            f"{crew} uses settings {inherited} cannot carry ({fields}), "
-                            f"so its chat and workers run on {used}.{fix} To choose another "
-                            "harness, set " + ROUTE
+                            f"{crew}'s settings ask for things {inherited} can't do ({fields}). "
+                            f"So its chats and worker chats use {used}.{fix} To pick a "
+                            "different agent, set " + ROUTE
                         ),
                         "url": f"/members?member={quote(crew)}",
                     },
@@ -193,10 +188,11 @@ def _pin_fallback_notes(config: Any, holding: set[str]) -> list[tuple[str, dict[
             (
                 key,
                 {
-                    "title": f"{crew} runs on {used}, not {chosen}",
+                    "title": f"{crew} uses {used}, not {chosen}",
                     "body": (
-                        f"{crew} is pinned to {chosen}, which bots cannot run on, so its "
-                        f"chat and workers run on {used}. Pick another harness: set " + ROUTE
+                        f"{crew} is set to {chosen}, but bots can't run on {chosen}. So its "
+                        f"chats and worker chats use {used}. To pick a different agent, set "
+                        + ROUTE
                     ),
                     "url": f"/members?member={quote(crew)}",
                     # An error: the person picked this harness, and it is not used.
@@ -312,11 +308,11 @@ def moved_note(config: Any, crew: str) -> dict[str, str] | None:
         return None
     kas = harness_label("kas")
     return {
-        "title": f"Bots now run on {chosen}",
+        "title": f"Bots now use {chosen}",
         "body": (
-            f"A bot with no harness of its own now follows Settings → Agent Harness "
-            f"({chosen}), not {kas}. Its next turn starts a new conversation there. To "
-            f"keep a bot on {kas}, set it as " + ROUTE
+            f"Bots now use the agent picked in Settings → Agent Harness ({chosen}), "
+            f"not {kas}, unless a bot has its own agent set. A bot's next message starts "
+            f"a new conversation. To keep a bot on {kas}, set " + ROUTE
         ),
         "url": f"/members?member={quote(crew)}",
     }
@@ -338,9 +334,24 @@ async def deliver_moved(state: Any, config: Any, crew: str) -> bool:
 #: Strong reference to the boot delivery: the loop holds tasks weakly.
 _TASK: "asyncio.Task[int] | None" = None
 
+#: The bell :func:`schedule` was handed at gateway start, for the notes a Bot's
+#: cold start owes later (``crewmate_harness.refresh_session_verdict``). Kept here,
+#: not read from the Slack handler: that handler's copy is published only when
+#: Slack is enabled, so a gateway without Slack would ring none of them.
+_STATE: Any | None = None
+
 
 def schedule(state: Any) -> "asyncio.Task[int]":
-    """Run :func:`deliver` once in the background, at gateway start. Call on the loop."""
-    global _TASK
+    """Run :func:`deliver` once in the background, at gateway start. Call on the loop.
+
+    *state* is also what the cold-start notes ring on from then on (:func:`bound_state`).
+    """
+    global _STATE, _TASK
+    _STATE = state
     _TASK = asyncio.create_task(deliver(state), name="crewmate-harness-fallback-notice")
     return _TASK
+
+
+def bound_state() -> Any | None:
+    """The bell :func:`schedule` bound at gateway start; ``None`` before it ran."""
+    return _STATE

@@ -39,8 +39,18 @@ def test_the_current_deepseek_spec_denies_nothing() -> None:
 
 def test_web_team_and_subagent_tools_are_never_mapped() -> None:
     mapped = {tool for tools in DSH_BUILTINS_BY_KIRO_TOOL.values() for tool in tools}
-    for name in ("web_search", "web_fetch", "subagent", "subagent_fork", "send_message",
-                 "wait_agent", "list_agents", "team_task_create", "skill", "todo_write"):
+    for name in (
+        "web_search",
+        "web_fetch",
+        "subagent",
+        "subagent_fork",
+        "send_message",
+        "wait_agent",
+        "list_agents",
+        "team_task_create",
+        "skill",
+        "todo_write",
+    ):
         assert name not in mapped, name
     # A spec with neither web row nor use_subagent still keeps all of them.
     denied = dsh_agent_denied_builtin_tools(["fs_read"])
@@ -55,7 +65,13 @@ def test_a_spec_without_fs_write_denies_write_and_edit() -> None:
 def test_a_read_only_spec_denies_shell_and_writes_but_keeps_glob() -> None:
     """kiro-cli's fs_read also lists a directory, so it keeps glob (Claude's grant extra)."""
     assert dsh_agent_denied_builtin_tools(["fs_read"]) == (
-        "bash", "edit", "grep", "job_kill", "job_list", "job_output", "write",
+        "bash",
+        "edit",
+        "grep",
+        "job_kill",
+        "job_list",
+        "job_output",
+        "write",
     )
 
 
@@ -66,7 +82,10 @@ def test_unrestricted_or_malformed_lists_deny_nothing(tools: object) -> None:
 
 def test_kas_tags_map_like_their_rows() -> None:
     assert dsh_agent_denied_builtin_tools(["read", "write"]) == (
-        "bash", "job_kill", "job_list", "job_output",
+        "bash",
+        "job_kill",
+        "job_list",
+        "job_output",
     )
 
 
@@ -94,8 +113,11 @@ def _projection(monkeypatch, specs: dict[str, dict], agent: str):
 
     def fake_session_mcp_projection(name, **_kw):
         return SimpleNamespace(
-            disabled_tools=(), disabled_servers=frozenset(), zero_tools=False,
-            derived_spec_snapshot=None, agent_spec=specs.get(name),
+            disabled_tools=(),
+            disabled_servers=frozenset(),
+            zero_tools=False,
+            derived_spec_snapshot=None,
+            agent_spec=specs.get(name),
         )
 
     monkeypatch.setattr(mirror, "session_mcp_projection", fake_session_mcp_projection)
@@ -126,12 +148,21 @@ def _marker(denied: object) -> dict:
         "plugin": "kiro-crew-tool-gate",
         "nonce": "n1",
         "module": "/sealed/gate.mjs",
-        "approval": {"policy": "ask", "answerers": [
-            {"entry": "include:acp", "module": "@deepseek-ai/dsh-acp", "plugin": "acp"}]},
+        "approval": {
+            "policy": "ask",
+            "answerers": [
+                {"entry": "include:acp", "module": "@deepseek-ai/dsh-acp", "plugin": "acp"}
+            ],
+        },
         "tools": {"mode": "native"},
         "composition": {"entries": [], "tools": None},
-        "child_env": {"version": "0.2.2-rc.5", "names": [], "parent_missing": [],
-                      "child_visible": [], "error": None},
+        "child_env": {
+            "version": "0.2.2-rc.5",
+            "names": [],
+            "parent_missing": [],
+            "child_visible": [],
+            "error": None,
+        },
     }
     if denied is not _MISSING:
         marker["denied_tools"] = denied
@@ -249,7 +280,11 @@ def test_the_plugin_denies_the_set_and_reports_it(tmp_path, env, denied, reporte
     assert _NODE is not None
     done = subprocess.run(
         [_NODE, str(driver), _PLUGIN.as_uri(), str(marker), env],
-        capture_output=True, text=True, timeout=60, check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=False,
     )
     assert done.returncode == 0, done.stderr
     out = json.loads(done.stdout)

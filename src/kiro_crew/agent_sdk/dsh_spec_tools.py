@@ -25,7 +25,11 @@ from collections.abc import Mapping
 from kiro_crew.agent_sdk.claude_worker_tools import excluded_builtin_rows
 from kiro_crew.platform.tool_names import _ALL_BUILTINS_REFS
 
-__all__ = ["DSH_BUILTINS_BY_KIRO_TOOL", "dsh_agent_denied_builtin_tools", "dsh_session_denied_builtin_tools"]
+__all__ = [
+    "DSH_BUILTINS_BY_KIRO_TOOL",
+    "dsh_agent_denied_builtin_tools",
+    "dsh_session_denied_builtin_tools",
+]
 
 #: kiro-cli row -> every dsh 0.2.2 built-in that does its job.
 DSH_BUILTINS_BY_KIRO_TOOL: Mapping[str, tuple[str, ...]] = {
@@ -61,7 +65,9 @@ def dsh_agent_denied_builtin_tools(tools: object) -> tuple[str, ...]:
     )
 
 
-def dsh_session_denied_builtin_tools(agent: str | None, spec: object, session_key: str) -> tuple[str, ...]:
+def dsh_session_denied_builtin_tools(
+    agent: str | None, spec: object, session_key: str
+) -> tuple[str, ...]:
     """The denied set for one DeepSeek session, with Claude's carve-outs.
 
     *spec* is the spec the session's projection read. A workspace alias without a

@@ -40,6 +40,7 @@
             "welcome_message": "",
             "running": false,
             "admission_queued": false,
+            "run_started_ts": null,
             "wake_starting": false,
             "turn": 0,
             "turn_gen": "<turn_gen:1>",
@@ -315,6 +316,7 @@
             "welcome_message": "",
             "running": false,
             "admission_queued": false,
+            "run_started_ts": null,
             "wake_starting": false,
             "turn": 0,
             "turn_gen": "<turn_gen:1>",
@@ -454,6 +456,14 @@
         "data": {
           "kinds": [
             "turn_end"
+          ]
+        }
+      },
+      {
+        "type": "refresh",
+        "data": {
+          "kinds": [
+            "agents"
           ]
         }
       }

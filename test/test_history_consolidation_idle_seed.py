@@ -82,7 +82,7 @@ def _restarted(
 async def _sweep_after_seed(consolidator: HistoryConsolidator) -> list[str]:
     started: list[str] = []
 
-    async def fake_consolidate(key: str, include_history: bool = True) -> None:
+    async def fake_consolidate(key: str, include_history: bool = True, **_kw: object) -> None:
         started.append(key)
         consolidator._running.discard(key)
 
@@ -160,7 +160,7 @@ async def test_a_seeded_backlog_drains_a_few_per_sweep_without_starving(tmp_path
     def counts(key: str) -> tuple[int, int]:
         return (3, 3)
 
-    async def fake_consolidate(key: str, include_history: bool = True) -> None:
+    async def fake_consolidate(key: str, include_history: bool = True, **_kw: object) -> None:
         started.append(key)
         consolidator._running.discard(key)
 
@@ -248,7 +248,7 @@ async def test_a_refused_seed_is_kept_without_a_completion_throttle(tmp_path):
     consolidator._last_activity[LIVE] = 0.0
     consolidator._seeded_keys.add(LIVE)
 
-    async def refuse(key: str, include_history: bool = True) -> object:
+    async def refuse(key: str, include_history: bool = True, **_kw: object) -> object:
         consolidator._running.discard(key)  # as the real ``finally`` does
         return _CONSOLIDATION_REFUSED
 
@@ -443,7 +443,7 @@ async def test_a_row_written_after_a_clean_read_is_swept(tmp_path, writer):
     reads, fake = await _sweep(consolidator, log)
 
     assert reads == [key]
-    fake.assert_awaited_once_with(key, include_history=True)
+    fake.assert_awaited_once_with(key, include_history=True, defer_unattended=True)
 
 
 @pytest.mark.asyncio
@@ -458,7 +458,7 @@ async def test_a_row_that_lands_during_the_read_is_swept_next(tmp_path):
     reads, fake = await _sweep(consolidator, log)
 
     assert reads == [key]
-    fake.assert_awaited_once_with(key, include_history=True)
+    fake.assert_awaited_once_with(key, include_history=True, defer_unattended=True)
 
 
 @pytest.mark.asyncio
@@ -478,7 +478,7 @@ async def test_a_marker_reset_that_keeps_size_and_mtime_is_swept(tmp_path):
     reads, fake = await _sweep(consolidator, log)
 
     assert reads == [key]
-    fake.assert_awaited_once_with(key, include_history=True)
+    fake.assert_awaited_once_with(key, include_history=True, defer_unattended=True)
 
 
 @pytest.mark.asyncio
@@ -502,7 +502,7 @@ async def test_an_idle_session_with_rows_left_stays_tracked(tmp_path):
 
     first, fake = await _sweep(consolidator, log)  # the stub leaves its rows unconsolidated
     second, _ = await _sweep(consolidator, log)  # inside the pass's idle window: not counted
-    fake.assert_awaited_once_with(key, include_history=True)
+    fake.assert_awaited_once_with(key, include_history=True, defer_unattended=True)
     assert first == [key] and second == []
     assert key in consolidator._last_activity and key not in consolidator._idle_clean
 
@@ -511,7 +511,7 @@ async def test_an_idle_session_with_rows_left_stays_tracked(tmp_path):
     third, again = await _sweep(consolidator, log)
 
     assert third == [key]  # rows left: never stamped clean, so counted again
-    again.assert_awaited_once_with(key, include_history=True)
+    again.assert_awaited_once_with(key, include_history=True, defer_unattended=True)
 
 
 _IDLE_RECORDS = ("_last_activity", "_seeded_keys", "_history_consolidated", "_idle_clean")
@@ -658,7 +658,7 @@ async def test_a_seed_with_nothing_left_still_goes_to_consolidate(tmp_path):
     reads, fake = await _sweep(consolidator, log)
 
     assert reads == []  # a seed is never read on the loop
-    fake.assert_awaited_once_with(LIVE, include_history=True)
+    fake.assert_awaited_once_with(LIVE, include_history=True, defer_unattended=True)
     assert LIVE in consolidator._last_activity  # only ``_consolidate`` drops a finished seed
 
 

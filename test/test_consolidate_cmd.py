@@ -141,7 +141,9 @@ class TestConsolidateCmd:
 
         mock_consolidator = mock_consolidator_cls.return_value
         mock_consolidator.consolidate_now = AsyncMock(
-            side_effect=_draining(mock_log, ConsolidationOutcome("consolidated", old_offset=0, new_offset=3))
+            side_effect=_draining(
+                mock_log, ConsolidationOutcome("consolidated", old_offset=0, new_offset=3)
+            )
         )
 
         from kiro_crew.cli import _consolidate_cmd
@@ -219,7 +221,9 @@ class TestConsolidateCmd:
 
         mock_consolidator = mock_consolidator_cls.return_value
         mock_consolidator.consolidate_now = AsyncMock(
-            side_effect=_draining(mock_log, ConsolidationOutcome("consolidated", old_offset=12, new_offset=19))
+            side_effect=_draining(
+                mock_log, ConsolidationOutcome("consolidated", old_offset=12, new_offset=19)
+            )
         )
 
         from kiro_crew.cli import _consolidate_cmd
@@ -345,7 +349,9 @@ class TestConsolidateCmd:
         mock_log._dir = sessions_dir
         mock_log.unconsolidated_count.return_value = 1
         mock_consolidator_cls.return_value.consolidate_now = AsyncMock(
-            side_effect=_draining(mock_log, ConsolidationOutcome("consolidated", old_offset=0, new_offset=1))
+            side_effect=_draining(
+                mock_log, ConsolidationOutcome("consolidated", old_offset=0, new_offset=1)
+            )
         )
 
         from kiro_crew.cli import _consolidate_cmd
@@ -388,6 +394,7 @@ class TestOnSessionExpire:
         sm._sessions["expired-key"] = sess
 
         import asyncio
+
         asyncio.run(sm._expire_idle(60))
 
         callback.assert_called_once_with("expired-key")
@@ -413,6 +420,7 @@ class TestOnSessionExpire:
         sm._sessions["expired-key"] = sess
 
         import asyncio
+
         asyncio.run(sm._expire_idle(60))
 
         # reset still called despite callback failure
@@ -504,9 +512,16 @@ class TestConsolidateCmdExceptionPath:
     @patch("kiro_crew.cli.ConversationLog")
     @patch("kiro_crew.cli.KiroCrewConfig")
     def test_consolidate_all_reports_each_failed_key_and_exits_1(
-        self, mock_cfg_cls, mock_log_cls, mock_consolidator_cls,
-        mock_mem_cls, mock_sess_cls, mock_skills_cls, mock_sel,
-        tmp_path, capsys,
+        self,
+        mock_cfg_cls,
+        mock_log_cls,
+        mock_consolidator_cls,
+        mock_mem_cls,
+        mock_sess_cls,
+        mock_skills_cls,
+        mock_sel,
+        tmp_path,
+        capsys,
     ):
         """One failed key in an --all run is named on stderr and fails the run.
 
@@ -553,9 +568,16 @@ class TestConsolidateCmdExceptionPath:
     @patch("kiro_crew.cli.ConversationLog")
     @patch("kiro_crew.cli.KiroCrewConfig")
     def test_consolidate_finished_and_skipped_keys_exit_0(
-        self, mock_cfg_cls, mock_log_cls, mock_consolidator_cls,
-        mock_mem_cls, mock_sess_cls, mock_skills_cls, mock_sel,
-        tmp_path, capsys,
+        self,
+        mock_cfg_cls,
+        mock_log_cls,
+        mock_consolidator_cls,
+        mock_mem_cls,
+        mock_sess_cls,
+        mock_skills_cls,
+        mock_sel,
+        tmp_path,
+        capsys,
     ):
         """A key that finishes and a key with nothing to do keep today's output."""
         sessions_dir = self._make_session_file(tmp_path, "good")
@@ -585,9 +607,16 @@ class TestConsolidateCmdExceptionPath:
     @patch("kiro_crew.cli.ConversationLog")
     @patch("kiro_crew.cli.KiroCrewConfig")
     def test_consolidate_sensitive_session_skip_exits_0(
-        self, mock_cfg_cls, mock_log_cls, mock_consolidator_cls,
-        mock_mem_cls, mock_sess_cls, mock_skills_cls, mock_sel,
-        tmp_path, capsys,
+        self,
+        mock_cfg_cls,
+        mock_log_cls,
+        mock_consolidator_cls,
+        mock_mem_cls,
+        mock_sess_cls,
+        mock_skills_cls,
+        mock_sel,
+        tmp_path,
+        capsys,
     ):
         """consolidate_now's deliberate sensitive-session skip is a skip, not a failure.
 
@@ -680,6 +709,7 @@ class TestExpireIdleSelFailure:
         sm._sessions["expired-cb"] = sess
 
         import asyncio
+
         asyncio.run(sm._expire_idle(60))
 
         callback.assert_called_once_with("expired-cb")
@@ -704,7 +734,11 @@ def test_refused_consolidation_cli_does_not_claim_zero_spend(capsys):
         patch("kiro_crew.cli.HistoryConsolidator") as consolidator,
     ):
         log.return_value.unconsolidated_count.return_value = 3
-        consolidator.return_value.consolidate_now = AsyncMock(return_value=ConsolidationOutcome("failed", detail="no completed pass recorded", complete=False))
+        consolidator.return_value.consolidate_now = AsyncMock(
+            return_value=ConsolidationOutcome(
+                "failed", detail="no completed pass recorded", complete=False
+            )
+        )
         with pytest.raises(SystemExit) as exit_info:
             _consolidate_cmd(argparse.Namespace(session_key="test_session", consolidate_all=False))
     assert exit_info.value.code == 1
@@ -734,6 +768,111 @@ def test_the_store_is_closed_when_a_key_fails(fake_vector_store):
         with pytest.raises(SystemExit):
             _consolidate_cmd(argparse.Namespace(session_key="test_session", consolidate_all=False))
     fake_vector_store.return_value.close.assert_called_once_with()
+
+
+def _peer_run(consolidate_now, live, counts):
+    """Run ``kirocrew consolidate test_session`` with a peer's lease read as *live*.
+
+    *live* gives one liveness answer per lease read and *counts* one tail count
+    per read; returns the exit code.
+    """
+    from kiro_crew.cli import _consolidate_cmd
+
+    exit_code = 0
+    with (
+        patch("kiro_crew.cli.sel"),
+        patch("kiro_crew.cli.SkillsLoader"),
+        patch("kiro_crew.cli.SessionManager"),
+        patch("kiro_crew.cli.MemoryStore"),
+        patch("kiro_crew.cli.KiroCrewConfig"),
+        patch("kiro_crew.cli.build_provider_factory"),
+        patch("kiro_crew.cli._PEER_LEASE_POLL_SECS", 0),
+        patch("kiro_crew.cli._lease_holder_is_live", side_effect=live),
+        patch("kiro_crew.cli.ConversationLog") as log,
+        patch("kiro_crew.cli.HistoryConsolidator") as consolidator,
+    ):
+        log.return_value.unconsolidated_count.side_effect = counts
+        log.return_value.get_metadata.return_value = {"consolidation_lease_pid": 4242}
+        consolidator.return_value.consolidate_now = consolidate_now
+        try:
+            _consolidate_cmd(argparse.Namespace(session_key="test_session", consolidate_all=False))
+        except SystemExit as exc:
+            exit_code = exc.code
+    return exit_code
+
+
+@pytest.mark.usefixtures("fake_vector_store")
+def test_a_session_a_peer_consolidated_exits_0(capsys):
+    """A pass refused while another process held the lease, which then drained
+    the session, is nothing left to do, not a failure."""
+    consolidate_now = AsyncMock(
+        return_value=ConsolidationOutcome("skipped", detail="consolidation refused")
+    )
+    code = _peer_run(consolidate_now, live=[True, True, False], counts=[3, 0])
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "another Kiro Crew process is consolidating this session" in captured.out
+    assert "test_session: consolidated by another Kiro Crew process" in captured.out
+    assert captured.err == ""
+    consolidate_now.assert_awaited_once()
+
+
+@pytest.mark.usefixtures("fake_vector_store")
+def test_a_peer_that_finished_before_the_lease_read_still_exits_0(capsys):
+    consolidate_now = AsyncMock(
+        return_value=ConsolidationOutcome("skipped", detail="consolidation refused")
+    )
+    code = _peer_run(consolidate_now, live=[False], counts=[3, 0])
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "waiting" not in captured.out
+    assert "test_session: consolidated by another Kiro Crew process" in captured.out
+    assert captured.err == ""
+
+
+@pytest.mark.usefixtures("fake_vector_store")
+def test_a_remainder_a_peer_left_gets_one_more_pass(capsys):
+    consolidate_now = AsyncMock(
+        side_effect=[
+            ConsolidationOutcome("skipped", detail="consolidation refused"),
+            ConsolidationOutcome("consolidated"),
+        ]
+    )
+    code = _peer_run(consolidate_now, live=[True, False], counts=[5, 2, 0])
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "test_session: done ✓" in captured.out
+    assert consolidate_now.await_count == 2
+
+
+@pytest.mark.usefixtures("fake_vector_store")
+def test_a_retry_that_loses_to_a_peer_which_drains_the_rest_exits_0(capsys):
+    consolidate_now = AsyncMock(
+        side_effect=[ConsolidationOutcome("skipped", detail="consolidation refused")] * 2
+    )
+    code = _peer_run(consolidate_now, live=[True, False, True, False], counts=[5, 2, 0])
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "test_session: consolidated by another Kiro Crew process" in captured.out
+    assert captured.err == ""
+    assert consolidate_now.await_count == 2
+
+
+@pytest.mark.usefixtures("fake_vector_store")
+def test_a_refusal_with_no_peer_and_a_tail_still_exits_1(capsys):
+    consolidate_now = AsyncMock(
+        return_value=ConsolidationOutcome("skipped", detail="consolidation refused")
+    )
+    code = _peer_run(consolidate_now, live=[False], counts=[3, 3])
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "test_session: skipped: consolidation refused" in captured.err
+    consolidate_now.assert_awaited_once()
 
 
 def _consolidate_with_reply(key: str, reply: dict) -> None:

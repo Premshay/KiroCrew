@@ -24,4 +24,5 @@ COMMON_LANGUAGE_CODES: tuple[str, ...] = (
     "zh-CN",
     "vi-VN",
     "he-IL",
+    "hi-IN",
 )

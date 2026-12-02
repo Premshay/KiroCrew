@@ -31,6 +31,7 @@ import ChannelPage from '../pages/ChannelPage'
 import { renderWithProviders } from './helpers'
 import { api } from '../api/client'
 import { useIsTouchDevice } from '../hooks/useIsTouchDevice'
+import { pressMouse } from './mousePress'
 
 vi.mock('../api/client')
 // SimpleSelect picks a native control on touch devices and a Radix popup
@@ -526,10 +527,10 @@ describe('ChannelPage — agents sidebar', () => {
     await userEvent.click(screen.getByText('mention'))
     const menu = await screen.findByRole('menu')
 
-    fireEvent.mouseDown(menu)
+    pressMouse(menu)
     expect(screen.getByRole('menu')).toBeInTheDocument()
 
-    fireEvent.mouseDown(document.body)
+    pressMouse(document.body)
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
   })
 

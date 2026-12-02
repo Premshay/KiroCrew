@@ -43,7 +43,7 @@ from kiro_crew.agent_sdk.backends import (
 #: the array is the only channel CREW has onto the session's MCP surface (the harness
 #: mounts what its own user- and project-scope ``mcpServers`` and plugins declare
 #: beside it): an empty one means the harness works while every Crew tool is
-#: silently absent. The round trip is recorded live on claude-agent-acp 0.94.0
+#: silently absent. The round trip is recorded live on claude-agent-acp 0.107.0
 #: (``test/fixtures/acp_frames/claude/mcp-stdio-mount-live.jsonl``): one element
 #: shaped by ``_acp_server_entry`` mounted, and its tool ran as
 #: ``mcp__crew-probe__crew_probe_echo`` after a ``session/request_permission``.
@@ -399,7 +399,7 @@ ACP_BACKENDS_UNASKED_NATIVE_TOOLS = frozenset({ACP_BACKEND_ANTIGRAVITY, ACP_BACK
 # empty (``refuse_claude_zero_tool_mounts``), and an adapter below
 # ``CLAUDE_ACP_SETTING_SOURCES_MIN_VERSION`` is stopped before its first prompt.
 # Membership also binds ``_deny_zero_tools``, for any request that still arrives.
-# Measured on claude-agent-acp 0.94.0, and the same on 0.93.0 (the installers' pin):
+# Measured on claude-agent-acp 0.107.0, the installers' pin:
 # ``test/fixtures/acp_frames/claude/zero-tools-refused-live.jsonl``. With a project
 # allow rule for Bash, Write and WebFetch in force, a prompt asking for all three
 # raised no ``tool_call`` and no permission request and nothing reached the disk;
@@ -465,13 +465,17 @@ ACP_BACKENDS_HONOR_ZERO_TOOL_BAN = (
 # client id, redirect URI and scopes a Connections provider writes). Only kiro-cli
 # reads it: it loads the entry from the agent file it was launched with. KAS takes
 # its agents over ``_meta.kiro.customAgents``; from engine 0.66.104 that schema keeps
-# a public client's ``clientId`` and ``redirectUri`` (``kas_engine_features.carry_oauth``),
-# but a confidential client's block, one naming ``clientSecret``, is withheld on
-# every engine. Every pre-registered Connections provider is confidential, so KAS
-# is not a member until Crew sends the secret through
-# ``_kiro/mcp/oauth/setClientSecret``. A backend joins only once its own path carries
-# the block to the engine; until then the Connections page marks those providers
-# kiro-cli only.
+# a public client's ``clientId`` and ``redirectUri`` (``kas_engine_features.carry_oauth``).
+# A confidential client's block, one naming ``clientSecret``, reaches only an engine
+# that announced ``mcpOAuthClientSecret`` (0.66.135, and only when Crew declared
+# ``secretStorage``, i.e. ``agent.kas_persist_mcp_sign_in``): Crew sends the block
+# without the secret and the secret through ``_kiro/mcp/oauth/setClientSecret``
+# (``kas_client_secret``). Every pre-registered Connections provider is
+# confidential, and this set is read where no engine is running yet (the
+# Connections page): which engine a KAS chat gets, and whether it announces the
+# flag, is known only once it starts. So KAS stays out, and the page keeps marking
+# those providers kiro-cli only rather than offer a sign-in an older engine cannot
+# finish. A backend joins only once every engine its path runs carries the block.
 ACP_BACKENDS_REMOTE_MCP_OAUTH = frozenset({ACP_BACKEND_KIRO})
 
 # Backends whose sessions reach a Crew-owned Connection (``crew_oauth`` preview)
@@ -676,7 +680,7 @@ ACP_BACKENDS_MCP_WIRE_REINJECT = frozenset({ACP_BACKEND_KAS})
 # process. A SECOND process launched with a changed ``--mcp-config`` and sent
 # ``session/load`` of the same id (empty array) replays the saved conversation,
 # answers ``{}``, and its next turn sees the new set with the earlier turns kept.
-# Captured live on Strands CLI 0.2.3:
+# Captured live on Strands CLI 0.6.0:
 # ``test/fixtures/acp_frames/strands/mcp-relaunch-add-live.jsonl`` (a server
 # added: its tool is offered and completes) and ``mcp-relaunch-remove-live.jsonl``
 # (a server withdrawn: its tool is absent from the offer). Crew performs the relaunch
@@ -722,7 +726,7 @@ ACP_BACKENDS_TEMPLATE_ADDITIONS_AT_SPAWN = frozenset(
 # shared translation resolves its spec with adds them when the mirror asks
 # (``session_mcp.session_mcp_projection``), through the helper kiro-cli's skill view
 # and KAS apply on their own paths (``acp.default_crew_servers``). These mirrors
-# mount a server whole and apply no ``excludedTools``, so the helper adds no app
+# mount a server whole and apply no per-tool ``excludedTools``, so the helper adds no app
 # server here and leaves out a default one an ``excludedTools`` entry may reach.
 # Measured on claude-agent-acp 0.94.0 and codex-acp 2.3.0: a custom agent's chat
 # called ``cron_list`` and ``artifact_list`` as Crew's default agent's did (on

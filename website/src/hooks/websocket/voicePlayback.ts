@@ -11,6 +11,7 @@ import { setVoiceBusy, setVoicePlaying, setVoicePreparing, setVoicePaused, setVo
 import { api } from '../../api/client'
 import { VoicePcmPlayer, voiceBoundary, createVoiceRequestId } from '../../lib/voicePlayback'
 import { reportVoiceFailure } from '../../lib/voiceFailure'
+import { voiceSpeedMultiplier } from '../../lib/voiceSpeed'
 import { speakOnClient, stopClientSpeech, pauseClientSpeech, resumeClientSpeech, clientSpeechAvailable } from '../../lib/clientSpeech'
 import { opensTurn } from '../../pages/chat/RecoveryCard'
 import type { ChatMessage } from '../../types'
@@ -121,6 +122,7 @@ export function useVoicePlayback(dispatch: AppDispatch): VoicePlayback {
   const activeAudioRef = useRef<HTMLAudioElement | null>(null)
   const playAttemptRef = useRef(0)
   const autoSpeakRef = useRef(false)
+  const speechRateRef = useRef<string | undefined>(undefined)
   // Speech offsets belong to one concrete message. A segment for another slot
   // must not reset the active message, and a new post-tool segment must start
   // from zero even while the previous message remains in the transcript.
@@ -203,6 +205,7 @@ export function useVoicePlayback(dispatch: AppDispatch): VoicePlayback {
           updateVoiceBusy()
         },
         onError: failCode => reportVoiceFailure({ slot, code: failCode }),
+        rate: voiceSpeedMultiplier(speechRateRef.current),
       })
       if (started) {
         clientSpeakingRef.current = true
@@ -472,7 +475,11 @@ export function useVoicePlayback(dispatch: AppDispatch): VoicePlayback {
     // Caches the configured preference without overriding a live hands-free
     // conversation.
     const refreshAutoSpeak = () => {
-      api.voiceConfig().then(c => { configuredAutoSpeakRef.current = !!c.autoSpeak; updateAutoSpeak() }).catch(() => {})
+      api.voiceConfig().then(c => {
+        configuredAutoSpeakRef.current = !!c.autoSpeak
+        speechRateRef.current = c.rate
+        updateAutoSpeak()
+      }).catch(() => {})
     }
 
     const resetForNewTurn = () => {
@@ -620,7 +627,9 @@ export function useVoicePlayback(dispatch: AppDispatch): VoicePlayback {
         }
         const onVoiceConfigChanged = (e: Event) => {
           const detail = (e as CustomEvent).detail
-          configuredAutoSpeakRef.current = !!detail?.autoSpeak
+          if (typeof detail?.rate === 'string') speechRateRef.current = detail.rate
+          if (!detail || !('autoSpeak' in detail)) return
+          configuredAutoSpeakRef.current = !!detail.autoSpeak
           updateAutoSpeak()
           // Checked AFTER updateAutoSpeak: hands-free can still hold auto-speak on
           // when the configured setting alone goes off, and stopping then would cut

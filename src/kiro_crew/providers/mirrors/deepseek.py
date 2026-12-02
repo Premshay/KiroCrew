@@ -92,7 +92,9 @@ def deepseek_projection(
         zero_tools=projection.zero_tools,
         derived_spec_snapshot=projection.derived_spec_snapshot,
         agent_spec=projection.agent_spec,
-        denied_builtin_tools=dsh_session_denied_builtin_tools(agent, projection.agent_spec, session_key),
+        denied_builtin_tools=dsh_session_denied_builtin_tools(
+            agent, projection.agent_spec, session_key
+        ),
     )
 
 

@@ -967,7 +967,9 @@ async def routed_spawn(
             cands, brief, health, groups=context_groups, pinned=pinned_groups, backends=backends
         )
         if too_big:
-            logger.info("spawn.route %s: local roles not offered (window too small): %s", route_id, too_big)
+            logger.info(
+                "spawn.route %s: local roles not offered (window too small): %s", route_id, too_big
+            )
         if not cands:
             return _refusal(route_id, offered, outs, exclude_vendors, too_big=too_big)
         if allow_default_effort:

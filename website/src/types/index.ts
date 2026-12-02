@@ -25,6 +25,8 @@ export type {
   RemoteCrewCapabilities,
   InstanceVersionRow,
   InstanceVersions,
+  InstanceBotsRow,
+  InstanceBots,
   RemoteUpdateJob,
 } from './index.gateway'
 export type {
@@ -62,6 +64,7 @@ export type {
   McpCustomSpecResponse,
   McpScopePresence,
   McpTempRefusal,
+  McpHarnessSignInUnused,
   McpKasChatSignIn,
   McpServer,
   McpApplyChange,
@@ -126,6 +129,7 @@ export type {
   IssueComment,
   SourceProviderId,
   IssueLinkedChange,
+  IssueCustomField,
   IssueReactions,
   IssueSource,
   IssueSearchProvider,
