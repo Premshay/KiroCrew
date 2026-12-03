@@ -315,7 +315,7 @@ class RunEventCoordinator(ManagerComponent):
         _sel().log_api_access(
             caller=info.parent_session_key or f"subagent:{info.id}",
             operation="subagent.spawn_route",
-            outcome="ok",
+            outcome="default" if routed.get("default") else "ok",
             source="subagent",
             resources=(
                 f"subagent_id={info.id},model={routed['model']},tier={routed.get('tier')},"
