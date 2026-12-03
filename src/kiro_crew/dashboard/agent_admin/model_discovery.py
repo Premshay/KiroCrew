@@ -48,11 +48,16 @@ async def _discover_agent_models(
     """Discover models once and always release the ephemeral provider ourselves."""
     key = f"dashboard:model-discovery:{name}" + (f":{backend}" if backend is not None else "")
     try:
-        pending = (
-            state.sessions.get_or_create(key, agent=name, backend_override=backend)
-            if backend is not None
-            else state.sessions.get_or_create(key, agent=name)
-        )
+        # ``crew_agent=""`` starts the probe in the template namespace, not as the
+        # crewmate. It runs no turn, so it needs none of the member's saved
+        # capabilities, and it has no member execution record to confirm them
+        # against: as the crewmate, an enrolled member's probe always failed
+        # ``capability_runtime_unverified``. The crew name still selects the spec
+        # and the engine row, as before.
+        kwargs: dict[str, Any] = {"crew_agent": ""}
+        if backend is not None:
+            kwargs["backend_override"] = backend
+        pending = state.sessions.get_or_create(key, agent=name, **kwargs)
         provider, _is_new, _resumed = await asyncio.wait_for(pending, timeout=30)
         available = await provider.discover_models()
         efforts: list[str] = getattr(provider, "get_valid_effort_levels", lambda: [])()

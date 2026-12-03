@@ -69,12 +69,12 @@ async def test_native_pin_overrides_managed_template_policy_and_separates_cache(
             first = await client.get("/api/agents/codex/models")
             assert first.status == 200
             assert (await first.json())["models"][0]["modelId"] == "native-codex"
-            assert sessions.kwargs == {"backend_override": "codex"}
+            assert sessions.kwargs == {"crew_agent": "", "backend_override": "codex"}
             cfg.agents["codex"].acp_backend = "claude"
             second = await client.get("/api/agents/codex/models")
             assert second.status == 200
             assert (await second.json())["models"][0]["modelId"] == "native-claude"
-            assert sessions.kwargs == {"backend_override": "claude"}
+            assert sessions.kwargs == {"crew_agent": "", "backend_override": "claude"}
     assert provider.discover_models.await_count == 2
     assert sessions.destroy.await_count == 2
     from kiro_crew.dashboard.handlers.agents import _cached_agent_advertised_ids
@@ -130,6 +130,10 @@ async def test_live_model_discovery_returns_advertised_subscription_models():
             }
 
     assert sessions.agent == "codex"
+    # The probe runs no turn, so it starts in the template namespace: as the
+    # crewmate, an enrolled member's saved capabilities could never be confirmed
+    # on it and every probe failed ``capability_runtime_unverified``.
+    assert sessions.kwargs == {"crew_agent": ""}
     provider.discover_models.assert_awaited_once()
     sessions.release.assert_called_once_with("dashboard:model-discovery:codex")
     sessions.destroy.assert_awaited_once_with("dashboard:model-discovery:codex")
