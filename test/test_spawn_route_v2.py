@@ -940,3 +940,65 @@ class TestDeepSeekRoutedEffort:
         got = self._route(allow_default_effort=False)
         assert got["effort"] == ""
         assert all("effort" not in c for c in oracle.states[0]["candidates"])
+
+
+class TestCarbonStaysBehindNeon:
+    """Carbon is never a default, a fallback or offered while Neon is usable."""
+
+    @staticmethod
+    def _carbon_tiers(vendor, config=None):
+        tiers = _fake_tiers(vendor, config)
+        if vendor == "antigravity":
+            tiers = {**tiers, "top": ["gemini-4-carbon-high"]}
+        return tiers
+
+    @staticmethod
+    def _route(
+        brief="Read-only census of the brief.", agent="crew-antigravity", vendor="antigravity"
+    ):
+        return asyncio.run(
+            sr.routed_spawn(brief, agent=agent, start_vendor=vendor, cross_vendor=False)
+        )
+
+    def test_unpinned_antigravity_with_no_pick_runs_hydrogen_medium(self, routed_env, monkeypatch):
+        routed_env(_Oracle("nonexistent/key"))
+        monkeypatch.setattr(sr, "effective_tiers", self._carbon_tiers)
+        got = self._route()
+        assert got is not None and got["default"] is True
+        assert (got["vendor"], got["model"], got["backend"]) == (
+            "antigravity",
+            "gemini-4-hydrogen-medium",
+            "",
+        )
+        assert "antigravity default" in sr.reason_line(got)
+
+    def test_no_candidates_still_takes_the_default(self, routed_env, monkeypatch):
+        routed_env(_Oracle("antigravity/top/0"))
+        monkeypatch.setattr(sr, "effective_tiers", lambda vendor, config=None: {})
+        assert self._route()["model"] == "gemini-4-hydrogen-medium"
+
+    def test_other_vendors_keep_the_seat_default(self, routed_env):
+        routed_env(_Oracle("nonexistent/key"))
+        assert self._route(agent="crew-claude", vendor="claude") is None
+
+    def test_carbon_is_not_offered_while_neon_is(self, routed_env, monkeypatch):
+        oracle = routed_env(_Oracle("antigravity/large/0"))
+        monkeypatch.setattr(sr, "effective_tiers", self._carbon_tiers)
+        got = self._route("Deep trace across modules.")
+        offered = [c["model"] for c in oracle.states[0]["candidates"]]
+        assert "gemini-4-carbon-high" not in offered
+        assert got["model"] == "gemini-4-neon-high"
+
+    def test_carbon_is_offered_once_neon_is_out(self, routed_env, monkeypatch):
+        oracle = routed_env(_Oracle("antigravity/top/0", note="deep/complex"))
+        monkeypatch.setattr(sr, "effective_tiers", self._carbon_tiers)
+        neon_out = {"gemini-4-neon-high": NOW, "gemini-4-neon-medium": NOW}
+        monkeypatch.setattr(vl, "quota_outs", lambda: {"antigravity": {"models": neon_out}})
+        got = self._route("Deep trace across modules.")
+        assert "gemini-4-carbon-high" in [c["model"] for c in oracle.states[0]["candidates"]]
+        assert got["model"] == "gemini-4-carbon-high" and not got.get("default")
+
+    def test_a_fall_through_never_lands_on_carbon(self):
+        carbon = {"key": "antigravity/top/0", "vendor": "antigravity", "tier": "top"}
+        carbon["model"] = "gemini-4-carbon-high"
+        assert sr.fallback_choice(sr.without_gated([carbon])) is None

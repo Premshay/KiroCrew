@@ -281,6 +281,73 @@ def _dropped(vendor: str, model_id: str) -> bool:
     return fams is not None and _family_rank(model_id, fams) is not None
 
 
+#: Families offered only while no candidate of the families beside them is left
+#: for that vendor. Carbon spends more tokens by design and shares the Gemini
+#: quota, so it stays behind Neon (operator, 2026-11-27); which kinds may use it
+#: is the decision server's ``CARBON_KINDS`` gate.
+GATED_FAMILIES: dict[str, dict[str, tuple[str, ...]]] = {"antigravity": {"carbon": ("neon",)}}
+
+
+def _is_family(c: Mapping[str, str], vendor: str, families: tuple[str, ...]) -> bool:
+    return c.get("vendor") == vendor and _family_rank(c.get("model", ""), families) is not None
+
+
+def withhold_gated(cands: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
+    """*cands* minus each gated family whose required families still have a candidate."""
+    kept = [dict(c) for c in cands]
+    for vendor, gates in GATED_FAMILIES.items():
+        for family, needs in gates.items():
+            if any(_is_family(c, vendor, needs) for c in kept):
+                kept = [c for c in kept if not _is_family(c, vendor, (family,))]
+    return kept
+
+
+def without_gated(cands: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
+    """*cands* minus every gated family: a pick no oracle made never lands on one."""
+    gated = [(vendor, (family,)) for vendor, gates in GATED_FAMILIES.items() for family in gates]
+    return [dict(c) for c in cands if not any(_is_family(c, v, f) for v, f in gated)]
+
+
+#: What a vendor's unpinned spawn runs when the route makes no pick (no
+#: candidates, no answer, an error). Without it the seat's own default would
+#: apply, which for Antigravity is whatever agy last selected, Carbon included.
+VENDOR_DEFAULT_MODEL: dict[str, tuple[str, str]] = {
+    "antigravity": ("small", "gemini-4-hydrogen-medium"),
+}
+
+
+def default_route(vendor: str, why: str, *, started: float | None = None) -> dict[str, Any] | None:
+    """The logged no-pick route for *vendor*, or ``None`` when it has no default."""
+    entry = VENDOR_DEFAULT_MODEL.get(vendor)
+    if entry is None:
+        return None
+    tier, model = entry
+    route_id = uuid.uuid4().hex[:16]
+    logger.info("spawn.route %s: no pick (%s); %s default %s", route_id, why, vendor, model)
+    return {
+        "route_id": route_id,
+        "model": model,
+        "effort": "",
+        "tier": tier,
+        "vendor": vendor,
+        "backend": "",
+        "runtime_agent": "",
+        "native_backend": "",
+        "p": None,
+        "reason": f"no route pick ({why}); {vendor} default",
+        "default": True,
+        "vendor_out": False,
+        "vendor_until": None,
+        "limit": "",
+        "low": [],
+        "out": [],
+        "latency_ms": int((time.monotonic() - started) * 1000) if started is not None else 0,
+        "trim": [],
+        "trim_budget": 0,
+        "too_big": [],
+    }
+
+
 #: How a vendor spells a reasoning effort on an id: ``gpt-5.6-sol[high]`` (bracket)
 #: or ``gemini-4-hydrogen-medium`` (dash). Unlisted vendors use brackets.
 EFFORT_STYLE: dict[str, str] = {"antigravity": "dash"}
@@ -915,7 +982,9 @@ async def routed_spawn(
 ) -> dict[str, Any] | None:
     """The model -- and, for another vendor, the backend -- a model-less spawn should run on.
 
-    ``None`` leaves the seat's default. ``{route_id, refused}`` means candidates
+    ``None`` leaves the seat's default; a vendor in :data:`VENDOR_DEFAULT_MODEL`
+    gets :func:`default_route` instead, so a no-pick never falls to whatever its
+    seat last selected. ``{route_id, refused}`` means candidates
     existed and every one was removed (:func:`_refusal`): the spawn must fail with
     that reason rather than start. Otherwise ``{route_id, model, tier, vendor,
     backend, runtime_agent, native_backend, p, reason, vendor_out, vendor_until,
@@ -934,9 +1003,9 @@ async def routed_spawn(
     """
     started = time.monotonic()
     route_id = uuid.uuid4().hex[:16]
+    vendor = start_vendor or ""
     try:
-        vendor = start_vendor
-        if vendor is None:
+        if start_vendor is None:
             vendor = vendor_of_seat(agent) or vendor_of_seat("", parent_model)
         if not vendor and not cross_vendor:
             return None
@@ -952,11 +1021,11 @@ async def routed_spawn(
 
         if not cands:
             # Nothing to route between (no tiers pinned or advertised): the seat's
-            # default stands, as before.
-            return None
+            # default stands, unless the vendor names its own.
+            return default_route(vendor, "no candidates", started=started)
         outs = await asyncio.to_thread(_vl.quota_outs)
         offered = sorted({c["vendor"] for c in cands})
-        cands = drop_quota_outs(cands, outs, exclude_vendors)
+        cands = withhold_gated(drop_quota_outs(cands, outs, exclude_vendors))
         if not cands:
             return _refusal(route_id, offered, outs, exclude_vendors, too_big=[])
         ag_models = [c["model"] for c in cands if c["vendor"] == "antigravity"]
@@ -1003,17 +1072,17 @@ async def routed_spawn(
         raise
     except Exception:
         logger.debug("spawn.route: keeping the seat's own model", exc_info=True)
-        return None
+        return default_route(vendor, "route error", started=started)
     chosen, p, reason = read_choice(answers, cands)
     if chosen is None:
-        return None
+        return default_route(vendor, "no answer", started=started)
     backend = chosen.get("backend") or ""
     spec: Mapping[str, str] = {}
     if backend:
         key = f"local/{chosen['tier']}" if chosen["vendor"] == "local" else chosen["vendor"]
         spec = backends.get(key) or {}
         if spec.get("backend") != backend:
-            return None
+            return default_route(vendor, "picked seat unavailable", started=started)
     vendor_state = health.get(chosen["vendor"], {})
     fit = fits.get(chosen["tier"]) if chosen["vendor"] == "local" else None
     return {
@@ -1180,7 +1249,7 @@ async def reroute_after_quota(
             all_candidates, vendor, config, cross_vendor=True, backends=backends
         )
         outs = await asyncio.to_thread(_vl.quota_outs)
-        cands = drop_quota_outs(cands, outs, exclude_vendors)
+        cands = without_gated(drop_quota_outs(cands, outs, exclude_vendors))
         # No live health on this path: each local role is fitted to its known window.
         cands, fits, too_big = fit_local_candidates(
             cands, brief, {}, groups=context_groups, pinned=pinned_groups, backends=backends
