@@ -155,10 +155,13 @@ class WorkflowContext(Protocol):
         nudge: Optional[dict] = None,
         max_tool_calls: int = _DEFAULT_TOOL_CALL_LIMIT,
         backend: Optional[str] = None,
+        memory: bool = False,
     ) -> AgentResult:
         """Run one agent. Subagent by default; ``session=`` for in-session.
 
         ``backend=`` names the harness the step runs on (default: the gateway's).
+        ``memory=True`` always gives the step the user's memory (preferences,
+        facts, history); without it ``agent.subagent_memory`` decides.
         With ``schema`` returns a validated dict (else free text). Returns
         ``None`` if skipped or the agent died; raises only ``BudgetExceeded``.
         """

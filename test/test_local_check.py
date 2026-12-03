@@ -246,7 +246,10 @@ def reroute(monkeypatch):
 
 def _head(repo):
     return subprocess.run(
-        ["git", "-C", repo, "log", "-1", "--format=%h %s"], capture_output=True, text=True
+        ["git", "-C", repo, "log", "-1", "--format=%h %s"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
     ).stdout.strip()
 
 
@@ -272,7 +275,10 @@ class TestPassCommits:
         assert info.local_check_line == f"local check: test -f work.txt PASS -> committed {sha}"
         assert not info.error and mgr.spawned == []
         status = subprocess.run(
-            ["git", "-C", git_repo, "status", "--porcelain"], capture_output=True, text=True
+            ["git", "-C", git_repo, "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
         ).stdout
         assert status == "?? private.txt\n"
 
@@ -323,13 +329,15 @@ class TestPassCommits:
         assert asyncio.run(lc.handle_run_end(_Manager(), info)) == "pass"
         assert (
             subprocess.check_output(
-                ["git", "-C", str(worktree), "show", "--pretty=", "--name-only", "HEAD"], text=True
+                ["git", "-C", str(worktree), "show", "--pretty=", "--name-only", "HEAD"],
+                text=True,
+                encoding="utf-8",
             ).strip()
             == "new.txt"
         )
         assert (
             subprocess.check_output(
-                ["git", "-C", str(worktree), "status", "--porcelain"], text=True
+                ["git", "-C", str(worktree), "status", "--porcelain"], text=True, encoding="utf-8"
             )
             == "A  user.txt\n"
         )
@@ -520,7 +528,10 @@ class TestNoCheck:
         assert info.local_check_line == "" and mgr.spawned == []
         assert _head(git_repo).endswith("base")
         status = subprocess.run(
-            ["git", "-C", git_repo, "status", "--porcelain"], capture_output=True, text=True
+            ["git", "-C", git_repo, "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
         ).stdout
         assert "work.txt" in status
 

@@ -42,7 +42,7 @@ function PatternRow({ p, busy, onArchive, onRestore }: {
         <strong className="text-text">{p.title}</strong>
         {p.lifecycle === 'archived' && (
           <span className="ml-2 text-[12px] text-muted">
-            {i18nT('apps.meetings.review.archivedSection')}
+            {i18nT('pages.knowledge.detailView.status_archived')}
           </span>
         )}
       </div>
@@ -55,7 +55,7 @@ function PatternRow({ p, busy, onArchive, onRestore }: {
             </Btn>
           ) : (
             <Btn type="button" disabled={busy} onClick={onArchive}>
-              {i18nT('apps.meetings.review.archive')}
+              {i18nT('apps.codeReviewSage.views.learningView.decision_archive')}
             </Btn>
           )}
         </div>

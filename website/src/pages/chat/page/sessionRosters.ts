@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 
 import { api } from '../../../api/client'
 import { defaultWriteFailureOf } from '../../../components/AgentDropdownList'
+import { agentRowLabel } from '../../../components/AgentSelector'
 import type { DefaultWriteFailure } from '../../../components/AgentDropdownList'
 import { useAgents } from '../../../hooks/useAgents'
 import { useAvailableModelsQuery } from '../../../hooks/useAvailableModels'
@@ -54,7 +55,7 @@ export function useSessionRosters({ activeSlot, activeSlotProject, catalogRefres
       .then(() => dispatch(triggerRefresh()))
       .catch((err: unknown) => setDefaultAgentFailed(defaultWriteFailureOf(err, name)))
   }, [dispatch])
-  const { open: agentDropdown, setOpen: setAgentDropdown, filter: agentFilter, setFilter: setAgentFilter, dropdownRef: agentDropdownRef, inputRef: agentInputRef, filtered: filteredAgentsByName } = useFilteredDropdown(effectiveAgents)
+  const { open: agentDropdown, setOpen: setAgentDropdown, filter: agentFilter, setFilter: setAgentFilter, dropdownRef: agentDropdownRef, inputRef: agentInputRef, filtered: filteredAgentsByName } = useFilteredDropdown(effectiveAgents, agentRowLabel)
   const filteredAgents = filteredAgentsByName
   const modelPickerSlot = slots.find(slot => slot.key === activeSlot)
   const modelPickerAgentName = modelPickerSlot?.runtime_agent || modelPickerSlot?.agent || pendingAgent || defaultAgent

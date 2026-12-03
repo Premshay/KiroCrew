@@ -172,10 +172,13 @@ async def test_session_load_carries_the_same_native_constraints(tmp_path, monkey
         "tools": allowed,
         "strictMcpConfig": True,
         "disallowedTools": ["mcp__*"],
+        "settings": {"permissions": {"ask": ["CronCreate", "CronDelete", "ScheduleWakeup"]}},
     }
 
 
 def test_unspecified_claude_options_preserve_existing_behavior(tmp_path, monkeypatch):
     provider = AcpProvider(work_dir=tmp_path, acp_backend=ACP_BACKEND_CLAUDE)
     monkeypatch.setattr(provider._client, "_session_mcp_servers", lambda: [])
-    assert provider._client._claude_session_meta()["claudeCode"]["options"] == {}
+    assert provider._client._claude_session_meta()["claudeCode"]["options"] == {
+        "settings": {"permissions": {"ask": ["CronCreate", "CronDelete", "ScheduleWakeup"]}}
+    }

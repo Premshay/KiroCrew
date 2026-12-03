@@ -20,8 +20,8 @@ style as ``test_backend_routes.py`` — rather than through a live aiohttp clien
 because the handlers only touch ``request.match_info`` / ``request.query`` /
 ``request.json()`` / ``request.method``.
 """
+
 import asyncio
-import importlib.util
 import json
 import os
 import sys
@@ -32,22 +32,16 @@ from pathlib import Path
 import pytest
 from aiohttp import web
 
+from kiro_crew.apps.builtins.code_review_sage.tests.backend_routes_helpers import (
+    _load_routes_module,
+)
 from kiro_crew.apps.builtins.code_review_sage.tests.fixtures import OwnerRequest
 
 _APP_ROOT = Path(__file__).resolve().parent.parent
-_ROUTES = _APP_ROOT / "backend" / "routes.py"
 if str(_APP_ROOT) not in sys.path:
     sys.path.insert(0, str(_APP_ROOT))
 
 from sage_lib import store  # noqa: E402  (app root added to sys.path above)
-
-
-def _load_routes_module():
-    spec = importlib.util.spec_from_file_location("sage_backend_routes_under_test", str(_ROUTES))
-    assert spec and spec.loader
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 class _Req(OwnerRequest):
@@ -114,20 +108,21 @@ class TestRunRuleProvenance(_RunEndpointBase):
 
         url = "https://github.com/Acme/Service/pull/7"
         with unittest.mock.patch.object(self.mod, "_run_review_bg", new=no_review):
-            response = await self.mod._handle_review(
-                _Req(method="POST", body={"changes": [url]})
-            )
+            response = await self.mod._handle_review(_Req(method="POST", body={"changes": [url]}))
             await asyncio.sleep(0)
 
         self.assertEqual(response.status, 200)
         run = self.mod._RUNS[0]
         resolution = run["rule_resolutions"][url]
-        self.assertEqual(resolution["source_identity"], {
-            "provider": "github",
-            "host": "github.com",
-            "owner": "acme",
-            "repository": "service",
-        })
+        self.assertEqual(
+            resolution["source_identity"],
+            {
+                "provider": "github",
+                "host": "github.com",
+                "owner": "acme",
+                "repository": "service",
+            },
+        )
         self.assertIn("effective_rules", resolution)
 
 
@@ -146,8 +141,15 @@ class TestRunReport(_RunEndpointBase):
         self.mod._RUNS = [{"run_id": "rr1", "status": "done"}]
         report_dict = {
             "bands": {"red": 1, "yellow": 0, "green": 0},
-            "rows": [{"change_id": "GH-a-b-1", "url": "https://github.com/a/b/pull/1",
-                      "band": "red", "why": "1x red", "score": 75}],
+            "rows": [
+                {
+                    "change_id": "GH-a-b-1",
+                    "url": "https://github.com/a/b/pull/1",
+                    "band": "red",
+                    "why": "1x red",
+                    "score": 75,
+                }
+            ],
             "generated_at": "2026-01-01T00:00:00Z",
         }
         # write_outputs persists report.json + index.json under the run dir; the
@@ -228,8 +230,10 @@ class TestRunArchive(_RunEndpointBase):
     async def test_archive_returns_existing_slug_without_rearchiving(self):
         self.mod._RUNS = [{"run_id": "a1", "status": "done", "report_slug": "sage-report-xyz"}]
         with unittest.mock.patch.object(
-                self.mod.review_driver, "archive_report",
-                side_effect=AssertionError("must not re-archive when a slug exists")):
+            self.mod.review_driver,
+            "archive_report",
+            side_effect=AssertionError("must not re-archive when a slug exists"),
+        ):
             resp = await self.mod._handle_run_archive(_Req(run_id="a1", method="POST"))
         self.assertEqual(resp.status, 200)
         data = json.loads(resp.body)
@@ -241,7 +245,8 @@ class TestRunArchive(_RunEndpointBase):
         # archive_report should never be reached — the html read fails first — but
         # patch it so a regression that DID call it can't hit the real artifact API.
         with unittest.mock.patch.object(
-                self.mod.review_driver, "archive_report", return_value="unexpected"):
+            self.mod.review_driver, "archive_report", return_value="unexpected"
+        ):
             resp = await self.mod._handle_run_archive(_Req(run_id="a2", method="POST"))
         self.assertEqual(resp.status, 502)
 
@@ -271,8 +276,7 @@ class TestRunIdSanitization(_RunEndpointBase):
         # renders the raised HTTPNotFound as the same 404 a missing run gets, and
         # no filesystem path is derived from the id at all.
         with self.assertRaises(web.HTTPNotFound) as caught:
-            await self.mod._handle_run_delete(
-                _Req(run_id="../../../etc", method="DELETE"))
+            await self.mod._handle_run_delete(_Req(run_id="../../../etc", method="DELETE"))
         self.assertEqual(caught.exception.status, 404)
 
 
@@ -281,11 +285,13 @@ class TestRegistryMaintenance(_RunEndpointBase):
         self.mod._RUNS_MAX = 2  # shrink the bound for the test (module reloaded per setUp)
         store.ensure_run_layout("oldrun")
         self.assertTrue(store.run_dir("oldrun").exists())
-        self.mod._RUNS = [{"run_id": "r2", "status": "done"},
-                          {"run_id": "oldrun", "status": "done"}]
+        self.mod._RUNS = [
+            {"run_id": "r2", "status": "done"},
+            {"run_id": "oldrun", "status": "done"},
+        ]
         await self.mod._record({"run_id": "new", "status": "running"})
         ids = [r["run_id"] for r in self.mod._RUNS]
-        self.assertEqual(ids, ["new", "r2"])          # newest first, oldest evicted
+        self.assertEqual(ids, ["new", "r2"])  # newest first, oldest evicted
         self.assertFalse(store.run_dir("oldrun").exists())  # evicted dir deleted
 
     def test_reap_orphan_run_dirs(self):
@@ -294,39 +300,49 @@ class TestRegistryMaintenance(_RunEndpointBase):
         self.mod._RUNS = [{"run_id": "known1", "status": "done"}]
         removed = self.mod._reap_orphan_run_dirs()
         self.assertEqual(removed, 1)
-        self.assertTrue(store.run_dir("known1").exists())   # registered dir kept
+        self.assertTrue(store.run_dir("known1").exists())  # registered dir kept
         self.assertFalse(store.run_dir("orphan1").exists())  # orphan reaped
 
 
 class TestRecentRepos(_RunEndpointBase):
     async def test_happy_path_annotates_pinned(self):
-        with unittest.mock.patch.object(
-                self.mod.discovery, "read_repos",
-                return_value=[{"owner": "acme", "repo": "widget",
-                               "full_name": "acme/widget"}]), \
-             unittest.mock.patch.object(
-                self.mod.discovery, "current_login", return_value="octocat"), \
-             unittest.mock.patch.object(
-                self.mod.discovery, "list_contributed_repos",
-                return_value=([{"owner": "acme", "repo": "widget",
-                                "full_name": "acme/widget"},
-                               {"owner": "other", "repo": "svc",
-                                "full_name": "other/svc"}], False)):
+        with (
+            unittest.mock.patch.object(
+                self.mod.discovery,
+                "read_repos",
+                return_value=[{"owner": "acme", "repo": "widget", "full_name": "acme/widget"}],
+            ),
+            unittest.mock.patch.object(self.mod.discovery, "current_login", return_value="octocat"),
+            unittest.mock.patch.object(
+                self.mod.discovery,
+                "list_contributed_repos",
+                return_value=(
+                    [
+                        {"owner": "acme", "repo": "widget", "full_name": "acme/widget"},
+                        {"owner": "other", "repo": "svc", "full_name": "other/svc"},
+                    ],
+                    False,
+                ),
+            ),
+        ):
             resp = await self.mod._handle_recent_repos(_Req(method="GET"))
         self.assertEqual(resp.status, 200)
         data = json.loads(resp.body)
         self.assertEqual(data["login"], "octocat")
         self.assertFalse(data["truncated"])
         by_name = {r["full_name"]: r for r in data["repos"]}
-        self.assertTrue(by_name["acme/widget"]["pinned"])       # already pinned
-        self.assertFalse(by_name["other/svc"]["pinned"])        # not pinned
+        self.assertTrue(by_name["acme/widget"]["pinned"])  # already pinned
+        self.assertFalse(by_name["other/svc"]["pinned"])  # not pinned
 
     async def test_setup_required_returns_200(self):
-        with unittest.mock.patch.object(
-                self.mod.discovery, "read_repos", return_value=[]), \
-             unittest.mock.patch.object(
-                self.mod.discovery, "current_login",
-                side_effect=self.mod.discovery.GhSetupError("run gh auth login")):
+        with (
+            unittest.mock.patch.object(self.mod.discovery, "read_repos", return_value=[]),
+            unittest.mock.patch.object(
+                self.mod.discovery,
+                "current_login",
+                side_effect=self.mod.discovery.GhSetupError("run gh auth login"),
+            ),
+        ):
             resp = await self.mod._handle_recent_repos(_Req(method="GET"))
         # "you need to set up gh" is a normal first-run state, not an error status.
         self.assertEqual(resp.status, 200)
@@ -334,28 +350,27 @@ class TestRecentRepos(_RunEndpointBase):
         self.assertTrue(data["setup_required"])
 
     async def test_gh_error_returns_502(self):
-        with unittest.mock.patch.object(
-                self.mod.discovery, "read_repos", return_value=[]), \
-             unittest.mock.patch.object(
-                self.mod.discovery, "current_login", return_value="octocat"), \
-             unittest.mock.patch.object(
-                self.mod.discovery, "list_contributed_repos",
-                side_effect=self.mod.discovery.GhError("gh api blew up")):
+        with (
+            unittest.mock.patch.object(self.mod.discovery, "read_repos", return_value=[]),
+            unittest.mock.patch.object(self.mod.discovery, "current_login", return_value="octocat"),
+            unittest.mock.patch.object(
+                self.mod.discovery,
+                "list_contributed_repos",
+                side_effect=self.mod.discovery.GhError("gh api blew up"),
+            ),
+        ):
             resp = await self.mod._handle_recent_repos(_Req(method="GET"))
         self.assertEqual(resp.status, 502)
 
     async def test_days_must_be_integer(self):
-        resp = await self.mod._handle_recent_repos(
-            _Req(method="GET", query={"days": "notanumber"}))
+        resp = await self.mod._handle_recent_repos(_Req(method="GET", query={"days": "notanumber"}))
         self.assertEqual(resp.status, 400)
 
     async def test_days_out_of_range(self):
         too_big = str(self.mod.discovery.MAX_WINDOW_DAYS + 1)
-        resp = await self.mod._handle_recent_repos(
-            _Req(method="GET", query={"days": too_big}))
+        resp = await self.mod._handle_recent_repos(_Req(method="GET", query={"days": too_big}))
         self.assertEqual(resp.status, 400)
-        resp2 = await self.mod._handle_recent_repos(
-            _Req(method="GET", query={"days": "-1"}))
+        resp2 = await self.mod._handle_recent_repos(_Req(method="GET", query={"days": "-1"}))
         self.assertEqual(resp2.status, 400)
 
 
@@ -366,7 +381,8 @@ class TestReposCrud(_RunEndpointBase):
         self.assertEqual(json.loads(resp.body)["repos"], [])
         # POST an owner+repo pair
         resp = await self.mod._handle_repos(
-            _Req(method="POST", body={"owner": "acme", "repo": "widget"}))
+            _Req(method="POST", body={"owner": "acme", "repo": "widget"})
+        )
         self.assertEqual(resp.status, 200)
         repos = json.loads(resp.body)["repos"]
         self.assertEqual(repos[0]["full_name"], "acme/widget")
@@ -375,18 +391,21 @@ class TestReposCrud(_RunEndpointBase):
         self.assertEqual(len(json.loads(resp.body)["repos"]), 1)
         # DELETE removes it
         resp = await self.mod._handle_repos(
-            _Req(method="DELETE", body={"owner": "acme", "repo": "widget"}))
+            _Req(method="DELETE", body={"owner": "acme", "repo": "widget"})
+        )
         self.assertEqual(json.loads(resp.body)["repos"], [])
 
     async def test_post_accepts_repo_url_form(self):
         resp = await self.mod._handle_repos(
-            _Req(method="POST", body={"repo": "https://github.com/acme/widget"}))
+            _Req(method="POST", body={"repo": "https://github.com/acme/widget"})
+        )
         self.assertEqual(resp.status, 200)
         self.assertEqual(json.loads(resp.body)["repos"][0]["full_name"], "acme/widget")
 
     async def test_invalid_repo_400(self):
         resp = await self.mod._handle_repos(
-            _Req(method="POST", body={"repo": "https://evil.example/a/b"}))
+            _Req(method="POST", body={"repo": "https://evil.example/a/b"})
+        )
         self.assertEqual(resp.status, 400)
 
     async def test_missing_fields_400(self):

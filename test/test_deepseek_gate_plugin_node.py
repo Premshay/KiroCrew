@@ -79,6 +79,7 @@ def _drive(tmp_path: pathlib.Path, executor: str) -> dict:
         [_NODE, str(driver), _PLUGIN.as_uri(), str(marker), executor],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=60,
         check=False,
     )

@@ -41,6 +41,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
             ("status", "Show runtime stats"),
             ("usage", "Report recent credit spend per day, model, agent, channel or session"),
             ("restart", "Restart a running gateway (service-aware)"),
+            ("resume", "Resume the chats the last stop cut, named sessions, or --all"),
             ("stop", "Stop a running gateway"),
             ("gateway-pid", "Print the PID holding this home's gateway lock (JSON)"),
             ("mcp", "Reload one MCP server's running processes without a restart"),
@@ -92,6 +93,7 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         (
             ("app", "Manage Kiro Crew apps"),
             ("agent", "Manage Kiro Crew agent definitions"),
+            ("skills", "List and inspect skill candidates"),
             ("workspace", "Manage workspace definitions"),
             ("acceptance-check", "Answer a goal acceptance check an installed edition provides"),
         ),
@@ -111,6 +113,10 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
             ("cloud", "Run Kiro Crew on your own AWS EC2 instance"),
             ("tailnet", "Publish this dashboard on your tailnet (Tailscale)"),
             ("remote-control", "Turn personal Remote Control on or off, or see whether it is on"),
+            (
+                "connected-computer",
+                "Share a folder on this computer with a remote gateway (feature preview)",
+            ),
             ("snapshot", "Create a portable backup of Kiro Crew state"),
             ("restore", "Restore Kiro Crew state from a snapshot"),
         ),

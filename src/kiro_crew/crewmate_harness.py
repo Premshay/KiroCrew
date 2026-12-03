@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -234,9 +235,7 @@ def kas_runs_here(config: Any) -> bool:
 
     The main harness, the Bot harness as loaded once some Bot has no pin and so
     inherits it (an inherited Kiro CLI and a stored ``kiro`` both load as KAS), a
-    Bot pin that runs on KAS (a KAS pin, or one to a
-    harness Bots cannot run on), or a Bot with no pin whose worker spec moves it
-    onto KAS (:func:`worker_spec_forces_kas`, the held answer on the event loop).
+    Bot pin that resolves to KAS, or an unpinned Bot whose loaded harness is KAS.
     Unlike :func:`bots_may_run_on_kas`, an inherited Bot harness alone is not
     enough: the dashboard shows the Kiro sign-in on this answer, and a gateway
     where nothing runs on KAS has no use for it. A ``spawn_run(backend=...)``
@@ -249,22 +248,39 @@ def kas_runs_here(config: Any) -> bool:
     agent = getattr(config, "agent", None)
     if getattr(agent, "acp_backend", "") == kas:
         return True
+    return any(True for _ in _kas_bot_route_pins(config))
+
+
+def kas_bot_route_pins(config: Any) -> set[str]:
+    """The pins KAS's route rule 2 judges the Bots on KAS by (:func:`route_pin`).
+
+    One per Bot that :func:`kas_runs_here` counts beside the main harness: its pin
+    as stored, ``""`` for none.
+    """
+    return set(_kas_bot_route_pins(config))
+
+
+def _kas_bot_route_pins(config: Any) -> Iterator[str]:
+    kas = _backends.ACP_BACKEND_KAS
+    if kas not in _backends.selectable_backends():
+        return
     # The Bot harness is only a harness something runs on once a Bot inherits it:
     # it loads as KAS on a Kiro CLI gateway with no Bots at all.
+    agent = getattr(config, "agent", None)
     bots_inherit_kas = getattr(agent, "member_acp_backend", "") == kas
     for crew in list(getattr(config, "agents", {}) or {}):
         pin = crewmate_pin_for(config, str(crew))
         if pin is None:
+            # MERGE-REVIEW: Worker spec limits do not change the inherited Nexus route.
             if bots_inherit_kas:
-                return True
+                yield ""
             continue
         try:
             runtime = pin.resolve()
         except CrewmateHarnessUnavailable:
             continue
         if runtime == kas:
-            return True
-    return False
+            yield pin.stored
 
 
 def kiro_cli_runs_anywhere(config: Any) -> bool:
@@ -436,13 +452,17 @@ def inherited_falls_back(config: Any, crew: str | None) -> bool:
     return False
 
 
-def worker_spec_forces_kas(config: Any, crew: str) -> bool:
-    """Whether crew *crew*'s inherited harness cannot run its workers, so it runs on KAS.
+def bots_kept_on_kas(config: Any) -> list[str]:
+    """The Bots with no pin that their own settings keep on KAS, by name. Blocking.
 
-    :func:`worker_spec_kas_fields` is non-empty. Whether a pin exists is not asked
-    here: the readout uses this to say what Inherited gives.
+    :func:`inherited_falls_back` for each: the Bots the bell names one by one
+    (``crewmate_harness_notice``). Empty while the Bot harness is KAS anyway.
     """
-    return bool(worker_spec_kas_fields(config, crew))
+    return [
+        str(crew)
+        for crew in sorted(getattr(config, "agents", {}) or {})
+        if inherited_falls_back(config, str(crew))
+    ]
 
 
 def _inherited_backend(config: Any) -> str:
@@ -662,9 +682,10 @@ async def refresh_session_verdict(session_key: str) -> None:
     if not crew:
         return
     from kiro_crew import crewmate_harness_notice
-    from kiro_crew.slack.handler import get_dashboard_state
 
-    state = get_dashboard_state()
+    # The bell the gateway bound at start (``crewmate_harness_notice.schedule``),
+    # Slack or no Slack; a gateway that never bound one (test mode) rings nothing.
+    state = crewmate_harness_notice.bound_state()
     if state is None:
         return
     if moved:
@@ -854,11 +875,13 @@ def harness_pin_rejected(value: object, config: Any) -> str | None:
     allowed = crewmate_harnesses(config)
     if stored not in allowed:
         return "acp_backend must be one of: " + ", ".join(["(empty)", *allowed])
-    from kiro_crew import sandbox
-    from kiro_crew.agent_sdk.tool_gate import sandbox_floor_refusal
+    from kiro_crew.agent_sdk.tool_gate import (
+        configured_harness_sandbox_mode,
+        sandbox_floor_refusal,
+    )
 
     backend = str(_backends.backend_from_stored(stored))
-    return sandbox_floor_refusal(backend, sandbox.configured_sandbox_mode()) or None
+    return sandbox_floor_refusal(backend, configured_harness_sandbox_mode(backend)) or None
 
 
 def pinned_entitlement_backend(

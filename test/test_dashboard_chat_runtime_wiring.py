@@ -718,7 +718,9 @@ class TestRuntimeWiring:
         # leave the "dashboard_s1" cache entry stale.
         history_key = "dashboard:s1"
         state.conversation_log.append(history_key, "user", "hi", agent="old-agent")
-        state.conversation_log.update_metadata(history_key, {"model": "old-provider-model"})
+        await asyncio.to_thread(
+            state.conversation_log.update_metadata, history_key, {"model": "old-provider-model"}
+        )
         assert state.conversation_log.get_metadata(history_key).get("agent") == "old-agent"
 
         # Minimal config stub (agent-binding resolution is exercised by the
@@ -855,7 +857,9 @@ class TestRuntimeWiring:
         slot.workspace = "oncall-ws"
         slot.project = "/tmp/oncall"
         state.conversation_log.append("dashboard:s1", "user", "hi", agent="oncall")
-        state.conversation_log.update_metadata("dashboard:s1", {"model": "pinned-model"})
+        await asyncio.to_thread(
+            state.conversation_log.update_metadata, "dashboard:s1", {"model": "pinned-model"}
+        )
 
         state.sessions.reset = AsyncMock()
         state.sessions.get_provider = MagicMock(return_value=None)

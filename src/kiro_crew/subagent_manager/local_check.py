@@ -557,6 +557,7 @@ def run_check(cmd: str, cwd: str, timeout: float = CHECK_TIMEOUT_S) -> tuple[boo
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=timeout,
             check=False,
         )
@@ -580,6 +581,7 @@ def _git(cwd: str, *args: str) -> tuple[int, str]:
             ["git", "-C", cwd, *args],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             errors="surrogateescape",
             timeout=GIT_TIMEOUT_S,
             check=False,

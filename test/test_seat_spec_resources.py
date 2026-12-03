@@ -284,6 +284,9 @@ def _notice(home, backend) -> list[str]:
 
 @pytest.mark.parametrize("backend", [ACP_BACKEND_CLAUDE, ACP_BACKEND_CODEX, ACP_BACKEND_OPENCODE])
 def test_the_notice_leaves_out_absolute_entries_where_they_load(home, guide, backend):
+    steering = home / ".kiro" / "steering"
+    steering.mkdir(parents=True)
+    (steering / "style.md").write_text("Shared steering", encoding="utf-8")
     _write_seat(home, ["file://.kiro/steering/**/*.md", f"file://{guide}"])
     (notice,) = _notice(home, backend)
     assert "(file://.kiro/steering/**/*.md)" in notice

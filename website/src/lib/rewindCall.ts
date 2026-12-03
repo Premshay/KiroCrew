@@ -7,24 +7,18 @@
 import { api } from '../api/client'
 
 /**
- * Call `/api/chat/slots/{slot}/rewind` and invoke `rollback` if the request
- * rejects. Logs a warning on failure (debug only).
+ * Call `/api/chat/slots/{slot}/rewind` and invoke `rollback` with the error if
+ * the request rejects, so the caller can show the server's reason.
  */
 export async function rewindWithRollback(
   slot: string,
   ts: string,
   content: string,
-  rollback: (reason: string) => void,
+  rollback: (e: unknown) => void,
 ): Promise<void> {
   try {
     await api.rewind(slot, ts, content)
   } catch (e) {
-    // The reason reaches the caller so it can reach the user. This path is how
-    // a signed-out install presented as "the edit button is broken": the server
-    // says exactly what is wrong (503 "Kiro CLI setup or sign-in is required"),
-    // and discarding it left the edit reverted with nothing on screen.
-    // eslint-disable-next-line no-console
-    console.warn('rewind failed', e)
-    rollback(e instanceof Error && e.message ? e.message : String(e))
+    rollback(e)
   }
 }

@@ -9,7 +9,7 @@ import { useAppDispatch, useAppSelector, useAppStore } from '../../../store'
 import { useConnected } from '../../../hooks/useConnected'
 import { useChatPopouts } from '../../../hooks/useChatPopouts'
 import { mcpAppKey } from '../../../store/chatSlice'
-import { useDeleteTerminalSession } from '../../../components/CliPanel'
+import { useDeleteTerminalSession } from '../../../components/terminalSessions'
 import { useProvider } from '../../../providers'
 import { useJevAutoSend } from '../useJevAutoSend'
 import { useLanguageGeneration } from '../../../i18n/useLanguageGeneration'
@@ -178,8 +178,6 @@ export function useChatPageEnvironment({
   // Read synchronously by the slot-change effect, so held in a ref updated every
   // render. The same reducer case sets it and `activeSlot`, so the render that
   // sees the new active slot sees this too.
-  const foregroundCreateId = useAppSelector(s => s.chat.foregroundCreateId)
-  const foregroundCreateIdRef = useRef(foregroundCreateId); foregroundCreateIdRef.current = foregroundCreateId
   const lastCreatedActivation = useAppSelector(s => s.chat.lastCreatedActivation)
   const lastCreatedActivationRef = useRef(lastCreatedActivation); lastCreatedActivationRef.current = lastCreatedActivation
   // The one post-resolve answer for every resume entry point (#5925); rendered
@@ -259,8 +257,8 @@ export function useChatPageEnvironment({
     : undefined
   return {
     dispatch, moveSlotToFolder, navigate, navigationType, location, queryClient, provider, deleteTerminalSessionRef, searchParams, setSearchParams, isMobile, topbarSlot, topbarTrailSlot,
-    mobileNavRail, titleInTopbar, langGen, vv, keyboardInset, slots, switchSlotGone, filteredSlots, filteredSlotsRef, personSlots, surfaceUnreadSlots, catalogRefreshTrigger, connected, creatingSlot, foregroundCreateId,
-    foregroundCreateIdRef, lastCreatedActivationRef, unresumableResume, undeletableHistory, activeSlot, boundStore, voiceRecoverySlot, setVoiceRecoverySlot, appToolCallIds, mcpAppPanel,
+    mobileNavRail, titleInTopbar, langGen, vv, keyboardInset, slots, switchSlotGone, filteredSlots, filteredSlotsRef, personSlots, surfaceUnreadSlots, catalogRefreshTrigger, connected, creatingSlot,
+    lastCreatedActivationRef, unresumableResume, undeletableHistory, activeSlot, boundStore, voiceRecoverySlot, setVoiceRecoverySlot, appToolCallIds, mcpAppPanel,
     autoOpenGitPanel, autoOpenGitPanelKnown, sidePanelAlwaysOpen, sidePanelAlwaysOpenKnown, sidePanelPinSummary, autoOpenConductorBoard,
   }
 }

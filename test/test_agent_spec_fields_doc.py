@@ -71,14 +71,7 @@ def test_steering_is_still_the_backend_gated_half(doc_text: str) -> None:
         '        return ""\n'
         "    if not _group_included(context_groups, CONTEXT_GROUP_PROJECT):\n"
         '        return ""\n'
-        "    reads_agents_md = ctx.acp_driver.reads_project_agents_md(provider_type)\n"
-        "    if agent and not is_kirocrew_default_agent(agent):\n"
-        "        return ctx._load_seat_resources(agent, project, harness_reads_agents_md=reads_agents_md)\n"
-        "    if steering_off and ctx.is_claude_code(provider_type):\n"
-        "        return ctx._load_steering_resources(\n"
-        "            project, steering_off, harness_reads_agents_md=reads_agents_md\n"
-        "        )\n"
-        "    return ctx._load_steering_resources(project, harness_reads_agents_md=reads_agents_md)\n"
+        "    reads_agents_md = _agent_spec.harness_reads_agents_md(\n"
     )
     assert gate in source, (
         "the steering block's gate no longer reads the backend set together with the "

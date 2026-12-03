@@ -744,7 +744,12 @@ class ConversationLog:
         return self._listing_index.warm(should_stop)
 
     def list_sessions_status(self) -> tuple[list[dict], bool]:
-        return self._catalog_projection.list_sessions_status()
+        """:meth:`list_sessions_indexed` plus whether the listing is complete.
+
+        Both answer as the direct scan answers them (see
+        ``SessionListingIndex.list_sessions_status``), as current as :meth:`list_sessions_indexed`.
+        """
+        return self._listing_index.list_sessions_status()
 
     def newest_session_stems(self, max_entries: int) -> tuple[list[tuple[str, float]], bool]:
         return self._catalog_projection.newest_session_stems(max_entries)
@@ -759,8 +764,17 @@ class ConversationLog:
         *,
         keys: Container[str] | None = None,
         snippets: bool = True,
+        by_meaning: bool = True,
+        meaning_accept: Callable[[dict], bool] | None = None,
     ) -> list[dict]:
-        return self._catalog_projection.search_sessions(query, limit, keys=keys, snippets=snippets)
+        return self._catalog_projection.search_sessions(
+            query,
+            limit,
+            keys=keys,
+            snippets=snippets,
+            by_meaning=by_meaning,
+            meaning_accept=meaning_accept,
+        )
 
     def warm_search(self) -> None:
         self._catalog_projection.warm_search()
@@ -779,8 +793,10 @@ class ConversationLog:
     ) -> tuple[int, str] | None:
         return self._catalog_projection._build_folded(key, identity, gen)
 
-    def _iter_message_texts(self, key: str) -> Iterator[str]:
-        return self._catalog_projection._iter_message_texts(key)
+    def _iter_message_texts(
+        self, key: str, *, roles: AbstractSet[str] | None = None
+    ) -> Iterator[str]:
+        return self._catalog_projection._iter_message_texts(key, roles=roles)
 
     _SNIPPET_LEAD = SessionCatalogProjection._SNIPPET_LEAD
     _SNIPPET_TRAIL = SessionCatalogProjection._SNIPPET_TRAIL
@@ -814,6 +830,24 @@ class ConversationLog:
         See ``TranscriptReadProjection.read_messages_chained_tail``.
         """
         return self._read_projection.read_messages_chained_tail(key, limit)
+
+    def read_newest_first(
+        self, key: str, consume: Callable[[Iterator[dict]], Any], *, chained: bool = False
+    ) -> Any:
+        """``consume`` over the rows newest first, decoding a long transcript only as far back as it reads.
+
+        See ``TranscriptReadProjection.read_newest_first``.
+        """
+        return self._read_projection.read_newest_first(key, consume, chained=chained)
+
+    def read_oldest_first(
+        self, key: str, consume: Callable[[Iterator[dict]], Any], *, chained: bool = False
+    ) -> Any:
+        """``consume`` over the rows oldest first, holding a long transcript one line at a time.
+
+        See ``TranscriptReadProjection.read_oldest_first``.
+        """
+        return self._read_projection.read_oldest_first(key, consume, chained=chained)
 
     def read_messages_chained_full(self, key: str) -> list[dict]:
         """Chained transcript INCLUDING each key's size-rotated archive head.
@@ -883,6 +917,23 @@ class ConversationLog:
             # And its persisted page index, so the sidecars track live transcripts.
             self._read_projection.forget_page_index(transcript)
         return deleted
+
+    def delete_if_metadata_only(self, key: str, guard: Callable[[dict], bool]) -> bool:
+        """Delete *key*'s transcript only while it is one metadata line *guard* accepts.
+
+        For a create withdrawing the record line it wrote: a plain :meth:`delete_session`
+        could remove a conversation another writer started on the file meanwhile. Under
+        the transcript lock, a file that holds any message row, a line that cannot be
+        read, and a line *guard* refuses are all kept. True when the file was deleted.
+        Blocking; an unreadable file raises ``OSError``.
+        """
+        with self._locked(key):
+            if not self._path(key).exists() or self.has_messages(key):
+                return False
+            metadata, readable = self.get_metadata_status(key)
+            if not readable or not guard(metadata):
+                return False
+            return bool(self.delete_session(key))
 
     def delete_memory_consolidation_session(self, key: str, expected_store: str) -> bool:
         """Delete every artifact of one retired generated consolidation turn."""
@@ -1160,6 +1211,8 @@ class ConversationLog:
     _sub_offset_for_generation = staticmethod(_history_marker._sub_offset_for_generation)
     mark_consolidated = _history_marker.mark_consolidated
     advance_consolidation_sub_offset = _history_marker.advance_consolidation_sub_offset
+    prefs_position = _history_marker.prefs_position
+    mark_prefs_consolidated = _history_marker.mark_prefs_consolidated
     unconsolidated_count = _history_marker.unconsolidated_count
     consolidation_counts = _history_marker.consolidation_counts
     consolidated_offset = _history_marker.consolidated_offset

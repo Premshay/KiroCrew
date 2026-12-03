@@ -64,7 +64,9 @@ class TestConsolidateAgent:
         # Shared-store turns bind the dedicated key; private V2 turns let
         # background_turn mint and retire their store-bound key.
         src = inspect.getsource(HistoryConsolidator._call_llm)
-        assert "session_key=_CONSOLIDATE_SESSION_KEY if not memory_store else None" in src
+        assert "shared = not memory_store" in src
+        assert "session_key=CONSOLIDATE_KEY if shared else None" in src
+        assert "fresh_conversation=True" in src
 
     def test_consolidation_session_is_bounded(self) -> None:
         import kiro_crew.history as history

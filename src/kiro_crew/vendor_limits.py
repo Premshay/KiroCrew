@@ -274,9 +274,11 @@ def claude_model_outs(now: float | None = None) -> dict[str, dict[str, Any]]:
         rule_set = qr.rules()
         with _lock:
             store = _load()
-            tables = [store.get("claude")]
-            tables += list(((store.get(ACCOUNTS_KEY) or {}).get("claude") or {}).values())
-            tables = [json.loads(json.dumps(t)) for t in tables if isinstance(t, dict)]
+            raw_tables = [store.get("claude")]
+            raw_tables += list(((store.get(ACCOUNTS_KEY) or {}).get("claude") or {}).values())
+            tables: list[dict[str, Any]] = [
+                json.loads(json.dumps(t)) for t in raw_tables if isinstance(t, dict)
+            ]
         seen: dict[str, int] = {}
         outs: dict[str, list[dict[str, Any]]] = {}
         for windows in tables:

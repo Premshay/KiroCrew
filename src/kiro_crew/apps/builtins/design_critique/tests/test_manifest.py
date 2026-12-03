@@ -9,6 +9,7 @@ every user.
 Everything is resolved relative to this file, so the suite is machine
 independent (no hardcoded absolute paths).
 """
+
 from __future__ import annotations
 
 import json
@@ -72,6 +73,7 @@ _ASSET_URL_FIELDS = (
 # Fixtures
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture(scope="module")
 def raw_manifest() -> dict:
     """The parsed-but-untyped app.json dict (asset URLs live outside the
@@ -87,6 +89,7 @@ def manifest() -> AppManifest:
 # ---------------------------------------------------------------------------
 # 1. app.json parses and validates with no errors
 # ---------------------------------------------------------------------------
+
 
 def test_app_json_exists():
     assert APP_JSON.is_file(), f"missing app.json at {APP_JSON}"
@@ -108,6 +111,7 @@ def test_manifest_identity(manifest: AppManifest):
 # 2. discover_builtin_apps() includes 'design-critique'
 # ---------------------------------------------------------------------------
 
+
 def test_discovery_includes_design_critique():
     apps = discover_builtin_apps()
     names = [a.get("name") for a in apps]
@@ -120,6 +124,7 @@ def test_discovery_includes_design_critique():
 # ---------------------------------------------------------------------------
 # 3. defaultEnabled is False (opt-in, never on for a fresh install)
 # ---------------------------------------------------------------------------
+
 
 def test_default_enabled_is_false_in_manifest(manifest: AppManifest):
     # defaultEnabled is not a typed AppManifest field, so it is preserved in
@@ -137,8 +142,7 @@ def test_default_enabled_is_false_in_discovery():
     entry = next((a for a in apps if a.get("name") == APP_NAME), None)
     assert entry is not None, f"{APP_NAME!r} not discovered"
     assert entry.get("defaultEnabled") is False, (
-        f"discovered defaultEnabled must be boolean false, got "
-        f"{entry.get('defaultEnabled')!r}"
+        f"discovered defaultEnabled must be boolean false, got " f"{entry.get('defaultEnabled')!r}"
     )
 
 
@@ -146,10 +150,11 @@ def test_default_enabled_is_false_in_discovery():
 # 4. The ui.pages route is a SINGLE plain path segment (most valuable test)
 # ---------------------------------------------------------------------------
 
+
 def test_single_ui_page_declared(manifest: AppManifest):
-    assert len(manifest.ui.pages) == 1, (
-        f"expected exactly one ui.pages entry, got {len(manifest.ui.pages)}"
-    )
+    assert (
+        len(manifest.ui.pages) == 1
+    ), f"expected exactly one ui.pages entry, got {len(manifest.ui.pages)}"
 
 
 def test_ui_route_is_single_path_segment(manifest: AppManifest):
@@ -174,6 +179,7 @@ def test_route_guard_regex_rejects_nested_paths():
 # ---------------------------------------------------------------------------
 # 5. Every declared resource path exists on disk
 # ---------------------------------------------------------------------------
+
 
 def test_declares_no_agent(manifest: AppManifest):
     # Deliberately empty. A builtin's declared `agents` are never registered:
@@ -203,9 +209,9 @@ def test_skill_required_files_exist(manifest: AppManifest):
     for rel in manifest.skills:
         skill_dir = APP_ROOT / rel
         for required in _SKILL_REQUIRED_FILES:
-            assert (skill_dir / required).is_file(), (
-                f"skill {rel!r} missing required file: {required}"
-            )
+            assert (
+                skill_dir / required
+            ).is_file(), f"skill {rel!r} missing required file: {required}"
 
 
 # ---------------------------------------------------------------------------
@@ -214,6 +220,7 @@ def test_skill_required_files_exist(manifest: AppManifest):
 #    these URLs, so a typo in the manifest shows up as broken art rather than
 #    an error — hence asserting the files exist on disk.
 # ---------------------------------------------------------------------------
+
 
 def _asset_url_to_path(url: str) -> Path:
     # URL form: "/app-assets/design-critique/icon.svg" served from website/public
@@ -231,9 +238,9 @@ def test_declared_asset_urls_present(raw_manifest: dict):
 
     # Every asset URL must be namespaced under the app's own asset dir.
     for field, url in urls.items():
-        assert url.startswith("/app-assets/design-critique/"), (
-            f"{field} URL {url!r} is not under /app-assets/design-critique/"
-        )
+        assert url.startswith(
+            "/app-assets/design-critique/"
+        ), f"{field} URL {url!r} is not under /app-assets/design-critique/"
 
     resolved = {field: _asset_url_to_path(url) for field, url in urls.items()}
     missing_files = {f: str(p) for f, p in resolved.items() if not p.is_file()}
@@ -243,6 +250,7 @@ def test_declared_asset_urls_present(raw_manifest: dict):
 # ---------------------------------------------------------------------------
 # 7. No file in the builtin contains a hardcoded '/Users/' absolute path
 # ---------------------------------------------------------------------------
+
 
 def _iter_builtin_files() -> list[Path]:
     skip_dirs = {"tests", "__pycache__", "node_modules", ".git"}

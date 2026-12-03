@@ -242,6 +242,9 @@ def spawn_sub_agents(name: str, args: dict[str, Any]) -> "str | DeferredTool":
         for k in ("include_memory", "include_lessons", "include_project")
         if isinstance(args, dict) and args.get(k) is True
     }
+    raw = mcp_core.current_call_raw_args() or (args if isinstance(args, dict) else {})
+    # Same rule as spawn_run: an unset include_memory follows agent.subagent_memory.
+    memory_default = not isinstance(raw.get("include_memory"), bool)
     args = validate_tool_args(args, SPAWN_SUB_AGENTS_SCHEMA)
     agents_input = args.get("agents")
     if not agents_input or not isinstance(agents_input, list):
@@ -255,6 +258,9 @@ def spawn_sub_agents(name: str, args: dict[str, Any]) -> "str | DeferredTool":
         if args.get(k, True) is False
     }
     sa_groups.update(sa_explicit)
+    if memory_default:
+        # Rides with the context flags into every member's body (``api_spawn``).
+        sa_groups["memory_default"] = True
     parent_session = mcp_core._resolve_session_key()
 
     def _redact_sa(text: str) -> str:

@@ -78,11 +78,8 @@ class DirectiveTracker:
         # fact applied. Diagnostic-only bookkeeping: nothing reads it to
         # authorize anything.
         self._consumed: set[str] = set()
-        # Identity OBSERVED on each tool_call frame, for the NOT-APPLIED
-        # diagnostic only. It cannot be read off the result frame: the
-        # tool_call_update path builds its event with no identity fields, so
-        # they are always "" there. Nothing reads this to authorize anything —
-        # the grant still comes solely from directive_tool_for at call time.
+        # Identity observed on the initial tool_call, for the NOT-APPLIED
+        # diagnostic. The marker grant comes solely from directive_tool_for.
         self._seen_identity: dict[str, tuple[str, str]] = {}
         # Out-of-band delivery: the consumer's own claim on the gateway-parked
         # records for ITS session, or None when it offers none.
@@ -95,6 +92,12 @@ class DirectiveTracker:
         # tool, the selector for the parked record. A SELECTOR, never a grant:
         # the applied payload is always the record's.
         self._digests: dict[str, str] = {}
+        # Selector tool resolved for each call, an empty verdict included. A
+        # refinement can supply the complete arguments, but only a Claude
+        # stamp can change the verdict: a refinement's title may be the
+        # command text (opencode retitles a bash call with it).
+        self._selector_tools: dict[str, str] = {}
+        self._claude_selectors: set[str] = set()
 
     def record_tool_call(self, event: Any) -> None:
         """Forgery gate: record the directive-tool name ONLY from the trusted
@@ -120,20 +123,48 @@ class DirectiveTracker:
             self._pending[event.tool_call_id] = canonical
         else:
             self._seen_identity[event.tool_call_id] = (server, tool_name)
-        # The out-of-band selector, recorded the way the dashboard consumer
-        # records it: trusted identity first, else the backend's own WIRE title
-        # (KAS stamps ``@kirocrew-core/<tool>``). Never ``event.title``, which a
-        # shell call fills from model-written text. Recorded for every
-        # resolvable call, a native child's included, so a parent frame sharing
-        # a child's digest can be refused below.
-        if self._claim_parked is None:
+        self._record_parked_selector(event, initial=True)
+
+    def record_tool_call_update(self, event: Any) -> None:
+        """Refresh the parked-record selector from a call refinement."""
+        self._record_parked_selector(event, initial=False)
+
+    def _record_parked_selector(self, event: Any, *, initial: bool) -> None:
+        # The out-of-band selector uses trusted identity, then the Claude
+        # stamp, then the backend's wire title. Native child selectors also
+        # participate so a parent sharing a child's digest can be refused.
+        call_id = event.tool_call_id
+        if self._claim_parked is None or not call_id or call_id in self._consumed:
             return
-        resolved = session_directive.directive_tool_from_call(
-            server, tool_name, getattr(event, "wire_title", "") or "", trusted=trusted
-        )
+        if initial:
+            self._selector_tools.pop(call_id, None)
+            self._claude_selectors.discard(call_id)
+            self._digests.pop(call_id, None)
+        server = getattr(event, "mcp_server_name", "") or ""
+        tool_name = getattr(event, "tool_name", "") or ""
+        pending = self._pending.get(call_id)
+        if pending:
+            server, tool_name = session_directive.CORE_MCP_SERVER, pending
+        stamp = getattr(event, "claude_mcp_tool_name", "")
+        resolved = self._selector_tools.get(call_id)
+        if resolved is None or (stamp and not pending):
+            refined = session_directive.directive_tool_from_call(
+                server,
+                tool_name,
+                getattr(event, "wire_title", "") or "",
+                trusted=bool(pending or getattr(event, "mcp_identity_trusted", False)),
+                claude_mcp_tool_name=stamp,
+            )
+            if refined != resolved:
+                self._digests.pop(call_id, None)
+            resolved = refined
+            if initial or resolved or stamp:
+                self._selector_tools[call_id] = resolved
+        if stamp and resolved:
+            self._claude_selectors.add(call_id)
         raw = getattr(event, "raw_tool_params", None)
         if resolved and raw is not None:
-            self._digests[event.tool_call_id] = session_directive.event_input_digest(
+            self._digests[call_id] = session_directive.event_input_digest(
                 resolved, raw, server, tool_name
             )
 
@@ -155,10 +186,14 @@ class DirectiveTracker:
         """
         pending = self._pending
         consumed = self._consumed
-        tool = pending.get(event.tool_call_id or "", "")
+        call_id = event.tool_call_id or ""
+        if call_id in consumed:
+            return
+        tool = pending.get(call_id, "")
+        if (not tool or call_id in self._claude_selectors) and await self._claim_out_of_band(event):
+            pending.pop(call_id, None)
+            return
         if not tool:
-            if await self._claim_out_of_band(event):
-                return
             # DIAGNOSTIC ONLY (never a grant) — mirrors the dashboard consumer.
             # A marker with no recorded identity is the right outcome for a
             # forged result AND what a backend emitting no ``_meta.kiro``
@@ -271,7 +306,7 @@ class DirectiveTracker:
         )
 
     async def _claim_out_of_band(self, event: Any) -> bool:
-        """Apply the gateway-parked record for a call with no trusted identity.
+        """Apply the gateway-parked record for a completed call.
 
         Returns True when this frame is settled here (applied or refused), so
         the caller skips the NOT-APPLIED diagnostic. Mirrors the dashboard
@@ -336,8 +371,7 @@ class DirectiveTracker:
         kind = str(record.get("kind") or "")
         logger.info(
             "session-directive applied OUT OF BAND (tool_call_id=%s, kind=%s): "
-            "the call carried no trusted tool name; the gateway-parked record "
-            "selected by its input digest was used.",
+            "selected the gateway-parked record by its input digest.",
             tcid,
             kind,
         )

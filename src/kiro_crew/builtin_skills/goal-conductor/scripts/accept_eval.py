@@ -19,9 +19,9 @@ stdin (JSON):
         {"id": "item-1", "accept": {"kind": "pr_checks", "pr": 123,
                                      "repo": "owner/name"}},
         {"id": "item-2", "accept": {"kind": "pr_merged", "pr": 123,
-                                     "repo": "owner/name"}},
+                                     "repo": "owner/name", "head": "<sha>"}},
         {"id": "item-3", "accept": {"kind": "file", "path": "/abs/path",
-                                     "exists": true}},
+                                     "exists": true, "min_bytes": 1}},
         {"id": "item-4", "accept": {"kind": "human_approval"}},
         {"id": "item-5", "accept": {"kind": "edition_check",
                                      "check": "name", "ref": "ID-1"}},
@@ -31,19 +31,31 @@ stdin (JSON):
 
 Kinds:
     pr_checks       every check on a GitHub pull request is green
-                    (``gh pr checks``).
+                    (``gh pr checks``). A pass names the head commit it
+                    judged; a head that moved while the checks were read is
+                    pending.
     pr_merged       a GitHub pull request is merged (``gh pr view``; an open
                     one is pending, a closed-unmerged one fails). ``repo`` is
-                    required here.
+                    required here. A pass names the merged head and merge
+                    commit. Optional ``head`` (a hex commit id, such as the
+                    one a ``pr_checks`` pass names): a PR merged at another
+                    head fails.
     file            a path exists (or, with ``"exists": false``, does not).
+                    The evidence names its size and modification time.
+                    Optional, only with ``exists`` true: ``min_bytes`` (a
+                    regular file at least that large) and ``newer_than`` (an
+                    ISO-8601 time with a zone the file was modified after).
     human_approval  never machine-evaluated; always ``pending``.
     edition_check   an installed edition answers a named check (below).
     git_commit      a local branch carries at least one commit that its base
                     commit does not (``git rev-list --count``); none yet, or no
                     such branch yet, is pending. ``repo`` must be an absolute
                     path (a relative one is refused), ``branch`` a branch name,
-                    ``base`` the commit's hex id. Read-only and offline: only
-                    ``rev-parse`` and ``rev-list``, in an environment that
+                    ``base`` the commit's hex id. A pass's evidence also lists
+                    the files the branch changes (``diff --name-only``) and the
+                    untracked paths (``ls-files --others``). Read-only and
+                    offline: only ``rev-parse``, ``rev-list``, ``diff`` and
+                    ``ls-files``, never ``status``, in an environment that
                     refuses every transport, so a partial clone's missing
                     object is an error, never a fetch.
 

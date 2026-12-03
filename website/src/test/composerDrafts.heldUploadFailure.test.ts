@@ -6,6 +6,7 @@ import { StrictMode } from 'react'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useComposerDraftLifecycle, useComposerDraftStores } from '../pages/chat/page/composerDrafts'
+import { store } from '../store'
 import { clearSlotUploadFailures, holdSlotUploadFailure } from '../utils/slotUploadFailures'
 
 afterEach(() => { clearSlotUploadFailures() })
@@ -25,8 +26,8 @@ function renderLifecycle(initial: string, wrapper?: typeof StrictMode) {
     const stores = useComposerDraftStores()
     useComposerDraftLifecycle({
       activeSlot, stores, staging, prevSlot: ref<string | null>(null), composerSlotRef: ref(activeSlot),
-      inputRef: ref(''), setInput: vi.fn(), consumedPrefillRef: ref(null), foregroundCreateId: null,
-      foregroundCreateIdRef: ref(null), lastCreatedActivationRef: ref(null),
+      inputRef: ref(''), setInput: vi.fn(), consumedPrefillRef: ref(null),
+      boundStore: store, readInput: () => '', lastCreatedActivationRef: ref(null),
       knowledgeFetchRef: ref({ clearResults: vi.fn() }), raisePrefillHint: vi.fn(), setPrefillHint: vi.fn(),
       setActionError: vi.fn(), updateHistoryQuery: vi.fn(),
     } as never)

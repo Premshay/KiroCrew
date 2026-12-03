@@ -45,10 +45,18 @@ def test_a_shadow_pick_logs_both_arms_and_injects_nothing(bg_loop, enabled, rows
     written, published = rows
     monkeypatch.setattr(core, "decide", AsyncMock(return_value=_answers(sel.NONE_OPTION)))
     loader = _loader(("review", {"triggers": "code review"}))
-    assert sel.shadow_select(
-        loader, "please code review this", None, session_key="s", loop=bg_loop,
-        agent="plumb", harness="deepseek",
-    ) is True
+    assert (
+        sel.shadow_select(
+            loader,
+            "please code review this",
+            None,
+            session_key="s",
+            loop=bg_loop,
+            agent="plumb",
+            harness="deepseek",
+        )
+        is True
+    )
     assert _wait_for(lambda: written)
     row = _extra(written[0])
     assert row["shadow"] is True
@@ -83,8 +91,13 @@ def test_live_rows_carry_agent_and_harness_and_are_not_shadow(bg_loop, enabled, 
     monkeypatch.setattr(core, "decide", AsyncMock(return_value=_answers("review")))
     loader = _loader(("review", {"triggers": "code review"}))
     picked = sel.selected_skills(
-        loader, "code review", None, session_key="s", loop=bg_loop,
-        agent="kirocrew", harness="claude",
+        loader,
+        "code review",
+        None,
+        session_key="s",
+        loop=bg_loop,
+        agent="kirocrew",
+        harness="claude",
     )
     assert picked == ["review"]
     row = _extra(written[0])

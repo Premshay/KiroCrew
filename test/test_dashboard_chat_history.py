@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
-from chat_test_helpers import _make_app, _make_state
+from chat_test_helpers import _make_app, _make_state, close_before_resume
 from test_dashboard_chat import _arm_inner_client_handlers
 
 from kiro_crew.dashboard.state import _ChatSlot
@@ -381,7 +381,9 @@ class TestHistorySaveOnClose:
         state = _make_state(tmp_path)
         log = state.conversation_log
         log.append("dashboard:filed1", "user", "hello")
-        log.update_metadata("dashboard:filed1", {"channel_folder_filed": True})
+        await asyncio.to_thread(
+            log.update_metadata, "dashboard:filed1", {"channel_folder_filed": True}
+        )
 
         async with TestClient(TestServer(_make_app(state))) as client:
             resp = await client.post(
@@ -408,8 +410,10 @@ class TestHistorySaveOnClose:
         state = _make_state(tmp_path)
         log = state.conversation_log
         log.append("dashboard:modeled1", "user", "hello")
-        log.update_metadata(
-            "dashboard:modeled1", {"model": "test-model-x", "reasoning_effort": "high"}
+        await asyncio.to_thread(
+            log.update_metadata,
+            "dashboard:modeled1",
+            {"model": "test-model-x", "reasoning_effort": "high"},
         )
 
         async with TestClient(TestServer(_make_app(state))) as client:
@@ -436,7 +440,7 @@ class TestHistorySaveOnClose:
         state = _make_state(tmp_path)
         log = state.conversation_log
         log.append("dashboard:badmodel1", "user", "hello")
-        log.update_metadata("dashboard:badmodel1", {"model": {"x": 1}})
+        await asyncio.to_thread(log.update_metadata, "dashboard:badmodel1", {"model": {"x": 1}})
 
         async with TestClient(TestServer(_make_app(state))) as client:
             resp = await client.post(
@@ -1134,7 +1138,7 @@ class TestResumeDedupe:
         state = _make_state(tmp_path)
         log = state.conversation_log
         log.append("dashboard:orchhist", "user", "plan this")
-        log.update_metadata("dashboard:orchhist", {"mode": "orchestrator"})
+        await asyncio.to_thread(log.update_metadata, "dashboard:orchhist", {"mode": "orchestrator"})
 
         async with TestClient(TestServer(_make_app(state))) as client:
             r = await (
@@ -1247,6 +1251,9 @@ class TestResumeDedupe:
             state._slots["s1"].append("assistant", "new answer")
             state._slots["s1"].drain()
             await client.delete("/api/chat/slots/s1")
+            # Closed BEFORE the second resume begins, whatever the clock's resolution;
+            # a refused resume would leave this second cycle with nothing to test.
+            await asyncio.to_thread(close_before_resume, log, "dashboard:s1")
 
             # Resume again and close without changes
             await client.post("/api/chat/slots/s1/resume", json={"key": "dashboard:s1"})
@@ -1717,8 +1724,10 @@ class TestHistoryResumeInterruptedTurnMarker:
             generation=0,
         )
         assert state.conversation_log is not None
-        state.conversation_log.update_metadata(
-            "dashboard:resume-malformed", {"turn_in_flight_generation": True}
+        await asyncio.to_thread(
+            state.conversation_log.update_metadata,
+            "dashboard:resume-malformed",
+            {"turn_in_flight_generation": True},
         )
 
         async with TestClient(TestServer(_make_app(state))) as client:

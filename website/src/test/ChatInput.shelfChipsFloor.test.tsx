@@ -81,3 +81,37 @@ describe('ChatInput — shelf chips keep their room', () => {
     }
   })
 })
+
+describe('ChatInput — the project pill is its own group', () => {
+  // `max-two-buttons-per-row` caps a visual group at two actions: the divider
+  // sets the folder + branch-copy pill apart from the agent chip before it.
+  const pillOf = () => screen.getByTestId('composer-project-chip').parentElement as HTMLElement
+  const divider = ['pl-2', 'border-l', 'border-border', 'first:pl-0', 'first:border-l-0']
+
+  it('draws the divider between the agent chip and the pill, which holds the folder and the branch copy', async () => {
+    await act(async () => {
+      renderWithProviders(<ChatInput value="" onChange={vi.fn()} onSend={vi.fn()} connected onAgentClick={vi.fn()} agentName="kirocrew" onProjectClick={vi.fn()} projectBranch="main" />)
+    })
+    const pill = pillOf()
+    expect(pill).toHaveClass(...divider)
+    expect(pill.previousElementSibling).toBe(screen.getByRole('button', { name: 'Agent: kirocrew' }))
+    expect([...pill.querySelectorAll('button')]).toEqual([
+      screen.getByTestId('composer-project-chip'), screen.getByRole('button', { name: 'Copy branch name main' }),
+    ])
+  })
+
+  it('draws the divider after a read-only badge in the agent spot too', async () => {
+    await act(async () => {
+      renderWithProviders(<ChatInput value="" onChange={vi.fn()} onSend={vi.fn()} connected agentBadge={<span data-testid="badge" />} onProjectClick={vi.fn()} projectBranch="main" />)
+    })
+    expect(pillOf().previousElementSibling).toBe(screen.getByTestId('badge'))
+  })
+
+  it('leads the group with no divider when nothing stands in the agent spot', async () => {
+    await act(async () => {
+      renderWithProviders(<ChatInput value="" onChange={vi.fn()} onSend={vi.fn()} connected onProjectClick={vi.fn()} projectBranch="main" />)
+    })
+    // `first:` drops the divider, so it never doubles the session-controls border.
+    expect(pillOf().previousElementSibling).toBeNull()
+  })
+})

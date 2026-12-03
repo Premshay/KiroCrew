@@ -135,9 +135,8 @@ def watch_document(cfg: Any) -> dict[str, Any]:
     ``agent.member_acp_backend`` also says whether it was stored or inherited from
     ``agent.acp_backend`` (``config.loader_builders.mark_member_backend_inherited``).
     Removing a stored value equal to the Settings harness leaves ``to_dict()``
-    unchanged, yet it can move a Crew bot onto KAS
-    (``crewmate_harness.worker_spec_forces_kas``), so it must reach that key's
-    subscribers like any other change.
+    unchanged, yet it changes the route source shown in the Bot harness panel.
+    Subscribers still need to see that change.
 
     An ``agent.acp_backend`` that loads as Kiro CLI also says whether it is the
     stored pick or the floor (``config.loader_builders.KIRO_CLI_PICK_STORED_ATTR``):
@@ -382,7 +381,13 @@ def _keep_last_valid(
     """
     if prev is None or not torn_now:
         return cfg
-    return replace(prev, _degraded_sections=cfg.degraded_sections)
+    return replace(
+        prev,
+        _degraded_sections=cfg.degraded_sections,
+        _read_degraded_sections=cfg._read_degraded_sections,
+        _base_unreadable=cfg._base_unreadable,
+        _overlay_unreadable=cfg._overlay_unreadable,
+    )
 
 
 class ConfigWatch:

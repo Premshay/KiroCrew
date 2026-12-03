@@ -140,6 +140,8 @@ export interface McpSessionReport {
   reload_pending?: string[]
   /** Advisory: remote servers Crew's credential-free probe saw ask for a sign-in (opencode). Never a reason to call a server unusable. */
   sign_in_suspected?: string[]
+  /** True when a message naming a server in `awaiting_auth` starts its sign-in (KAS). Absent elsewhere. */
+  sign_in_by_name?: boolean
   /**
    * The servers this session cannot use right now, by what is true of each.
    * Optional: a gateway or an agent backend that does not report it sends no
@@ -508,6 +510,9 @@ export interface ChatSlot extends TurnIdentityFields {
    * accepts the turn). Only ever true while `running`; absent from an older
    * gateway. */
   wake_starting?: boolean
+  /** Epoch seconds (backend clock) the running run started: the chat's live clock
+   * counts up from it. Null while no turn is in flight; absent from an older gateway. */
+  run_started_ts?: number | null
   /** The directory the running turn's process works in. `project` follows a
    * pick made mid-reply at once; this does not. Null when no turn has claimed
    * its session yet, absent from an older gateway. */
@@ -581,6 +586,10 @@ export interface ChatFolder {
   /** Text put in the composer of every NEW chat created in this folder, unsent.
    *  This folder only, like `tags`. Absent = an empty composer. */
   default_prompt?: string
+  /** Chat expiry time, in whole hours: a chat filed here idle this long moves to
+   *  Older Sessions at the next hourly sweep. A folder without one uses its
+   *  nearest ancestor's; none on the chain = the global idle setting. */
+  chat_expiry_hours?: number
   /** Extra steering directories loaded, in addition to the global and project
    *  steering, for every chat whose folder is in this folder's subtree.
    *  ACCUMULATIVE up the parent_id chain (unlike `project_dir`, which is
@@ -697,6 +706,9 @@ export interface ChatSlotDetailResponse extends TurnIdentityFields {
   cursor?: unknown
   /** Set on a response that carries only the rows after the echoed cursor. */
   delta?: unknown
+  /** The newest prompt above the page, on a paged read that asked
+   *  (`prompt_above=1`); null when none. See api/promptAbove. */
+  prompt_above?: { index: number; message: ChatMessage } | null
 }
 
 export interface SubagentActivity {
@@ -728,6 +740,10 @@ export interface SubagentActivity {
   status: 'pending' | 'running' | 'tool' | 'done' | 'error' | 'stopped' | 'reported'
   controllable?: boolean
   streaming: string; lastTool: string
+  /** The agent's reasoning, from `subagent_thinking` frames, drawn above the
+   *  card's Output. Client-only and bounded, as the chat's own thinking is: no
+   *  snapshot or done frame carries it. */
+  thinking?: string
   startedAt: number; elapsed: number; credits?: number; error?: string
   /** The finished run's dollar cost, from a harness that bills in dollars. */
   costUsd?: number
@@ -783,6 +799,10 @@ export interface SubagentActivity {
    *  stopped or retried alone, and the engine reports no credits or model for
    *  it. Every other `native:*` card leaves this unset. */
   engine?: boolean
+  /** The turn an engine sub-agent belongs to: the gateway's random per-turn key
+   *  (`engine_turn` on its frames), so the chat draws one turn's sub-agents as one
+   *  batch card. */
+  engineTurn?: string
 }
 
 /** Where `clampToolOutput` (wire.ts in store/chat) removed the middle of a tool
@@ -884,6 +904,10 @@ export interface Notification {
   /** Server-stamped on a replacement no more urgent than the note it replaced:
    *  it lands in the bell, but no sound, banner or OS notification announces it. */
   quiet?: boolean
+  /** Set by a gateway producer on a note the user need not hear: it keeps its
+   *  priority, badge, banner and OS notification, and only plays no sound.
+   *  Not `silenced`, which is a muted channel or session. */
+  no_sound?: boolean
   /** Server-stamped on a keyed note that replaced an earlier note under the
    *  same source and key; the feed marks the row as edited. */
   replaced?: boolean
@@ -941,6 +965,10 @@ export interface PendingApproval {
   request_id: string
   /** "1" when the slot approve route would honor a `trust` decision for it. */
   trust_grantable?: string
+  /** "1" on a first-use AWS card: `tool_input` is the server's own text (the
+   *  account and role the request resolved to), so a form shows it beside the
+   *  approving choice or offers none. */
+  aws_first_use?: string
 }
 
 export interface SubagentInfo {

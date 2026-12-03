@@ -118,6 +118,7 @@ def _build_member_section(
     include_briefing: bool = True,
     desk_withheld: bool = False,
     dispatch_mounted: bool | None = None,
+    briefing_out: list[str] | None = None,
 ) -> str:
     """Assemble the four-layer identity for a member's bound execution.
 
@@ -129,6 +130,7 @@ def _build_member_section(
         include_briefing=include_briefing,
         desk_withheld=desk_withheld,
         dispatch_mounted=dispatch_mounted,
+        briefing_out=briefing_out,
     )
 
 
@@ -155,6 +157,7 @@ def _build_v2_essentials(
     provider_type: str | None = None,
     sources_out: set[str] | None = None,
     dispatch_mounted: bool | None = None,
+    briefing_out: list[str] | None = None,
 ) -> str:
     """Refresh complete member essentials without opening learned memory.
 
@@ -182,4 +185,5 @@ def _build_v2_essentials(
         provider_type=provider_type,
         sources_out=sources_out,
         dispatch_mounted=dispatch_mounted,
+        briefing_out=briefing_out,
     )

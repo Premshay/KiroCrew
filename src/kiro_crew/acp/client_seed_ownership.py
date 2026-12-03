@@ -10,9 +10,10 @@ Each function here whose first parameter is ``self`` is a ``ClaudeAcpClient`` me
 class binds it by name, so it reads and writes the session's own state on the instance,
 and a patch of the method on the class or on an instance reaches every caller.
 
-Instance fields written: ``_claude_settings_authored``, ``_claude_settings_claim_unrevoked``,
-``_claude_settings_governed``, ``_claude_settings_shared``, ``_claude_settings_written``,
-``_claude_denied_builtin_tools``, ``_permission_surface_share_validated``.
+Instance fields written: ``_claude_project_memory_loaded``, ``_claude_settings_authored``,
+``_claude_settings_claim_unrevoked``, ``_claude_settings_shared``,
+``_claude_settings_written``, ``_claude_denied_builtin_tools``, ``_claude_settings_governed``,
+``_permission_surface_share_validated``.
 
 Instance fields read: ``_agent``, ``_claude_tools_withheld_reason``, ``_seed_owner``,
 ``_session_key``, ``_session_mcp_excludes_local``, ``_session_mcp_inline_settings``,
@@ -97,7 +98,7 @@ def _settings_path_bytes(path: Path, expectation: tuple[int, str] | None) -> byt
             return None
         # ONE byte past the recorded length, so a file that grew between the
         # fstat and the read is rejected on length rather than matching on a
-        # prefix hash. Bounded either way: a few hundred bytes, never the file.
+        # prefix hash. Bounded either way: the recorded length, never the file.
         chunk = bounded_read_fd(fd, size + 1)
         if len(chunk) == size and hashlib.sha256(chunk).hexdigest() == sha:
             return chunk
@@ -664,9 +665,10 @@ def _worker_settings_lag(self: ClaudeAcpClient, spec: dict[str, Any] | None) -> 
     Crew's durable seed record names (no link followed, bounded); a file that is
     not that seed counts as no rules. No spec, or any other session, is never held.
     """
-    from kiro_crew.mate_worker import MATE_WORKER_AGENT
+    from kiro_crew.mate_worker import MATE_CONDUCTOR_AGENT, MATE_WORKER_AGENT
 
-    is_worker = self._agent == MATE_WORKER_AGENT and bool(self._session_key)
+    # A Bot's own chat is held too: its array carries per-session app servers.
+    is_worker = self._agent in (MATE_WORKER_AGENT, MATE_CONDUCTOR_AGENT) and bool(self._session_key)
     if not (self.backend == ACP_BACKEND_CLAUDE and is_worker) or not isinstance(spec, dict):
         return False
     in_force: Any = self._session_mcp_inline_settings
@@ -732,6 +734,8 @@ def _reset_settings_seed_state(self: ClaudeAcpClient) -> None:
     self._claude_settings_governed = False
     self._permission_surface_share_validated = False
     self._claude_denied_builtin_tools = None
+    # The project memory the last envelope let load died with the process.
+    self._claude_project_memory_loaded = False
 
 
 async def _discard_settings_seed(self: ClaudeAcpClient) -> None:

@@ -108,7 +108,9 @@ def test_a_pr_checks_batch_runs_only_the_fixed_gh_argv(caller, argvs):
     )
     assert out["results"][0]["id"] == "it_00000001"
     assert out["results"][0]["verdict"] == "pass"
-    assert argvs == [["gh", "pr", "checks", "42", "--repo", "owner/name"]]
+    head = ["gh", "pr", "view", "42", "--repo", "owner/name", "--json", "headRefOid"]
+    head += ["-q", ".headRefOid"]
+    assert argvs == [head, ["gh", "pr", "checks", "42", "--repo", "owner/name"], head]
 
 
 def test_a_file_batch_answers_both_ways(caller, argvs, tmp_path):
@@ -252,6 +254,19 @@ def test_a_subagent_identity_is_refused(tool, monkeypatch):
 
 def test_a_timed_out_check_is_an_error_and_does_not_hide_siblings(caller, monkeypatch):
     def timed_out(argv, **kwargs):
+        if argv == [
+            "gh",
+            "pr",
+            "view",
+            "42",
+            "--repo",
+            "owner/name",
+            "--json",
+            "headRefOid",
+            "-q",
+            ".headRefOid",
+        ]:
+            return subprocess.CompletedProcess(argv, 0, stdout="a" * 40)
         assert argv == ["gh", "pr", "checks", "42", "--repo", "owner/name"]
         assert kwargs["timeout"] == 300
         raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
@@ -277,7 +292,7 @@ def test_a_timed_out_check_is_an_error_and_does_not_hide_siblings(caller, monkey
 
 @pytest.mark.parametrize(
     ("count", "item_id", "expected"),
-    [(0, None, 630), (3, None, 1830), (10, None, 3600), (3, "it_00000001", 630)],
+    [(0, None, 930), (3, None, 2730), (10, None, 3600), (3, "it_00000001", 930)],
 )
 def test_published_ledger_evaluation_has_a_bounded_wait(monkeypatch, count, item_id, expected):
     monkeypatch.setattr(mcp_core, "_resolve_session_key_strict", lambda: "chat-x")
@@ -292,7 +307,7 @@ def test_published_ledger_evaluation_has_a_bounded_wait(monkeypatch, count, item
     monkeypatch.setattr(mcp_work, "_get", get)
     args = {"item_id": item_id} if item_id else {}
     assert json.loads(_call("accept_eval", args))["results"][0]["verdict"] == "pass"
-    assert calls[0] == ("/api/work-ledger", {"session_key": "chat-x"})
+    assert calls[0] == ("/api/work-ledger", {"session_key": "chat-x", "timeout": 30.0})
     expected_path = "/api/work-ledger/accept-eval"
     if item_id:
         expected_path += "?item_id=" + item_id

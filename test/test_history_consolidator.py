@@ -177,12 +177,12 @@ class TestConsolidationOffset:
         log = MagicMock()
         log._read_messages = MagicMock(return_value=[{}] * msg_count)
         log._count_messages.return_value = msg_count
-        log.consolidated_offset.return_value = 0
-        # The off-loop row count maybe_consolidate runs in a worker thread.
-        log._count_messages.return_value = msg_count
+        log.rotation_generation.return_value = 0
         log.consolidated_offset.return_value = 0
         # A fresh span is eligible; maybe_consolidate's pre-check reads this.
         log.consolidation_retry_state.return_value = (0, 0.0)
+        # No recorded prefs position, so the first count starts at the marker.
+        log.prefs_position.return_value = None
         return HistoryConsolidator(
             log=log, memory=MagicMock(), sessions=None, auto_consolidation_enabled=True
         )
@@ -232,6 +232,7 @@ class TestConsolidationOffset:
                 c._running.discard("k")
 
                 m.side_effect = None
+                m.return_value = ConsolidationOutcome("consolidated")
                 c.maybe_consolidate("k")
                 # flake-ok: pre-existing unbounded await of the consolidation tasks, moved verbatim; tracked for a de-flake pass
                 await asyncio.gather(*c._tasks, return_exceptions=True)
@@ -423,7 +424,7 @@ class TestConsolidateSession:
 
         assert reads, "premise: the eligibility check read the transcript"
         assert all(tid != loop_thread for _kind, tid in reads), reads
-        run.assert_awaited_once_with(key, include_history=True)
+        run.assert_awaited_once_with(key, include_history=True, defer_unattended=True)
 
     @pytest.mark.asyncio
     async def test_repeated_expiry_starts_one_read_per_transcript(self, tmp_path):
@@ -469,7 +470,7 @@ class TestConsolidateSession:
                 )
 
         assert calls == [key]
-        run.assert_awaited_once_with(key, include_history=True)
+        run.assert_awaited_once_with(key, include_history=True, defer_unattended=True)
         assert not consolidator._counting
 
     @pytest.mark.asyncio
@@ -1761,6 +1762,8 @@ class TestConsolidationOffsetForkContracts:
         log._count_messages.return_value = msg_count
         log.consolidated_offset.return_value = 0
         log.unconsolidated_count.return_value = 0
+        log.prefs_position.return_value = (0, 7)
+        log.rotation_generation.return_value = 7
         # A fresh span is eligible; maybe_consolidate's pre-check reads this.
         log.consolidation_retry_state.return_value = (0, 0.0)
         return HistoryConsolidator(
@@ -1782,11 +1785,11 @@ class TestConsolidationOffsetForkContracts:
                 return_value=ConsolidationOutcome("consolidated"),
             ) as consolidate:
                 c.maybe_consolidate("k")
-                await asyncio.gather(*c._tasks, return_exceptions=True)
+                await asyncio.gather(*c._tasks)
             consolidate.assert_awaited_once()
             assert consolidate.await_args.args == ("k",)
             assert consolidate.await_args.kwargs["include_history"] is True
             window = consolidate.await_args.kwargs["prefs_window"]
-            assert window.start == 0 and window.generation is None
+            assert window.start == 0 and window.generation == 7
 
         asyncio.run(run())

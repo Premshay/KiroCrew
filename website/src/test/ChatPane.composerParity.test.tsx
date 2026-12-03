@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { ReactNode } from 'react'
 import { act, render, renderHook, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import type { RootState } from '../store'
+import type { TranscriptParts } from '../lib/dictationText'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router-dom'
 import { configureStore } from '@reduxjs/toolkit'
@@ -27,7 +28,7 @@ const engine = {
   error: null as string | null, level: 0, deviceLabel: '', deviceId: '', clearError: vi.fn(), partial: '',
   download: null, sampleRef: { current: {} }, switchDevice: vi.fn(), deviceSwitchIsLive: false,
 }
-let voiceOptions: { onPartial?: (text: string, slot: string | null) => void; onEndpoint?: () => void } = {}
+let voiceOptions: { onPartial?: (text: string, slot: string | null, parts: TranscriptParts) => void; onEndpoint?: () => void } = {}
 vi.mock('../hooks/useVoiceInput', () => ({
   useVoiceInput: (_onText: unknown, options: typeof voiceOptions) => { voiceOptions = options; return engine },
   voiceInputSupported: true,
@@ -92,6 +93,7 @@ import { api } from '../api/client'
 import { useNewSessionPicks, useSessionChoices } from '../pages/chat/page/sessionPicks'
 import { store } from '../store'
 import { loadPromptStash } from '../utils/promptStash'
+import { pressMouse } from './mousePress'
 
 const SLOT = 'chat-1-parity'
 
@@ -184,10 +186,10 @@ describe('ChatPane composer parity (chat-core P3-b): voice through the Composer 
     await renderPane(true)
     const input = screen.getByLabelText('Message input') as HTMLTextAreaElement
     await act(async () => { fireEvent.click(mic()) })
-    await act(async () => { voiceOptions.onPartial?.('first utterance', SLOT) })
+    await act(async () => { voiceOptions.onPartial?.('first utterance', SLOT, { parts: ['first utterance'], finals: 0 }) })
     await act(async () => { fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' }) })
     await waitFor(() => expect(resolve).toBeDefined())
-    await act(async () => { voiceOptions.onPartial?.('late utterance', SLOT); resolve({ reason: 'no_examples' }) })
+    await act(async () => { voiceOptions.onPartial?.('late utterance', SLOT, { parts: ['late utterance'], finals: 0 }); resolve({ reason: 'no_examples' }) })
     await waitFor(() => expect(api.sendChat).toHaveBeenCalled())
     expect(vi.mocked(api.sendChat).mock.calls[0][0]).toContain('first utterance')
     expect(vi.mocked(api.sendChat).mock.calls[0][0]).not.toContain('late utterance')
@@ -200,13 +202,13 @@ describe('ChatPane composer parity (chat-core P3-b): voice through the Composer 
     const input = screen.getByLabelText('Message input') as HTMLTextAreaElement
     await act(async () => { fireEvent.click(mic()) })
     expect(typeof voiceOptions.onEndpoint).toBe('function')
-    await act(async () => { voiceOptions.onPartial?.('classify these rules', SLOT) })
+    await act(async () => { voiceOptions.onPartial?.('classify these rules', SLOT, { parts: ['classify these rules'], finals: 0 }) })
     expect(input.value).toBe('classify these rules')
     await act(async () => { voiceOptions.onEndpoint?.() })
     await waitFor(() => expect(api.sendChat).toHaveBeenCalled())
     expect(api.getPreferenceAdvice).not.toHaveBeenCalled()
     expect(input.value).toBe('')
-    await act(async () => { voiceOptions.onPartial?.('late transcript', SLOT) })
+    await act(async () => { voiceOptions.onPartial?.('late transcript', SLOT, { parts: ['late transcript'], finals: 0 }) })
     expect(input.value).toBe('')
   })
 
@@ -252,7 +254,7 @@ describe('ChatPane composer parity (chat-core P3-d): @ mentions through the Comp
     // tells sibling rows apart stays in view.
     const folders = screen.getAllByTestId('file-picker-row-folder')
     expect(folders.map(f => [f.textContent, f.getAttribute('dir')])).toEqual([['src/', 'rtl'], ['src/', 'rtl']])
-    fireEvent.mouseDown(row)
+    pressMouse(row)
     await waitFor(() => expect(box().value).toBe('@src/main.ts '))
     fireEvent.change(box(), { target: { value: 'see @src/main.ts now' } })
     const chip = screen.getByRole('group', { name: '/repo/src/main.ts' })
@@ -266,7 +268,7 @@ describe('ChatPane composer parity (chat-core P3-d): @ mentions through the Comp
       id: '', current: '', model: '', reason: 'disabled',
     })
     await renderPane()
-    fireEvent.mouseDown(await search('@wid', 'widgets/'))
+    pressMouse(await search('@wid', 'widgets/'))
     await screen.findByLabelText('Remove folder')
     fireEvent.change(box(), { target: { value: `${box().value}summarize it` } })
     await act(async () => { fireEvent.keyDown(box(), { key: 'Enter' }) })

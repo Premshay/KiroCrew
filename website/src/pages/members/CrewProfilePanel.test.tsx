@@ -24,6 +24,10 @@ vi.mock('../../components/crew/CrewMonitoredAvatar', () => ({
   ),
 }))
 
+vi.mock('./CrewHeldLimits', () => ({
+  default: ({ member }: { member: { name: string } }) => <section data-testid="held-limits-stub">{member.name}</section>,
+}))
+
 vi.mock('./CrewExportView', () => ({
   default: ({ slug, member, name, mode, onDirtyChange }: { slug: string; member: string; name?: string; mode?: string; onDirtyChange?: (d: boolean) => void }) => (
     <div data-testid="export-view-stub" data-mode={mode ?? 'export'} data-name={name ?? ''}>
@@ -35,6 +39,7 @@ vi.mock('./CrewExportView', () => ({
 
 import { useContext, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { i18nT } from '../../i18n/t'
 import CrewProfilePanel, { PROFILE_TABS, ProfilePagePushContext } from './CrewProfilePanel'
 
 /** The export view is `React.lazy`: the first open waits on its import. */
@@ -209,20 +214,28 @@ describe('CrewProfilePanel Profile tab', () => {
     expect(screen.queryByTestId('crew-profile-model')).toBeNull()
   })
 
-  it('carries a guide marker on its Schedules, Goals and Profile tabs and nowhere else', () => {
+  it('carries a guide marker on its Sessions, Schedules, Goals and Profile tabs and nowhere else', () => {
     // Schedules and Goals are where a mate's welcome tour points; Profile is also
-    // the step a guide to the Settings row takes first. The permission picker the
+    // the step a guide to the Settings row takes first, and Sessions the step to
+    // the bot's own Sessions-list switch. The permission picker the
     // card holds is answered in words, not guided (it is a trust root); the
     // settings body is a slot here, so its row is absent.
     setup()
     const marked = Array.from(document.querySelectorAll('[data-ui-location]'))
     expect(marked.map(el => el.getAttribute('data-ui-location'))).toEqual([
+      'members.sessions-tab',
       'members.schedule-tab',
       'members.goals-tab',
       'members.profile-tab',
     ])
     for (const el of marked) expect(el).toHaveAttribute('role', 'tab')
-    expect(marked[2]).toBe(screen.getByRole('tab', { name: 'Profile' }))
+    expect(marked[3]).toBe(screen.getByRole('tab', { name: 'Profile' }))
+  })
+
+  it('puts the bot\'s held limits directly under About', () => {
+    setup()
+    const held = screen.getByTestId('held-limits-stub')
+    expect(screen.getByTestId('crew-profile-about').nextElementSibling).toBe(held)
   })
 
   it('says there is no description instead of rendering an empty card', () => {
@@ -326,6 +339,13 @@ describe('CrewProfilePanel Profile tab', () => {
     expect(stub).toHaveAttribute('data-name', 'On-call desk')
     expect(screen.getByTestId('crew-profile-pushed-title')).toHaveTextContent('Make a copy')
     expect(document.activeElement).toBe(screen.getByTestId('crew-profile-back'))
+  })
+
+  it('hands the copy view the first Bot by the name the roster shows, not its key', async () => {
+    setup({ canCopy: true, member: member({ name: 'mate', slug: 'mate', slot_key: 'member-mate' }) })
+    fireEvent.click(screen.getByTestId('crew-profile-copy'))
+    const stub = await screen.findByTestId('export-view-stub', {}, { timeout: EXPORT_VIEW_WAIT_MS })
+    expect(stub).toHaveAttribute('data-name', i18nT('components.assistantWelcome.default_name'))
   })
 
   it('shows Make a copy only where the host passes the copy door', () => {

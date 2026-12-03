@@ -9,14 +9,14 @@ Each function here whose first parameter is ``self`` is an ``AcpClient`` method:
 class binds it by name, so it reads and writes the session's own state on the instance,
 and a patch of the method on the class or on an instance reaches every caller.
 
-Instance fields written: ``_activated_model``, ``_agent_accepts_image``, ``_agent_env_snapshot``,
-``_agent_version``, ``_agent_version_read``, ``_can_load_session``, ``_child_pids``,
-``_derived_spec_snapshot``, ``_fork_request``, ``_jsonl_pos``, ``_kill_sent``, ``_last_activity``,
-``_last_substitution_model``, ``_mode_frame_awaited``, ``_mode_frame_superseded``,
-``_native_skill_projection``, ``_pid``, ``_process``, ``_process_adapter``, ``_process_instance``,
-``_process_tree_confirmed_dead``, ``_prompt_capabilities``, ``_prompt_capability_stale``,
-``_resume_session_id``, ``_resumed``, ``_scope_unit``, ``_session_id``, ``_spawn_start_token``,
-``_start_time``, ``_stderr_task``, ``_work_dir_ready``.
+Instance fields written: ``_activated_model``, ``_agent_accepts_image``,
+``_agent_env_snapshot``, ``_agent_version``, ``_agent_version_read``, ``_can_load_session``,
+``_child_pids``, ``_derived_spec_snapshot``, ``_fork_request``, ``_jsonl_pos``,
+``_kill_sent``, ``_last_activity``, ``_last_substitution_model``, ``_mode_frame_awaited``,
+``_mode_frame_superseded``, ``_native_skill_projection``, ``_pid``, ``_process``,
+``_process_adapter``, ``_process_instance``, ``_process_tree_confirmed_dead``,
+``_prompt_capabilities``, ``_prompt_capability_stale``, ``_resume_session_id``, ``_resumed``, ``_scope_unit``, ``_session_id``,
+``_spawn_start_token``, ``_spawned``, ``_start_time``, ``_stderr_task``, ``_work_dir_ready``.
 
 Instance fields read: ``_agent``, ``_available_mode_ids``, ``_batch_window``, ``_channel_id``,
 ``_extra_env``, ``_model``, ``_modes_advertised``, ``_sandbox_mode``, ``_scratch_dir``,
@@ -35,7 +35,7 @@ import os
 import time
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any
 
 from kiro_crew import __version__, acp_tool_gate, agent_scratch
 from kiro_crew import kiro_cli as kiro_cli_mod
@@ -52,6 +52,7 @@ from kiro_crew.acp.client_spawn_env import (
     _KiroExecutableTrustError,
     _launch_tools,
     _resolve_kiro_bin_for_spawn,
+    _resolve_spawn_env,
     finish_suspended_spawn,
     kiro_cli_not_found_message,
 )
@@ -123,11 +124,14 @@ from kiro_crew.agent_sdk.backends import (
     can_restore_session,
     launch_for,
 )
+from kiro_crew.bot_chat_ending_fence import client_session_start
 from kiro_crew.config.paths import data_home, kiro_sessions_dir
 from kiro_crew.constants import KIROCREW_SPAWN_HOME_ENV, KIROCREW_SPAWN_INSTANCE_ENV
 from kiro_crew.dashboard.side_readonly_spec import unavailable_mode_explanation
 from kiro_crew.executors import subprocess_executor
+from kiro_crew.messaging.link import telemetry_channel_of
 from kiro_crew.owner_only_files import ensure_directory
+from kiro_crew.platform.interfaces import SpawnIdentity
 from kiro_crew.sandbox import (
     _CLIENT_SCOPE_UNIT_PREFIX,
     assert_voice_runtime_outside_agent_workspace,
@@ -144,10 +148,6 @@ if TYPE_CHECKING:
 
 #: The client's own logger: this code logged under that name before the split.
 logger = logging.getLogger("kiro_crew.acp.client")
-
-#: Bound by ``kiro_crew.acp.client``, which defines it: the spawn audit, the
-#: subprocess-encoding baseline and the cross-platform gate key it on that path.
-_resolve_spawn_env: Callable[..., dict[str, str]]
 
 
 #: The name sent as ``clientInfo.name``. It IS the kiro-cli client-application
@@ -522,12 +522,16 @@ async def _spawn(self: AcpClient) -> None:
             agent_env=self._agent_env_snapshot,
             extra_hidden_dirs=plan.extra_hidden_dirs,
             extra_expose_files=plan.extra_expose_files,
+            wrap_child=plan.wrap_child,
             internal_sandbox=self.backend in ACP_BACKENDS_INTERNAL_SANDBOX,
             pod_home_remap=self.backend in ACP_BACKENDS_POD_HOME_REMAP,
+            identity=SpawnIdentity(session_key=self._session_key or ""),
         ),
         _launch_tools(),
     )
+    self._start_time = None
     self._process = launched.process
+    self._spawned = True
     self._pid = self._process.pid
     self._kill_sent = None
     self._process_tree_confirmed_dead = False
@@ -741,6 +745,7 @@ async def _new_session_following_substitution(self: AcpClient) -> dict:
     self._last_substitution_model = None
     if self._is_pi:
         await self._republish_pi_mcp_handoff()
+    await self._claim_stubs_before_session()
     session_id = await self._send_request(METHOD_SESSION_NEW, new_params)
     session_resp = await self._wait_for_response(
         session_id,
@@ -862,6 +867,7 @@ async def _start_exit_error(client: AcpClient, exc: AcpError, stage: str) -> Acp
     )
 
 
+@client_session_start
 async def _initialize_session(self: AcpClient) -> None:
     """Handshake: initialize → session/load or session/new → set_mode → set_model."""
     # 1. Initialize, once systemd has admitted the spawn's scope. Inside the try, so
@@ -1032,6 +1038,7 @@ async def _initialize_session(self: AcpClient) -> None:
                     load_params["_meta"] = {"_kiro.dev/session_file": session_file}
                 if self._is_pi:
                     await self._republish_pi_mcp_handoff()
+                await self._claim_stubs_before_session()
                 load_id = await self._send_request(restore_method, load_params)
                 load_resp = await self._wait_for_response(
                     load_id,
@@ -1317,7 +1324,7 @@ async def ensure_ready(self: AcpClient) -> None:
         # A stalled child stopped reading stdin with a frame possibly
         # buffered: it is killed BEFORE a replacement starts, so it cannot
         # act on that frame while the new turn runs.
-        await self._kill_process(force=True)
+        await self._kill_process_ending_leftovers(force=True)
         if (
             getattr(self, "_stdin_stalled", False)
             and self._process is not None
@@ -1511,11 +1518,19 @@ async def ensure_ready(self: AcpClient) -> None:
             # provider is never loaded during config.loader's import chain.
             from kiro_crew.metrics.provider import get_recorder
 
+            # ``channel`` and ``backend`` as the kiro path labels them, so a
+            # slow start here names the surface that paid it and the harness.
             get_recorder().histogram(
                 "kirocrew.session.startup.duration",
                 (time.monotonic() - _startup_t0) * 1000.0,
                 unit="ms",
-                attrs={"outcome": _startup_outcome, "spawned": _startup_spawned},
+                attrs={
+                    "outcome": _startup_outcome,
+                    "spawned": _startup_spawned,
+                    "channel": telemetry_channel_of(self._session_key),
+                    # Kiro CLI's id is the empty string, so it files as "kiro".
+                    "backend": self.backend or "kiro",
+                },
             )
         except Exception:  # never let telemetry break session startup
             logger.debug("session startup metric emit failed", exc_info=True)

@@ -289,7 +289,13 @@ class TestNoCpuLaneForSpawns:
     """Delegation rule 4 (2026-11-26): no spawn on a local window under 64k, and no hang."""
 
     def _local(self, role):
-        return {"key": f"local/{role}/0", "vendor": "local", "tier": role, "model": role, "backend": ""}
+        return {
+            "key": f"local/{role}/0",
+            "vendor": "local",
+            "tier": role,
+            "model": role,
+            "backend": "",
+        }
 
     @pytest.mark.parametrize("ctx", [32768, 65535, None, 0, True])
     def test_a_small_or_unknown_window_is_never_offered(self, ctx):
@@ -313,7 +319,9 @@ class TestNoCpuLaneForSpawns:
             lambda models=(), now=None: {"local": {"out": False, "ctx": {"subagent": 32768}}},
         )
         monkeypatch.setattr(
-            sr, "route_backends", lambda parent_vendor, cfg=None: {"local/subagent": BACKENDS["local/subagent"]}
+            sr,
+            "route_backends",
+            lambda parent_vendor, cfg=None: {"local/subagent": BACKENDS["local/subagent"]},
         )
         got = _route(SHORT)
         assert oracle.states == []  # nothing left to ask about
@@ -326,9 +334,13 @@ class TestNoCpuLaneForSpawns:
         routed_env(_Oracle("local/subagent/0"))
         monkeypatch.setattr(vl, "quota_outs", lambda now=None: {"claude": {"until": 4102444800.0}})
         monkeypatch.setattr(
-            sr, "route_backends", lambda parent_vendor, cfg=None: {"local/subagent": BACKENDS["local/subagent"]}
+            sr,
+            "route_backends",
+            lambda parent_vendor, cfg=None: {"local/subagent": BACKENDS["local/subagent"]},
         )
         got = asyncio.run(
-            sr.reroute_after_quota(SHORT, agent="crew-claude", exclude_vendors=("codex",), tier="small")
+            sr.reroute_after_quota(
+                SHORT, agent="crew-claude", exclude_vendors=("codex",), tier="small"
+            )
         )
         assert got is None

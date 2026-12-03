@@ -1,9 +1,9 @@
-import type { ChatMessage } from "../../types";
-import type { DisplayItem, TurnItem } from "./types";
-import { isSubagentCompletionMessage } from "./subagentCompletion";
-import { isPeerChannelTurnOpener } from "./peerChannelRequest";
-import { isNoteRow } from "../../lib/noteContract";
-import { isSystemNoticeRow } from './CompactionCard'
+import type { ChatMessage } from '../../types'
+import type { DisplayItem, TurnItem } from './types'
+import { isSubagentCompletionMessage } from '../../lib/subagentCompletion'
+import { isNoteRow } from '../../lib/noteContract'
+import { isSystemNoticeRow } from '../../lib/systemNotice'
+import { isPeerChannelTurnOpener } from "./peerChannelRequest"
 import { injectOpensTurn } from './RecoveryCard'
 
 /** Roles that fold into a collapsible group in the turn view. Thinking is NOT

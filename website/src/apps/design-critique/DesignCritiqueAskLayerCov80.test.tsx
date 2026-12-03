@@ -64,6 +64,7 @@ describe('AskLayer chip', () => {
     const chip = screen.getByRole('button', { name: /Ask about this/i })
     // The handler exists precisely so the browser keeps the selection alive.
     expect(fireEvent.mouseDown(chip)).toBe(false)
+    fireEvent.mouseUp(chip)
   })
 })
 

@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 
 import type { ComposerDraftStore } from '../../../chat-core/composer/draftStore'
 import { clearDictated, isDictated, noteComposerEdit } from '../../../chat-core/composer/dictationProvenance'
-import type { RootState } from '../../../store'
+import type { AppStore, RootState } from '../../../store'
 import { DRAFT_SAVE_DEBOUNCE_MS, loadDrafts, saveDrafts as persistDrafts, setDraft, appendTypedText, mergeIntoDraft, typedDuringCreate } from '../../../utils/chatDrafts'
 import { registerMainComposer } from '../../../utils/composerRestore'
 import { loadFileDrafts, saveFileDrafts as persistFileDrafts, setFileDraft } from '../../../utils/chatFileDrafts'
@@ -15,6 +15,7 @@ import { onSlotUploadFailureHeld, takeSlotUploadFailure } from '../../../utils/s
 import type { SessionRef } from '../../../utils/sessionRefs'
 import type { useKnowledgeFetch } from '../useKnowledgeFetch'
 import type { ComposerStaging } from './composerStaging'
+import { safeGetSessionItem } from '../../../utils/safeStorage'
 
 /**
  * Per-slot composer drafts: the four stores (text, staged files, collapsed
@@ -128,8 +129,8 @@ interface ComposerDraftLifecycleOptions {
   setInput: ComposerDraftStore['set']
   /** StrictMode guard for the prefill hand-off; see ChatPage's note on it. */
   consumedPrefillRef: MutableRefObject<string | null>
-  foregroundCreateId: RootState['chat']['foregroundCreateId']
-  foregroundCreateIdRef: MutableRefObject<RootState['chat']['foregroundCreateId']>
+  boundStore: AppStore
+  readInput: ComposerDraftStore['get']
   lastCreatedActivationRef: MutableRefObject<RootState['chat']['lastCreatedActivation']>
   knowledgeFetchRef: MutableRefObject<ReturnType<typeof useKnowledgeFetch>>
   raisePrefillHint: () => void
@@ -152,8 +153,8 @@ export function useComposerDraftLifecycle({
   inputRef,
   setInput,
   consumedPrefillRef,
-  foregroundCreateId,
-  foregroundCreateIdRef,
+  boundStore,
+  readInput,
   lastCreatedActivationRef,
   knowledgeFetchRef,
   raisePrefillHint,
@@ -193,10 +194,9 @@ export function useComposerDraftLifecycle({
   // OLD slot's draft, and the activation then restores the new slot's empty draft
   // over it: the text vanishes. Snapshot the composer when a create starts; the
   // slot-change effect below moves only what was typed since into the new slot
-  // and puts the old slot's draft back as it was. Declared after the persist
-  // effect above, so `inputRef` already reflects a composer cleared in the same
-  // commit (the send path clears it before its create), and before the
-  // slot-change effect, which consumes the snapshot.
+  // and puts the old slot's draft back as it was. Read the draft store when
+  // Redux marks the create pending. A React effect can run after the first
+  // keystroke and accidentally include it in the old draft.
   // Snapshots are kept per create requestId, so overlapping creates (two quick
   // shortcut presses) each keep their own, and an activation consumes only the
   // one its own create took. The snapshot also records the staged attachments
@@ -217,14 +217,26 @@ export function useComposerDraftLifecycle({
   // screen into the upload banner. Taking it removes it, so a same-slot replay
   // of that effect (StrictMode) reuses this record instead of clearing the banner.
   const heldFailureRef = useRef<{ slot: string | null; message: string }>({ slot: null, message: '' })
-  useEffect(() => {
-    if (foregroundCreateId && !noCarryCreateIdsRef.current.has(foregroundCreateId)) {
-      createCarryRef.current.set(foregroundCreateId, {
-        origin: composerSlotRef.current, baseline: inputRef.current, staged: stagedIdentity(stagedNowRef.current.files, stagedNowRef.current.sessions),
-        dictated: isDictated(composerSlotRef.current),
+  useLayoutEffect(() => {
+    let previousId: string | null = null
+    const capture = () => {
+      const requestId = boundStore.getState().chat.foregroundCreateId
+      if (requestId === previousId) return
+      previousId = requestId
+      if (!requestId) return
+      const { files, sessions } = stagedNowRef.current
+      const origin = composerSlotRef.current
+      createCarryRef.current.set(requestId, {
+        origin,
+        baseline: readInput(),
+        staged: stagedIdentity(files, sessions),
+        dictated: isDictated(origin),
       })
     }
-  }, [foregroundCreateId, composerSlotRef, inputRef, stagedNowRef])
+    const unsubscribe = boundStore.subscribe(capture)
+    capture()
+    return unsubscribe
+  }, [boundStore, composerSlotRef, readInput, stagedNowRef])
   // Per-slot draft: save current → restore target (persisted to localStorage)
   useEffect(() => {
     // Re-hydrate from localStorage — only pull in keys we don't already have
@@ -258,12 +270,13 @@ export function useComposerDraftLifecycle({
     // added per create, and the oldest are dropped past a handful.
     if (carry && activation) createCarryRef.current.delete(activation.requestId)
     while (createCarryRef.current.size > 8) createCarryRef.current.delete(createCarryRef.current.keys().next().value as string)
+    const skipCarry = !!activation && noCarryCreateIdsRef.current.has(activation.requestId)
     let carried: string | null = null
     // Carry only a text-only draft: nothing staged when the create started and
     // nothing staged now. A file or session ref staged at either end belongs
     // with the caption, so the whole draft stays in the old session instead.
     const nothingStaged = !!carry && carry.staged === NOTHING_STAGED && stagedIdentity(stagedNow.files, stagedNow.sessions) === NOTHING_STAGED
-    if (carry && activeSlot && prevSlotVal === carry.origin && nothingStaged) {
+    if (carry && !skipCarry && activeSlot && prevSlotVal === carry.origin && nothingStaged) {
       const typed = typedDuringCreate(carry.baseline, inputRef.current)
       if (typed !== null) {
         // A large paste in the window became a `[ Paste #N ]` token whose block
@@ -289,7 +302,7 @@ export function useComposerDraftLifecycle({
     // gone once it shows a chat, unless the carry above moved it, so its
     // dictation record goes too.
     if (prevSlotVal === null && activeSlot !== null) clearDictated(null)
-    const raw = sessionStorage.getItem(PREFILL_STORAGE_KEY)
+    const raw = safeGetSessionItem(PREFILL_STORAGE_KEY)
     const storedDraft = activeSlot ? drafts.current[activeSlot] ?? '' : ''
     const draftFallback = carried !== null ? appendTypedText(storedDraft, carried) : storedDraft
     // What this switch put in the composer, for the create-carry re-arm below.
@@ -333,7 +346,7 @@ export function useComposerDraftLifecycle({
     // the activation comes from no slot. Only that switch, onto no slot,
     // re-arms the snapshot against the composer it just restored; an ordinary
     // switch keeps the snapshot the create took.
-    const pendingCreate = foregroundCreateIdRef.current
+    const pendingCreate = boundStore.getState().chat.foregroundCreateId
     if (!activeSlot && pendingCreate && !noCarryCreateIdsRef.current.has(pendingCreate)) {
       createCarryRef.current.set(pendingCreate, {
         origin: activeSlot,
@@ -375,7 +388,7 @@ export function useComposerDraftLifecycle({
   }, [activeSlot, flushDrafts, raisePrefillHint, setInput,
     // Refs and state setters: stable, so the effect still runs on a slot change only.
     drafts, fileDrafts, pasteDrafts, sessionRefDrafts, pickedFileTokens, prevSlot, stagedNowRef, lastCreatedActivationRef, inputRef,
-    consumedPrefillRef, foregroundCreateIdRef, setPendingFiles, setPasteBlocks, setPendingSessions, knowledgeFetchRef,
+    consumedPrefillRef, boundStore, setPendingFiles, setPasteBlocks, setPendingSessions, knowledgeFetchRef,
     setUploadError, setUploadHint, setActionError, setPrefillHint])
   // A failure held while this page already shows its chat (a request an earlier
   // page instance started, settling after the person came back) reports at once.
