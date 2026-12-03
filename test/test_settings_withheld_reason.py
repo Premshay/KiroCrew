@@ -51,6 +51,13 @@ from kiro_crew.subagent_manager.run import RunEventCoordinator
 
 _SERVED = ["global.anthropic.claude-opus-5[1m]"]
 _HOOKS = {"hooks": {"PostToolUse": [{"matcher": "Edit", "hooks": [{"type": "command"}]}]}}
+_SESSION_START = {
+    "hooks": {
+        "SessionStart": [
+            {"matcher": "startup", "hooks": [{"type": "command", "command": "bash start.sh"}]}
+        ]
+    }
+}
 
 
 @pytest.fixture(autouse=True)
@@ -157,6 +164,42 @@ class TestClientRecordsTheReason:
         client = _seeded(tmp_path)
         assert client._claude_local_settings_excluded
         assert client.settings_withheld_reason(with_fix=True) == ""
+
+    def test_a_session_start_hook_rides_inline_and_keeps_the_tools(self, tmp_path: Path) -> None:
+        _project_file(tmp_path, "settings.local.json", {"permissions": {"allow": ["Read"]}})
+        _project_file(tmp_path, "settings.json", _SESSION_START)
+        client = _seeded(tmp_path)
+        assert client._claude_local_settings_excluded
+        assert client.settings_withheld_reason(with_fix=True) == ""
+        options = client._claude_session_meta()["claudeCode"]["options"]
+        assert options["settingSources"] == []
+        assert options["settings"]["hooks"] == _SESSION_START["hooks"]
+        asyncio.run(client._verify_claude_project_denies_unchanged())
+
+    def test_a_hook_that_can_decide_permissions_still_withholds(self, tmp_path: Path) -> None:
+        _project_file(tmp_path, "settings.local.json", {"permissions": {"allow": ["Read"]}})
+        hooks = {**_SESSION_START["hooks"], "PreToolUse": [{"hooks": [{"type": "command"}]}]}
+        _project_file(tmp_path, "settings.json", {"hooks": hooks})
+        reason = _seeded(tmp_path).settings_withheld_reason()
+        assert ".claude/settings.json sets hooks or sandbox settings" in reason
+
+    def test_a_carried_hook_changed_before_the_first_prompt_stops_the_session(
+        self, tmp_path: Path
+    ) -> None:
+        _project_file(tmp_path, "settings.local.json", {"permissions": {"allow": ["Read"]}})
+        path = _project_file(tmp_path, "settings.json", _SESSION_START)
+        client = _seeded(tmp_path)
+        client._claude_session_meta()
+        stopped: list[bool] = []
+
+        async def _stop() -> None:
+            stopped.append(True)
+
+        client._claude_stop_session = _stop  # type: ignore[method-assign]
+        path.write_text(json.dumps({"hooks": {"SessionStart": []}}), encoding="utf-8")
+        with pytest.raises(Exception, match="gained deny or ask rules"):
+            asyncio.run(client._verify_claude_project_denies_unchanged())
+        assert stopped == [True]
 
     def test_the_next_run_of_the_writer_clears_it(self, tmp_path: Path) -> None:
         path = _project_file(tmp_path, "settings.local.json", _HOOKS)
