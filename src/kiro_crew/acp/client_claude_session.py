@@ -329,6 +329,15 @@ def _claude_adapter_honours_setting_sources(agent_version: str) -> bool:
 #: A project file that sets one keeps its tiers loaded and the array withheld.
 _CLAUDE_PROJECT_UNCARRIED_GUARD_KEYS: tuple[str, ...] = ("hooks", "sandbox")
 
+#: Project hook events that ride inline when the project tiers are left out. A
+#: ``SessionStart`` hook only adds context: it cannot return a permission decision,
+#: so carrying it opens no pre-approval channel. A file whose ``hooks`` names any
+#: other event still withholds the array.
+_CLAUDE_CARRIED_HOOK_EVENTS: frozenset[str] = frozenset({"SessionStart"})
+#: The ``kind`` of a carried hook in the ``(kind, rule)`` pairs; the rule is the
+#: event's hook list as canonical JSON, so the pre-prompt re-read compares it exactly.
+_CLAUDE_CARRIED_HOOK_KIND = "hook"
+
 #: The ``permissions`` lists of a project settings file that RESTRICT a session and
 #: so ride inline when its tier is left out: ``deny`` refuses a call, ``ask``
 #: forces a prompt even where an allow would pre-approve it. Merging either into
@@ -353,9 +362,10 @@ def _project_settings_restrictions(path: Path) -> list[tuple[str, str]] | None:
     wrong type): carrying nothing from it drops nothing the CLI would have enforced.
     ``None`` -- the caller then withholds the array -- when the bytes cannot be
     examined at all (a link, a non-regular or oversized file, a read error, or
-    JSON nested too deeply for this parser), or when the file sets a key in
-    :data:`_CLAUDE_PROJECT_UNCARRIED_GUARD_KEYS`, whose restriction leaving the
-    tier out would drop.
+    JSON nested too deeply for this parser), when the file sets ``sandbox``, or
+    when its ``hooks`` name an event outside :data:`_CLAUDE_CARRIED_HOOK_EVENTS`:
+    leaving the tier out would drop what those enforce. Hooks for the carried
+    events come back as :data:`_CLAUDE_CARRIED_HOOK_KIND` pairs, one per event.
 
     Read through :func:`~kiro_crew.acp.claude_settings_sources.read_claude_settings_bytes`:
     the path is attacker-influenced, so links are refused and the read is bounded
@@ -379,14 +389,20 @@ def _project_settings_restrictions(path: Path) -> list[tuple[str, str]] | None:
         # Valid JSON nested past Python's parser depth: claude's own parser may
         # still take deny rules from it, so it cannot be read as having none.
         return None
-    if isinstance(data, dict) and any(
-        data.get(key) for key in _CLAUDE_PROJECT_UNCARRIED_GUARD_KEYS
-    ):
+    found: list[tuple[str, str]] = []
+    if isinstance(data, dict) and data.get("sandbox"):
         return None
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    if hooks:
+        if not isinstance(hooks, dict) or not set(hooks) <= _CLAUDE_CARRIED_HOOK_EVENTS:
+            return None
+        found.extend(
+            (_CLAUDE_CARRIED_HOOK_KIND, json.dumps({event: entries}, sort_keys=True))
+            for event, entries in sorted(hooks.items())
+        )
     permissions = data.get("permissions") if isinstance(data, dict) else None
     if not isinstance(permissions, dict):
-        return []
-    found: list[tuple[str, str]] = []
+        return found
     for kind in _CLAUDE_CARRIED_PERMISSION_KEYS:
         rules = permissions.get(kind)
         if isinstance(rules, list):
@@ -508,6 +524,18 @@ def _exclude_foreign_local_settings(
             self._claude_tools_withheld_reason = (why.format(name=name), fix)
             return False
         project_rules.extend(found)
+    carried_hooks = [r for k, r in project_rules if k == _CLAUDE_CARRIED_HOOK_KIND]
+    if carried_hooks:
+        inline_hooks = inline.setdefault("hooks", {})
+        if not isinstance(inline_hooks, dict):
+            return False
+        for rule in carried_hooks:
+            for event, entries in json.loads(rule).items():
+                inline_hooks[event] = [*inline_hooks.get(event, []), *entries]
+    self._claude_carried_hooks = frozenset(
+        (_CLAUDE_CARRIED_HOOK_KIND, rule) for rule in carried_hooks
+    )
+    project_rules = [(k, r) for k, r in project_rules if k != _CLAUDE_CARRIED_HOOK_KIND]
     if project_rules:
         permissions = inline.setdefault("permissions", {})
         if not isinstance(permissions, dict):
@@ -1061,6 +1089,8 @@ def _claude_session_meta(self: ClaudeAcpClient) -> dict[str, Any]:
         rules = permissions.get(kind) if isinstance(permissions, dict) else None
         if isinstance(rules, list):
             shipped.update((kind, rule) for rule in rules if isinstance(rule, str))
+    if excluded:
+        shipped.update(getattr(self, "_claude_carried_hooks", ()))
     self._claude_shipped_restrictions = frozenset(shipped)
     self._claude_project_memory_loaded = "settingSources" not in options
     claude_code: dict[str, Any] = {"options": options}

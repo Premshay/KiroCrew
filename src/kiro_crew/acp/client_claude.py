@@ -50,6 +50,7 @@ class ClaudeAcpClient(AcpClient, serves=ACP_BACKEND_CLAUDE):
     _claude_adapter_disk_version: str
     # Fields first set by a member an owner module defines, declared so the class names them.
     _claude_shipped_restrictions: frozenset[tuple[str, str]]
+    _claude_carried_hooks: frozenset[tuple[str, str]]
     _adopted_substitute_model: str
 
     #: This backend seeds (and must re-seed) a per-session settings file.
