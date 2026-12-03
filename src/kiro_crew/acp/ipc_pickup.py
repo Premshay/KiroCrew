@@ -63,6 +63,60 @@ def _launches_server_directly(element: dict[str, Any]) -> bool:
     )
 
 
+#: The profile a Kiro Crew tool server boots under inside an enforced harness.
+PROFILE_ENV = "KIROCREW_PROFILE"
+_SANDBOXED_TOOL_SERVER_PROFILE = "standalone"
+
+
+def _runs_crew_tool_server(element: dict[str, Any]) -> bool:
+    """Whether *element* starts one of Kiro Crew's own ``kirocrew mcp-*`` servers itself.
+
+    A broker stub never boots the platform, so only a direct launch qualifies. The
+    verb is matched against ``mcp_entry.SLIM_SERVERS``, the servers that boot it.
+    """
+    from kiro_crew.mcp_entry import SLIM_SERVERS
+
+    if not _launches_server_directly(element):
+        return False
+    try:
+        argv = expand_stub_flags(element.get("args") or [])
+    except ValueError:
+        return False
+    return any(token in SLIM_SERVERS for token in argv)
+
+
+def with_sandboxed_tool_server_profile(
+    servers: list[dict[str, Any]], *, backend: str
+) -> list[dict[str, Any]]:
+    """*servers* with Crew's own tool servers booting standalone on an enforced harness.
+
+    Every ``kirocrew mcp-*`` server boots the platform (``mcp_entry.slim_server``),
+    and an installed companion makes that boot run plugin discovery. Under an
+    enforced harness's credential mask ``admission_policy.json`` is withheld
+    (``sandbox_leaves._CREW_CHILD_WITHHELD_LEAVES``), so admission fails closed and
+    the server exits with ``PluginAdmissionError`` before it serves a tool. Those
+    servers reach the gateway over its routes and never use the companion's
+    provider or speech registry, so they boot the standalone profile instead. The
+    mask stays as it is, and the gateway keeps its companion. A profile the element
+    already names is kept. Every other harness's array is returned unchanged.
+    """
+    if not is_enforced(backend or ""):
+        return servers
+    out: list[dict[str, Any]] = []
+    for element in servers:
+        if (
+            isinstance(element, dict)
+            and _runs_crew_tool_server(element)
+            and not any(
+                isinstance(p, dict) and p.get("name") == PROFILE_ENV
+                for p in element.get("env") or []
+            )
+        ):
+            element = with_env(element, {PROFILE_ENV: _SANDBOXED_TOOL_SERVER_PROFILE})
+        out.append(element)
+    return out
+
+
 def _is_connection_bridge(element: Any) -> bool:
     """Whether *element* starts a registered Crew-owned Connection bridge.
 
@@ -89,6 +143,7 @@ def with_ipc_pickups(
     and this gateway process serves an agent socket the pickup could be redeemed on.
     Fail-soft: any failure leaves the element as it was, which is today's behaviour.
     """
+    servers = with_sandboxed_tool_server_profile(servers, backend=backend)
     if not is_enforced(backend or "") or not session_token:
         return servers
     from kiro_crew.dashboard.agent_ipc import agent_socket_bound, issue_pickup
