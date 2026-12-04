@@ -1284,6 +1284,7 @@ async def _on_permission_prompt(
             event.request_id,
             attribution="exempt: interactive user denial",
             reason=_sent_reason,
+            host_reason=(_host_deny_reason if _host_deny_cause else ""),
         )
         if _safety_reason:
             _reject_label = tool_row(

@@ -57,6 +57,7 @@ from kiro_crew.acp.harness.copilot import COPILOT_IDENTITY_OVERFLOW
 from kiro_crew.acp.harness_tool_names import HARNESS_UNASKED_TOOL_IDS, mimocode_actor_asks_nothing
 from kiro_crew.acp.transport_errors import AcpError, AcpToolGateUnroutable
 from kiro_crew.acp.types import (
+    ACP_BACKEND_CLAUDE,
     ACP_BACKEND_KAS,
     ACP_BACKEND_MIMOCODE,
     ACP_BACKENDS_SESSION_MCP_ARRAY,
@@ -349,7 +350,10 @@ async def approve_tool(
             from kiro_crew.llm_helpers_parts.tool_approval import _steer_host_deny
 
             await _steer_host_deny(self, gate_event, reason, cause=DENY_CAUSE_POLICY)
-        await self.reject_tool(request_id)
+        if self.backend == ACP_BACKEND_CLAUDE:
+            await self.reject_tool(request_id, reason=reason)
+        else:
+            await self.reject_tool(request_id)
         return False
     if withdraw_if is not None and withdraw_if():
         # The floor's thread hop is an await: read again before anything else
@@ -520,9 +524,9 @@ def _note_pi_gate_denied(self: AcpClient, request_id: str | int) -> None:
 async def reject_tool(self: AcpClient, request_id: str | int, reason: str = "") -> None:
     """Reject a pending session/request_permission.
 
-    *reason* is what the person typed with the rejection; on KAS it rides the
-    one-time Deny as ``_meta.kiro.rejectionReason`` (see
-    ``AcpSessionHandle.reject_tool``). Every other backend sends none.
+    KAS carries a person's reason at response level. Claude carries the
+    gateway's explanation at outcome level, where denyMessage-aware adapters
+    read it. Older adapters ignore the field and still receive the same deny.
 
     Prefers a clean ``selected`` reject using the reject optionId the agent
     advertised (claude-agent-acp offers ``reject`` → behavior:"deny",
@@ -551,6 +555,16 @@ async def reject_tool(self: AcpClient, request_id: str | int, reason: str = "") 
         )
         if reason_meta is not None:
             response["_meta"] = reason_meta
+        if reason and self.backend == ACP_BACKEND_CLAUDE:
+            diagnostic = permission_floor.loggable_reason(reason)
+            response["outcome"]["_meta"] = {
+                "claudeCode": {
+                    "denyMessage": (
+                        "Kiro Crew refused this tool call. The user did not reject it. "
+                        f"{diagnostic}"
+                    )
+                }
+            }
         await self._send_response(request_id, response)
     else:
         # Last resort, and not a per-tool signal: kiro-cli maps a
@@ -647,7 +661,10 @@ async def _handle_permission(self: AcpClient, msg: JsonRpcMessage) -> None:
         from kiro_crew.llm_helpers_parts.tool_approval import _steer_host_deny
 
         await _steer_host_deny(self, event, reason, cause=DENY_CAUSE_POLICY)
-        await self.reject_tool(request_id)
+        if self.backend == ACP_BACKEND_CLAUDE:
+            await self.reject_tool(request_id, reason=reason)
+        else:
+            await self.reject_tool(request_id)
         return
 
     params = msg.params or {}
