@@ -979,7 +979,9 @@ async def _decide_permission_request(turn: _ChatTurn, event) -> Literal[_Flow.CO
             await _steer_policy_notice(
                 client, _deny_title, _deny_msg, _refusal_notices, slot, state
             )
-            await _reject_attributed(client, event.request_id, attribution="steered")
+            await _reject_attributed(
+                client, event.request_id, attribution="steered", host_reason=_deny_msg
+            )
             slot.append(
                 "tool",
                 tool_row("refused", f"{_deny_title} — {_deny_msg}"),
@@ -1907,7 +1909,9 @@ async def _refuse_overridden_call(turn: _ChatTurn, event: Any, reason: str, *, w
         metadata={"reason": why},
     )
     await _steer_policy_notice(turn.client, title, shown_reason, _refusal_notices, slot, turn.state)
-    await _reject_attributed(turn.client, event.request_id, attribution="steered")
+    await _reject_attributed(
+        turn.client, event.request_id, attribution="steered", host_reason=shown_reason
+    )
     slot.append(
         "tool",
         tool_row("refused", f"{title} — {shown_reason}"),

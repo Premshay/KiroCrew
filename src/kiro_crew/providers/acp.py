@@ -1277,8 +1277,8 @@ class AcpProvider(LLMProvider):
         return self._client.take_floor_refusal(request_id)
 
     async def reject_tool(self, request_id: str | int, reason: str = "") -> None:
-        # *reason*: what the person typed with the rejection, sent only when given
-        # (see ``AcpClient.reject_tool``), so a bare reject reaches the client as before.
+        # KAS takes a person's reason and Claude takes a gateway reason.
+        # A bare reject reaches the client without extra metadata.
         if reason:
             await self._client.reject_tool(request_id, reason=reason)
         else:

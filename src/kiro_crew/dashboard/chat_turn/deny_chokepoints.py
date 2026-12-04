@@ -14,6 +14,7 @@ from kiro_crew.dashboard.state import (
     REFUSAL_INBAND_RECOVERY_PREFIX,
     build_refusal_steer_notice,
 )
+from kiro_crew.providers.acp import is_claude_backend
 from kiro_crew.tool_row_prefix import tool_row
 
 if TYPE_CHECKING:
@@ -170,7 +171,12 @@ async def _steer_policy_notice(
 
 
 async def _reject_attributed(
-    client: Any, request_id: Any, *, attribution: str, reason: str = ""
+    client: Any,
+    request_id: Any,
+    *,
+    attribution: str,
+    reason: str = "",
+    host_reason: str = "",
 ) -> None:
     """Answer a permission request with a rejection whose attribution is stated.
 
@@ -185,9 +191,16 @@ async def _reject_attributed(
 
     *reason* is what the person typed with an interactive rejection, passed on
     only when given, and only by a caller whose event takes one
-    (``AcpEvent.takes_rejection_reason``): no other provider accepts it.
+    (``AcpEvent.takes_rejection_reason``). Claude's adapter can instead receive
+    the gateway's explanation through *host_reason*.
     """
-    await client.reject_tool(request_id, **({"reason": reason} if reason else {}))
+    wire_reason = host_reason if host_reason and is_claude_backend(client) else reason
+    await client.reject_tool(request_id, **({"reason": wire_reason} if wire_reason else {}))
+
+
+def _claude_host_rejection(client: Any, reason: str) -> dict[str, str]:
+    """Send the gateway reason only on a Claude permission response."""
+    return {"reason": reason} if reason and is_claude_backend(client) else {}
 
 
 async def _reject_hook_blocked(
@@ -241,7 +254,7 @@ async def _reject_hook_blocked(
     # turn is still in flight, so the steer is queued rather than dropped.
     if refusal_notices is not None:
         await _steer_policy_notice(client, title, reason, refusal_notices, slot)
-    await client.reject_tool(event.request_id)
+    await client.reject_tool(event.request_id, **_claude_host_rejection(client, reason))
     slot.append(
         "tool",
         tool_row("refused", f"{title} (hook blocked)"),
@@ -313,7 +326,7 @@ async def _reject_invalid_tool(
             state,
             cause=DENY_CAUSE_INVALID_NAME,
         )
-    await client.reject_tool(event.request_id)
+    await client.reject_tool(event.request_id, **_claude_host_rejection(client, _reason))
     slot.append(
         "tool",
         tool_row("refused", f"{title} (invalid: {error})"),
@@ -381,7 +394,7 @@ async def _reject_hook_error(
             state,
             cause=DENY_CAUSE_HOOK_ERROR,
         )
-    await client.reject_tool(event.request_id)
+    await client.reject_tool(event.request_id, **_claude_host_rejection(client, _safe_error))
     slot.append(
         "tool", tool_row("refused", f"{title} (hook error)"), "msg msg-tool", meta=_tool_meta(event)
     )

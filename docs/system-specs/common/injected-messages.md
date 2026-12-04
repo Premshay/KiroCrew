@@ -452,6 +452,12 @@ A policy notice, and the fallback recovery prompt, say that none of the refused 
 ran, a chained shell command's earlier steps included: in `git add && git commit &&
 git push` refused for the push, the commit did not land either.
 
+For Claude, a gateway refusal can also send its redacted reason with the selected
+reject as `outcome._meta.claudeCode.denyMessage`. Adapters that read that extension
+give the reason to Claude in the refused tool result. The recovery turn remains
+available for adapters that ignore the metadata. A person's own rejection keeps
+its normal response.
+
 `should_queue_refusal_recovery` then suppresses the extra turn only when every
 refusal got a notice AND a `steering_consumed` echo accounted for all of them. An
 unconfirmed notice counts as undelivered: skipping wrongly leaves the model with
