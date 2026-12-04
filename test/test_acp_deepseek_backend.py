@@ -997,10 +997,7 @@ def test_from_dsh_0_2_2_the_patch_pins_native_through_the_executor_rows(version)
         "  name: '@deepseek-ai/dsh-tool-executor-native'\n"
         "  disabled: false\n"
     ) in body
-    assert (
-        "- id: tool-executor-ptc\n  name: '@deepseek-ai/dsh-tool-executor-ptc'\n  disabled: true\n"
-        in body
-    )
+    assert "- id: tool-executor-ptc\n  disabled: true\n" in body
     assert "policy: ask" in body
 
 
@@ -1026,29 +1023,6 @@ def test_the_spawn_writes_the_patch_for_the_installed_dsh(monkeypatch, tmp_path)
     rig.run()
     assert seen == [(rig.SEALED, "0.2.2-rc.1")]
 
-
-def test_dsh_022_pins_the_native_executor_instead_of_the_removed_mode() -> None:
-    """dsh-tools 0.2.2 made ``mode`` ``z.never()``: the row would fail dsh's boot.
-
-    From 0.2.2 the patch keeps the stock native executor mounted and the PTC
-    executor (the ``run_code`` transport) disabled, and never writes ``tools.mode``.
-    """
-    from kiro_crew.acp import client as client_module
-
-    sealed = client_module._seal_deepseek_gate_extension()
-    body = open(
-        client_module._write_deepseek_gate_patch(sealed, "0.2.2-rc.1"), encoding="utf-8"
-    ).read()
-    assert "mode: native" not in body
-    assert "id: tools\n" not in body
-    assert (
-        "- id: tool-executor-native\n  name: '@deepseek-ai/dsh-tool-executor-native'\n  disabled: false\n"
-        in body
-    )
-    assert (
-        "- id: tool-executor-ptc\n  name: '@deepseek-ai/dsh-tool-executor-ptc'\n  disabled: true\n"
-        in body
-    )
 
 
 @pytest.mark.parametrize(

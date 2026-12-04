@@ -121,7 +121,7 @@ _DSH_GATE_MARKER_MAX_BYTES = 64 * 1024
 # Same seal, same reason, for the DeepSeek Harness gate plugin. Pinned by
 # ``test_acp_deepseek_backend``, so editing the plugin is a deliberate two-file
 # edit.
-DEEPSEEK_GATE_EXTENSION_SHA256 = "9fb1ef28e33244207a00ac9b028ec2c7232f70aa753481e9940f8a1d72aafff2"
+DEEPSEEK_GATE_EXTENSION_SHA256 = "a7f5b0010a628b69db15baae13f12a66448eadff5f2a208db2ae4afd23482022"
 
 # ── deepseek (ACP_BACKEND_DEEPSEEK) ──
 # DeepSeek Harness is a plugin host, and ACP is one of the profiles it boots. So the
@@ -279,7 +279,6 @@ _DSH_TOOL_EXECUTOR_ROWS = (
     "  name: '@deepseek-ai/dsh-tool-executor-native'\n"
     "  disabled: false\n"
     "- id: tool-executor-ptc\n"
-    "  name: '@deepseek-ai/dsh-tool-executor-ptc'\n"
     "  disabled: true\n"
 )
 
