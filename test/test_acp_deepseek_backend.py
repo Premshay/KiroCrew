@@ -1024,7 +1024,6 @@ def test_the_spawn_writes_the_patch_for_the_installed_dsh(monkeypatch, tmp_path)
     assert seen == [(rig.SEALED, "0.2.2-rc.1")]
 
 
-
 @pytest.mark.parametrize(
     ("version", "executor"),
     [

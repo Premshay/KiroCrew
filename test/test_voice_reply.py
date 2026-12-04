@@ -815,10 +815,13 @@ class TestListSystemVoices:
             flags.append(kw.get("creationflags"))
             return _mock_subprocess(stdout="Amélie|fr-CA\r\nA日本|ja-JP\r\n".encode())
 
-        with patch(
-            "kiro_crew.voice_reply.resolve_system_tts",
-            return_value=(SYSTEM_ENGINE_SAPI, "powershell.exe"),
-        ), patch("asyncio.create_subprocess_exec", side_effect=fake_exec):
+        with (
+            patch(
+                "kiro_crew.voice_reply.resolve_system_tts",
+                return_value=(SYSTEM_ENGINE_SAPI, "powershell.exe"),
+            ),
+            patch("asyncio.create_subprocess_exec", side_effect=fake_exec),
+        ):
             voices = await list_system_voices()
 
         script = base64.b64decode(commands[0][-1]).decode("utf-16-le")

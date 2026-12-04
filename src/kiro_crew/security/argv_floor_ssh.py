@@ -629,7 +629,6 @@ def _script_commands(args: "list[str]") -> "list[str]":
     return values
 
 
-
 def _ssh_floor_source_text(text_lower: str, cased: "str | None" = None) -> str:
     """The ssh floor's source pre-walk: *text_lower* as the walk reads it.
 

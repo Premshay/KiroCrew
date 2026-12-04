@@ -481,22 +481,34 @@ class HybridRetriever:
 
         item_to_file: dict[str, str] = {}
         for row, item_id in _state_rows_naming(
-            self.store.db, "folder_file_state", ("file_path",), "file_path",
-            folder_sids, result_ids,
+            self.store.db,
+            "folder_file_state",
+            ("file_path",),
+            "file_path",
+            folder_sids,
+            result_ids,
         ):
             item_to_file[item_id] = row["file_path"]
 
         item_to_artifact: dict[str, tuple] = {}
         for row, item_id in _state_rows_naming(
-            self.store.db, "artifact_item_state", ("slug", "name"), "slug",
-            artifact_sids, result_ids,
+            self.store.db,
+            "artifact_item_state",
+            ("slug", "name"),
+            "slug",
+            artifact_sids,
+            result_ids,
         ):
             item_to_artifact[item_id] = (row["slug"], row["name"])
 
         item_to_agent_uri: dict[str, str] = {}
         for row, item_id in _state_rows_naming(
-            self.store.db, "agent_item_state", ("source_uri",), "slug",
-            agent_sids, result_ids,
+            self.store.db,
+            "agent_item_state",
+            ("source_uri",),
+            "slug",
+            agent_sids,
+            result_ids,
         ):
             if row["source_uri"]:  # a legacy NULL row: the aggregate uri stands
                 item_to_agent_uri[item_id] = row["source_uri"]

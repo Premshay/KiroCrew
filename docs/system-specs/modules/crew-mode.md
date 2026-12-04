@@ -6696,7 +6696,7 @@ sets something for its workers that harness cannot carry: worker tool limits
 counts only when the installed adapter is below the session-options floor,
 `claude_adapter_honours_session_options`, where the start would stop the worker) or `hooks` / `permissions` /
 `toolsSettings` (`mate_spec_policy.applies_spec_policy`), read by
-`mate_worker.kas_only_worker_fields` (`crewmate_harness.worker_spec_forces_kas`). Its
+`mate_worker.kas_only_worker_fields`. Its
 workers would each be refused. The answer is held in memory, read off the loop at
 gateway start and on each harness or Crew bot config change
 (`refresh_worker_spec_verdicts`); a reader on the event loop only reads it and

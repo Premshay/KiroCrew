@@ -1,6 +1,5 @@
 # Knowledge Module
 
-<!-- docs-lint: wrong-on-purpose use_config_pool_size -->
 
 ## Overview
 

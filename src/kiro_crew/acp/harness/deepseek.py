@@ -316,7 +316,7 @@ def _write_deepseek_gate_patch(sealed_extension: str, dsh_version: str = "") -> 
     then starts under the session's ``ask`` and its calls are forwarded through this
     session to Kiro Crew's gate, instead of being pinned to ``never`` and rejected
     unasked. The key is read only by a dsh carrying the delegated-children patch
-    (``nexus/docs/dsh-acp-delegated-children.md``); stock rc.5 accepts and ignores
+    in the Nexus deployment; stock rc.5 accepts and ignores
     it, so its children keep ``never`` and nothing reaches Kiro Crew unasked either way. dsh applies this
     overlay after the operator layer, and ``applyEntryPatches`` replaces these fields,
     so disabling either row, changing the approval policy or changing the ACP startup
