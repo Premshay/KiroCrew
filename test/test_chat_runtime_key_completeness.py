@@ -214,7 +214,9 @@ _CLI_JSON_WRITERS = {
 }
 
 #: Modules scanned for workspace ``cli.json`` writers: the ones the chat spawn
-#: path itself goes through.
+#: path itself goes through. The Code Review Sage pool holds the same lock for a
+#: work directory of its own and never founds or joins a chat runtime, so it is
+#: deliberately out of scope rather than silently missing.
 _SCANNED_MODULES = (
     "src/kiro_crew/providers/acp_cli_overlay.py",
     "src/kiro_crew/acp/skill_projection_parts/preparation.py",

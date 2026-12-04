@@ -6,7 +6,7 @@
  * "the list view can now be narrowed by tag" is a picture rather than a claim.
  *
  * Runs the REAL SPA with every /api/** call answered from fixtures (no gateway),
- * through the shared boot fixtures in scripts/lib/boot-api.mjs.
+ * the same way scripts/capture-sage-rail-bar.mjs does.
  *
  * Three captures at 1400x900 (the width at which the sessions sidebar is
  * expanded; at phone width it collapses behind a toggle):

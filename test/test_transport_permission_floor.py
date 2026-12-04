@@ -957,6 +957,7 @@ _IDENTITY_GATED_APPROVAL_CALLERS = Counter(
     {
         ("acp/client_permissions.py", "_handle_permission"): 1,
         ("apps/builtins/auto_improvement/spine/agent_runner.py", "_approve"): 1,
+        ("apps/builtins/code_review_sage/sage_lib/review_pool.py", "_send"): 1,
         ("channel.py", "_stream_task"): 4,
         ("cli_chat.py", "_answer_permission"): 1,
         ("dashboard/chat_turn/permission_prompt.py", "_on_permission_prompt"): 1,
@@ -1422,9 +1423,9 @@ def test_an_identity_bearing_consultation_forwards_app(monkeypatch):
         )
 
     monkeypatch.setattr(hooks_mod.HookManager, "on_tool_call", _gate)
-    reason = floor.refusal_for(_shell_event(36, "ls"), app="issue-radar", security_only=False)
+    reason = floor.refusal_for(_shell_event(36, "ls"), app="code-review-sage", security_only=False)
     assert reason == "policy"
-    assert seen["app"] == "issue-radar"
+    assert seen["app"] == "code-review-sage"
 
 
 def test_an_identity_bearing_consultation_is_counted(monkeypatch):
