@@ -927,6 +927,40 @@ class TestRejectTool:
         assert 60 not in client._permission_options
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("host_reason", ["The target branch could not be verified.", ""])
+    async def test_claude_denial_distinguishes_a_host_block_from_a_user_reject(
+        self, tmp_path, host_reason
+    ):
+        from kiro_crew.dashboard.chat_turn.deny_chokepoints import _reject_attributed
+        from kiro_crew.providers.acp import AcpProvider
+
+        client = AcpClient(work_dir=tmp_path, acp_backend="claude")
+        client._permission_options[60] = {"reject": "reject"}
+        client._send_response = AsyncMock()
+        provider = object.__new__(AcpProvider)
+        provider._client = client
+
+        await _reject_attributed(
+            provider,
+            60,
+            attribution="steered" if host_reason else "exempt: interactive user denial",
+            host_reason=host_reason,
+        )
+
+        response = client._send_response.await_args.args[1]
+        outcome = {"outcome": "selected", "optionId": "reject"}
+        if host_reason:
+            outcome["_meta"] = {
+                "claudeCode": {
+                    "denyMessage": (
+                        "Kiro Crew refused this tool call. The user did not reject it. "
+                        "The target branch could not be verified."
+                    )
+                }
+            }
+        assert response == {"outcome": outcome}
+
+    @pytest.mark.asyncio
     async def test_falls_back_to_cancelled_when_no_reject_option(self, tmp_path):
         """When no reject option was advertised (kiro-cli), reject_tool falls
         back to the cancelled outcome — kiro handles it as a clean rejection."""
