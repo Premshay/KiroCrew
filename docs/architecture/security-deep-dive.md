@@ -837,7 +837,6 @@ install-layout decision, and any such gate must default **off** — the
 (`github_runner.py:validate_provider_executable`) records that requiring a
 root-owned copy made every stock package-manager install fail.
 
-<!-- docs-lint: wrong-on-purpose installSsrfGuard -->
 **Cross-origin subresource DNS rebinding in the Design Critique capture browser
 is bounded, not fully closed (design track:
 [#17748](https://github.com/kirodotdev/KiroCrew/issues/17748)).** The URL-render

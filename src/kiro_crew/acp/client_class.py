@@ -354,6 +354,9 @@ class AcpClient:
         # (harness-parity H13). None = not resolved yet; cleared on reset so the
         # next spawn re-reads the spec. See _session_mcp_servers.
         self._session_mcp_cache: list[dict[str, Any]] | None = None
+        # The broker stubs that array was built with, none in a session marked
+        # per chat (``acp/session_shared_stubs.py``).
+        self._placed_stubs: list[dict[str, Any]] = []
         # Launch snapshots of the Crew-owned Connection bridges this process's
         # arrays projected, removed with the process (``_reset_state``).
         self._crew_bridge_snapshots: list[str] = []
@@ -887,6 +890,7 @@ class AcpClient:
         # serialized here; if that ever changes, the readuntil race could recur.
         self._turn_lock: asyncio.Lock = asyncio.Lock()
         self._stale_eligible: bool = False  # set by _dispatch_events after text chunks
+        self._stale_idle_secs: float | None = None
         # Set when a tool_call is yielded, cleared when the tool resolves
         # (tool_call_update result) or the turn starts/completes.  NOT cleared
         # on arbitrary inbound frames — that would disarm the watchdog after a
@@ -1629,6 +1633,7 @@ class AcpClient:
     stream_events = _client_turn.stream_events
     stream_unsolicited = _client_turn.stream_unsolicited
     _dispatch_events = _client_turn._dispatch_events
+    _dispatch_turn_events = _client_turn._dispatch_turn_events
     _forget_sent_images = _client_turn._forget_sent_images
     _send_prompt = _client_turn._send_prompt
     _read_prompt_response = _client_turn._read_prompt_response

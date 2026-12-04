@@ -1,4 +1,6 @@
 import { toApiError } from "../../api/apiError";
+import { apiTransport } from "../../api/apiTransport";
+import "../../api/client";
 import type {
   DesignRound,
   DesignRoundInput,
@@ -54,7 +56,7 @@ const DC = "/api/apps/design-critique";
  *  `transport-error`. This app has no optimistic bubble and no composer, so
  *  the dashboard wire's exemption does not apply to it. */
 const critiqueSendWire = (agent: string): SendWire => (payload, signal) =>
-  fetch('/api/chat?ws=1', {
+  apiTransport.request('/api/chat?ws=1', {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },

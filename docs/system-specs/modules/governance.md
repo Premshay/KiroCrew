@@ -380,7 +380,23 @@ every wheel apply checks the pin again under the update lock before downloading
   (user config sits under the enterprise ceiling): the update prompt cannot be
   dismissed. It never refuses to *boot*: bricking a fleet on a policy typo would
   remove the surface an admin needs to fix it. An unparseable floor imposes none,
-  for the same reason. The gateway never restarts itself for a floor (maintainer
+  for the same reason. For the mandatory verdict (`UpdatePins.meets_min_version`)
+  a prerelease, nightly or post stamp, on the floor or on the running build,
+  reads as its release in either spelling (`0.12.3rc2`, `0.12.3.dev5`,
+  `0.12.3.post1` and `0.12.3-insider.2` all as `0.12.3`), with no channel
+  consulted, because a stable build can still carry its candidate's stamp
+  ([decision](../../decisions/2026-12-02-a-policy-minimum-version-reads-a-prerelease-as-its-release.md)).
+  So that verdict compares releases only: a floor cannot ask for "`0.12.3rc13`
+  or later" or for the final build over its candidates. Two other readers of a
+  floor keep PEP 440 order, folding the stamp of the version they judge only
+  on the stable channel: the release feed's own floor (`_feed_requires_update`,
+  the running build) and the refusal of a downgrade below the policy floor
+  (`_downgrade_target_below_min_version`, its target). Two tiers' floors of
+  one release keep the subordinate's where the authority's carries a PEP 440
+  stamp (`0.12.3rc13`), else the authority's (a semver stamp such as
+  `0.12.3-rc.13` included), so that refusal keeps a subordinate's `0.12.3`
+  over an authority's `0.12.3rc13`.
+  The gateway never restarts itself for a floor (maintainer
   decision of 2026-11-10,
   [decision](../../decisions/2026-11-10-updates-never-restart-a-running-gateway.md)),
   so what "takes the update" means depends on the install
@@ -406,10 +422,23 @@ every wheel apply checks the pin again under the update lock before downloading
   - **pip and pipx installs** only light the update badge, even when the feed
     has nothing newer.
   - **Docker and the desktop app's bundled gateway** (without a provider) do
-    not apply from the backend; a container needs a newer image. The app's own
+    not apply from the backend; a container needs a newer image. In a
+    container the update-found prompt opens only once the gateway has
+    confirmed it can pull a newer image that reaches the floor: it cannot be
+    dismissed and shows the `docker pull` command. The app's own
     updater does not act on the floor: with the app's update switch off, the
     floor only makes the update-found prompt undismissable, and with it on (the
-    default) the floor has no effect.
+    default) the app downloads the build itself. Either way, once a build that
+    reaches the floor is downloaded, the floor also makes the "Update ready"
+    dialog (`UpdateModal`) undismissable, on a shell that can set an install
+    on quit and only until the person sets it with "Install when I quit".
+    After that the dialog can be closed and the build installs on quit. The
+    app restarts only when the person presses the restart button.
+    The release feed's own floor (`min_version` in `latest-cli.json`, see
+    [release.md](../../build/release.md#breaking-releases-the-forced-update-floor))
+    reaches both installs the same way, with one difference in the app: while
+    the build the app offers is still below the feed floor, and this policy
+    floor does not bind, the update-found prompt can be dismissed.
   - No floor forces a restart, however long the update has been waiting.
 - **`check_command`** / **`apply_command`** — select the command update
   provider (`platform/update_provider.py` `CommandProvider`), which then owns
@@ -4349,6 +4378,29 @@ govern the sign-in) and identity-scoped calls from those servers are refused
 or one made with the field already on, does not name it, since the field cannot fix
 it there. Because it widens the host it is in the authority-only class: a lower tier
 cannot supply it, and the authority's value stands.
+
+**`mcp_registry_mode` (policy top level, policy-only).** A JSON boolean, `false`
+when absent; any other value fails the load, and a profile carrying it is rejected.
+`true` puts every host that reads the policy in MCP registry mode whatever its own
+`agent.mcp_registry_mode` says, so an admin turns the mode on for a fleet once
+instead of on each machine. It is read through `registry_mode_set_by_policy()`, and
+every reader of the mode takes `agent.mcp_registry_mode is True or
+registry_mode_set_by_policy()`: the agent spec's registry marker and withheld servers
+(`managed_mcp._read_mcp_registry_mode`, both its branches), the session readiness
+wait (`runtime_session_load._declared_governed`), the registry loopback site
+(`registry_loopback_boot.start_if_declared`) and `kirocrew doctor`. A ceiling that
+cannot be read answers `False`, so the local value decides, as before the field
+existed. The local value is never rewritten: `kirocrew config get` (keyed or whole)
+and the `GET /api/config/kirocrew` body show the mode on while the policy sets it, and
+`config get` says on stderr that the policy sets it; `config set
+agent.mcp_registry_mode false` still writes the local value and changes nothing
+while the field is on; taking the field out gives each host its own value back. The
+per-session registry notice on KAS, the KAS start warning and `kirocrew doctor`'s
+remedies name the policy instead of the local command.
+The loopback site binds only when the gateway starts, so the field takes full effect
+at the next start. It is in the authority-only class: registry mode also binds that
+loopback site and loosens the readiness wait, so it is not a pure narrowing, and a
+host's own config can turn it on anyway.
 
 **LTS values under local tiers.** In an LTS build
 `tiers._with_lts_value_floors` fills the authority's `updates.channel`

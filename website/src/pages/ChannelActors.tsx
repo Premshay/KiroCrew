@@ -18,6 +18,7 @@ import ApprovalCard from '../components/ApprovalCard'
 import MarkdownRenderer from '../components/MarkdownRenderer'
 import MessageErrorBoundary from '../components/MessageErrorBoundary'
 import { Badge, Btn } from '../components/ui'
+import { ESCAPE_PRIORITY, useEscapeLayer } from '../hooks/useEscapeLayer'
 import { menuItemsOf, useMenuKeyboard } from '../hooks/useMenuKeyboard'
 import type { RootState } from '../store'
 import { useAppSelector } from '../store'
@@ -472,7 +473,7 @@ export function AgentControlRow({
   // navigation with wrap, Home/End, Tab containment). The shared hook owns it
   // for all role="menu" surfaces rather than re-spelled here.
   // The rows are native <button>s (`Btn`), so the hook's item discovery finds
-  // them with no extra markup. Escape stays owned by the dismiss effect below:
+  // them with no extra markup. Escape stays owned by this menu:
   // what "close" means here — menu state, focus restore — is this host's
   // business. Focus ENTRY is host-owned too (`focusFirstOnOpen: false`): this
   // menu is not portalled and sits inside the agents rail's scroll container,
@@ -489,26 +490,19 @@ export function AgentControlRow({
     if (menu) menuItemsOf(menuListRef.current)[0]?.focus({ preventScroll: true })
   }, [menu])
 
+  useEscapeLayer(menu, () => {
+    setMenu(false)
+    triggerRef.current?.focus()
+    return 'take'
+  }, ESCAPE_PRIORITY.menu)
+
   useEffect(() => {
     if (!menu) return
     const close = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenu(false)
     }
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMenu(false)
-        // Focus lives inside the menu at this point (focus entry on open, Tab
-        // containment while open, and any outside mousedown already closed the
-        // menu) — hand it back to the trigger before its row unmounts.
-        triggerRef.current?.focus()
-      }
-    }
     document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', esc)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', esc)
-    }
+    return () => document.removeEventListener('mousedown', close)
   }, [menu])
 
   return (

@@ -136,23 +136,22 @@ function approvalRouting(ctx) {
  * release that reorders the layers, or a plugin that rewrites the mode after
  * composition, is refused by Kiro Crew rather than trusted to precedence. A
  * per-agent `presentAs()` scope cannot exist yet at load and is not visible here.
+ *
+ * From dsh 0.2.2 the service has no `mode`: the presentation is the mounted
+ * executor, so the root one is read instead, and only a `NativeToolExecutor`
+ * reports `native`. Anything else is reported as `executor:<its class name>`, or
+ * null, and Kiro Crew refuses it.
  */
 function toolsSnapshot(ctx) {
   const mode = ctx.tools?.defaultMode;
   if (typeof mode === "string") return { mode };
-  // dsh 0.2.2 removed `tools.mode`: the presentation is whichever executor plugin
-  // mounted at the root scope (`tools.setExecutor`). Read that executor back and
-  // name it; anything but the stock native executor reports its own class name,
-  // which Kiro Crew refuses just as it refuses a non-native mode.
   try {
-    const executor = ctx.tools?.selectExecutor?.();
-    const kind = executor?.constructor?.name;
+    const kind = ctx.tools?.selectExecutor?.()?.constructor?.name;
     if (kind === "NativeToolExecutor") return { mode: "native" };
-    if (typeof kind === "string" && kind) return { mode: `executor:${kind}` };
+    return { mode: typeof kind === "string" ? `executor:${kind}` : null };
   } catch {
-    // No executor selected (or the API is absent): unknown, refused below.
+    return { mode: null };
   }
-  return { mode: null };
 }
 
 /**
