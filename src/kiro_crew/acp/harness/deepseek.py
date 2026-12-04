@@ -121,7 +121,7 @@ _DSH_GATE_MARKER_MAX_BYTES = 64 * 1024
 # Same seal, same reason, for the DeepSeek Harness gate plugin. Pinned by
 # ``test_acp_deepseek_backend``, so editing the plugin is a deliberate two-file
 # edit.
-DEEPSEEK_GATE_EXTENSION_SHA256 = "eab681bd38770a047285dd673aa10014a60dd27776444e05e60427d35340d278"
+DEEPSEEK_GATE_EXTENSION_SHA256 = "9fb1ef28e33244207a00ac9b028ec2c7232f70aa753481e9940f8a1d72aafff2"
 
 # ── deepseek (ACP_BACKEND_DEEPSEEK) ──
 # DeepSeek Harness is a plugin host, and ACP is one of the profiles it boots. So the
@@ -267,15 +267,14 @@ def _seal_deepseek_gate_extension() -> str:
     )
 
 
-#: The pre-0.2.2 presentation pin: ``tools.mode`` selects native tool schemas.
-_DSH_MODE_ROW = "- id: tools\n  config:\n    mode: native\n"
+#: The first dsh release whose ``@deepseek-ai/dsh-tools`` refuses a ``mode`` row
+#: ("Removed. Mount a native or PTC tool executor instead."): one there fails the
+#: ``tools`` plugin at boot, and every plugin injecting it, the gate included.
+DEEPSEEK_DSH_TOOL_EXECUTOR_MIN_VERSION = (0, 2, 2)
 
-#: The 0.2.2+ presentation pin. dsh-tools 0.2.2 removed ``mode`` (its schema is
-#: ``z.never()``: "Mount a native or PTC tool executor instead"), so the same
-#: security guarantee is made by keeping the stock native executor mounted and the
-#: PTC executor -- the ``run_code`` transport the gate cannot read into -- disabled.
-#: The ``name`` fields are the same match guard as the approval and acp rows.
-_DSH_EXECUTOR_ROWS = (
+# What pins the tool presentation to ``native``, per release line.
+_DSH_TOOLS_MODE_ROW = "- id: tools\n  config:\n    mode: native\n"
+_DSH_TOOL_EXECUTOR_ROWS = (
     "- id: tool-executor-native\n"
     "  name: '@deepseek-ai/dsh-tool-executor-native'\n"
     "  disabled: false\n"
@@ -285,29 +284,15 @@ _DSH_EXECUTOR_ROWS = (
 )
 
 
-def _dsh_selects_executor(version: str) -> bool:
-    """Whether dsh *version* selects its tool presentation by executor plugin.
-
-    True from 0.2.2 (prereleases included), where ``tools.mode`` was removed;
-    False for older releases and for an unread version (``""``), which keeps the
-    long-tested ``tools.mode`` row. Either way the gate's own marker reports the
-    presentation it observed and the read-back refuses anything but native.
-    """
-    match = re.match(r"^\s*v?(\d+)\.(\d+)\.(\d+)", version or "")
-    if not match:
-        return False
-    return tuple(int(part) for part in match.groups()) >= (0, 2, 2)
-
-
 def _write_deepseek_gate_patch(sealed_extension: str, dsh_version: str = "") -> str:
     """Write the per-launch patch that composes *sealed_extension*, and return its path.
 
-    Four rows in the same owner-only gate artifact directory the sealed plugin lives
-    in. The first is one ``insert`` naming the plugin by absolute path, which is the
-    composition channel the harness's own launcher documents (its ``boot/cmdline``
-    package, and its own plugin-development guide). Emitted per process rather than
-    shipped as package data because it has to name the SEALED copy, whose path
-    carries this process's pid.
+    Four rows (five from dsh 0.2.2) in the same owner-only gate artifact directory the
+    sealed plugin lives in. The first is one ``insert`` naming the plugin by absolute
+    path, which is the composition channel the harness's own launcher documents (its
+    ``boot/cmdline`` package, and its own plugin-development guide). Emitted per
+    process rather than shipped as package data because it has to name the SEALED
+    copy, whose path carries this process's pid.
 
     The second pins the harness's tool presentation to ``native``, and it is a
     SECURITY row rather than a preference. Under ``ptc`` or ``both`` the harness
@@ -319,7 +304,12 @@ def _write_deepseek_gate_patch(sealed_extension: str, dsh_version: str = "") -> 
     is the harness's own default, so this row changes nothing on a default install;
     what it does is stop an operator layer from selecting a mode that would carry
     side effects around the gate, and a ``--patch`` overlay is applied after the
-    profile's own layer, so the pin wins.
+    profile's own layer, so the pin wins. From
+    :data:`DEEPSEEK_DSH_TOOL_EXECUTOR_MIN_VERSION` (*dsh_version*, read off disk)
+    the ``mode`` row is gone and the same pin is two executor rows: the native
+    executor mounted, behind the same ``name`` match guard as the rows below, and
+    the PTC executor disabled. An unreadable version keeps the ``mode`` row; the
+    marker's read-back refuses a presentation other than ``native`` either way.
 
     The remaining rows reassert the stock approval service with policy ``ask`` and
     the stock ACP bridge as enabled with its startup dependency. The approval row
@@ -339,10 +329,14 @@ def _write_deepseek_gate_patch(sealed_extension: str, dsh_version: str = "") -> 
     double-quoted scalar, so a directory containing a quote or a backslash
     cannot end the scalar early. Blocking; callers run it off the loop.
     """
+    # Deferred: the client modules import this harness.
+    from kiro_crew.acp.client_claude_session import _adapter_version_at_least
+
     artifact_dir = pi_mod._pi_gate_artifact_dir()
+    executor_rows = _adapter_version_at_least(dsh_version, DEEPSEEK_DSH_TOOL_EXECUTOR_MIN_VERSION)
     body = (
         f"- insert:\n    - id: kiro-crew-tool-gate\n      name: {json.dumps(sealed_extension)}\n"
-        + (_DSH_EXECUTOR_ROWS if _dsh_selects_executor(dsh_version) else _DSH_MODE_ROW)
+        + (_DSH_TOOL_EXECUTOR_ROWS if executor_rows else _DSH_TOOLS_MODE_ROW)
         + "- id: approval\n"
         "  name: '@deepseek-ai/dsh-user-approval'\n"
         "  disabled: false\n"
@@ -772,8 +766,8 @@ class DeepseekLaunch(ProcessAdapter):
         deepseek_bin, argv, spawn_label, stderr_label = await launch_mod.resolve_self_served_launch(
             self.backend
         )
-        # The release the tested-range notice reads: dsh-acp's handshake reports
-        # 0.0.1 on every release. Off-loop: small file reads.
+        # The release the tested-range notice and the gate patch's rows read: dsh-acp's
+        # handshake reports 0.0.1 on every release. Off-loop: small file reads.
         session.harness_installed_version = await asyncio.to_thread(
             _dsh_installed_version, deepseek_bin
         )
