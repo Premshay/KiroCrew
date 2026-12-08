@@ -190,7 +190,7 @@ describe("SessionAccountSubmenu", () => {
     expect(setSpy).not.toHaveBeenCalled();
     expect(
       await screen.findByText(
-        "Switch to Atlomy? The session restarts its agent and keeps the conversation",
+        "Switch to “Atlomy”? The session restarts its agent and keeps the conversation",
       ),
     ).toBeInTheDocument();
 

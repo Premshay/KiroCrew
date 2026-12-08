@@ -40,6 +40,21 @@ import {
 export const sessionAccountQueryKey = (slotKey: string, agentIdentity = "") =>
   ["slot-account", slotKey, agentIdentity] as const;
 
+export function useSessionAccountQuery(slotKey: string | null | undefined) {
+  const agentIdentity = useAppSelector((s) => {
+    const slot = s.dashboard.slots.find((x) => x.key === slotKey);
+    return `${slot?.runtime_agent ?? ""}|${slot?.agent ?? ""}`;
+  });
+  const queryKey = sessionAccountQueryKey(slotKey ?? "", agentIdentity);
+  const query = useQuery({
+    queryKey,
+    queryFn: () => api.chatSlotAccount(slotKey ?? ""),
+    enabled: !!slotKey,
+    staleTime: 15_000,
+  });
+  return { query, queryKey };
+}
+
 type RadioGroupComponent = ComponentType<{
   value?: string;
   onValueChange?: (value: string) => void;
@@ -62,21 +77,12 @@ export function SessionAccountSubmenu({
 }) {
   const { t: i18nT } = useTranslation();
   const queryClient = useQueryClient();
-  const agentIdentity = useAppSelector((s) => {
-    const slot = s.dashboard.slots.find((x) => x.key === slotKey);
-    return `${slot?.runtime_agent ?? ""}|${slot?.agent ?? ""}`;
-  });
+  const { query, queryKey } = useSessionAccountQuery(slotKey);
   const errorId = useId();
   const loadErrorId = useId();
   const [pendingAccount, setPendingAccount] = useState<string | null>(null);
   const [saveError, setSaveError] = useState("");
   const [toast, setToast] = useState("");
-
-  const query = useQuery({
-    queryKey: sessionAccountQueryKey(slotKey, agentIdentity),
-    queryFn: () => api.chatSlotAccount(slotKey),
-    staleTime: 15_000,
-  });
 
   const mutation = useMutation({
     mutationFn: (account: string) => api.setChatSlotAccount(slotKey, account),
@@ -86,7 +92,7 @@ export function SessionAccountSubmenu({
     onSuccess: (res: SlotAccountSwitchResult) => {
       setPendingAccount(null);
       queryClient.setQueryData<SlotAccountState>(
-        sessionAccountQueryKey(slotKey, agentIdentity),
+        queryKey,
         {
           available: res.available,
           eligible: res.eligible,
@@ -113,7 +119,7 @@ export function SessionAccountSubmenu({
           : i18nT("components.sessionAccount.save_failed"),
       );
       queryClient.invalidateQueries({
-        queryKey: sessionAccountQueryKey(slotKey, agentIdentity),
+        queryKey,
       });
     },
   });

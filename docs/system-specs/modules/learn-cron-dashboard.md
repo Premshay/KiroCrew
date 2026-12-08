@@ -76,8 +76,10 @@ inspect and switch a slot's subscription account via `ProviderRegistry.session_a
 and `ProviderRegistry.set_session_account`, reloading an idle session immediately
 via `reload_slot_session` or deferring the relaunch via `slot._pending_reset_history_key`
 when a turn is in flight; `SessionAccountSubmenu` (`website/src/components/SessionAccountMenu.tsx`)
-surfaces the `"Claude account"` submenu in both the sidebar session menu and the
-in-session header title chevron menu (`SessionActionsMenu.tsx`).
+surfaces the `"Claude account"` submenu in the sidebar session menu, the
+in-session header title chevron menu (`SessionActionsMenu.tsx`), and the Bot
+thread header menu (`BotLinkedChannels.tsx`). The Bot menu uses the confirmed
+slot and shows the switch for eligible sessions even with no linked channel.
 
 Phase 5 adds self-learning from corrections, scheduled cron jobs, and a web dashboard.
 This module covers self-learning from corrections, scheduled cron jobs, and the web dashboard.
