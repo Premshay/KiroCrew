@@ -26,10 +26,11 @@ It is an optional adapter the gateway supplies as ``agent_fn``, not an engine la
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import itertools
 import logging
 import time
-from typing import Any, Awaitable, Callable, Optional
+from typing import Any, AsyncIterator, Awaitable, Callable, Optional
 
 from kiro_crew.acp_backends import (
     backend_from_stored,
@@ -46,6 +47,7 @@ from kiro_crew.agent_sdk.drivers.acp_vocab import (
     EVENT_TOOL_CALL_UPDATE,
     STOP_REASON_CANCEL_UNACKED,
     STOP_REASON_CANCELLED,
+    classify_stop_reason,
 )
 from kiro_crew.agent_sdk.mcp_problems import UNATTENDED_MCP_WAIT_SECS, wait_for_declared_mcp
 from kiro_crew.channel_spec_hooks import SessionSpecGate
@@ -99,8 +101,11 @@ class StepStopWatch:
     """Records a step turn's stop reason; pass :meth:`on_complete` to ``stream_and_collect``.
 
     Shared by both executors. :meth:`raise_if_interrupted` raises
-    :class:`WorkflowStepInterrupted` for an ``_INTERRUPTED_STOP_REASONS`` stop, so
-    the step fails instead of recording the cut-off text as its result.
+    :class:`WorkflowStepInterrupted` for an ``_INTERRUPTED_STOP_REASONS`` stop, and a
+    plain ``RuntimeError`` naming the stop for any other failed stop class (a
+    request or output cap, a refusal, the ``error:`` family, an unknown reason, as
+    ``classify_stop_reason`` reads them), so the step fails instead of recording
+    the cut-off text as its result.
     """
 
     def __init__(self) -> None:
@@ -113,6 +118,10 @@ class StepStopWatch:
         if self.stop_reason in _INTERRUPTED_STOP_REASONS:
             raise WorkflowStepInterrupted(
                 f"agent turn was stopped before it finished ({self.stop_reason})"
+            )
+        if classify_stop_reason(self.stop_reason).is_terminal_failure:
+            raise RuntimeError(
+                f"agent turn ended early, its text is incomplete ({self.stop_reason})"
             )
 
 
@@ -489,6 +498,44 @@ def begin_step_usage(provider: Any) -> Any:
     return before
 
 
+@contextlib.asynccontextmanager
+async def step_usage_row(
+    *,
+    slot_key: str,
+    model: str,
+    provider: Any,
+    agent: str,
+    turn_t0: float,
+) -> AsyncIterator[None]:
+    """Write the step turn's usage row (``persist_step_usage_row``) as its block exits.
+
+    Written whether the turn returns or raises an ``Exception`` (a prompt the backend
+    never finished, the pool's per-task bound), so a turn that was billed and then
+    failed still reaches the Usage page; the exception propagates unchanged. A run
+    cancel (``CancelledError``) writes none. *turn_t0* is the turn's
+    ``time.monotonic()`` start.
+    """
+
+    stats_before = begin_step_usage(provider)
+
+    async def _write() -> None:
+        await persist_step_usage_row(
+            slot_key=slot_key,
+            model=model,
+            provider=provider,
+            agent=agent,
+            elapsed_ms=int((time.monotonic() - turn_t0) * 1000),
+            since=stats_before,
+        )
+
+    try:
+        yield
+    except Exception:
+        await _write()
+        raise
+    await _write()
+
+
 def step_gate_app_kwargs(app: str) -> dict[str, Any]:
     """The ``stream_and_collect`` keyword a step of an app's run is judged with.
 
@@ -603,8 +650,17 @@ def build_agent_fn(
             # stream, so a person-only directive it calls is refused out loud.
             stop = StepStopWatch()
             refusals: list[str] = []
-            stats_before = begin_step_usage(provider)
-            try:
+            # ── Per-turn usage row: attribute workflow spend. ──
+            # One shared writer for both executors (see step_usage_row).
+            # Written before the stop check: a turn cut off from outside still
+            # spent what it spent.
+            async with step_usage_row(
+                slot_key=key,
+                model=opts.get("model") or default_model or "",
+                provider=provider,
+                agent=opts.get("agent") or default_agent or "",
+                turn_t0=_turn_t0,
+            ):
                 text = await stream_and_collect(
                     provider,
                     prompt,
@@ -616,15 +672,6 @@ def build_agent_fn(
                     on_event=step_on_event(key, refusals, opts, provider),
                     spec_hooks=SessionSpecGate(provider, key),
                     **step_gate_app_kwargs(app),
-                )
-            finally:
-                await persist_step_usage_row(
-                    slot_key=key,
-                    model=opts.get("model") or default_model or "",
-                    provider=provider,
-                    agent=opts.get("agent") or default_agent or "",
-                    elapsed_ms=int((time.monotonic() - _turn_t0) * 1000),
-                    since=stats_before,
                 )
             text = step_text(refusals, text, opts)
             stop.raise_if_interrupted()

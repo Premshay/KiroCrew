@@ -291,6 +291,7 @@ _EXPORTS: dict[str, str] = {
     "is_denied": "deny_gate",
     "is_denied_synthesized_target": "deny_gate",
     "maintenance_executor": "deny_gate",
+    "would_deny": "deny_gate",
     # diagnostics
     "REFUSAL_DIAGNOSTIC_PREFIX": "diagnostics",
     "RefusalDiagnostic": "diagnostics",
@@ -772,7 +773,13 @@ sys.modules[__name__].__class__ = _ReExportModule
 # The owners of the controls this package defines itself read ``_submodule`` (and
 # ``deny_gate`` and ``memory_audit`` its ``logger``) from it, so they are imported once
 # both are bound, and before ``__all__`` is derived so a star import names them too.
-from . import deny_gate, display_safety, memory_audit, text_redaction  # noqa: E402
+from . import (  # noqa: E402
+    deny_gate,
+    deny_gate_narrowing,
+    display_safety,
+    memory_audit,
+    text_redaction,
+)
 
 # ``from kiro_crew.security import *`` consults this list and never reaches
 # ``__getattr__``, so without it a star import would carry only the names this
@@ -961,6 +968,7 @@ if TYPE_CHECKING:  # keep the names visible to type checkers and IDEs
         is_denied,
         is_denied_synthesized_target,
         maintenance_executor,
+        would_deny,
     )
     from kiro_crew.security.diagnostics import (  # noqa: F401
         REFUSAL_DIAGNOSTIC_PREFIX,

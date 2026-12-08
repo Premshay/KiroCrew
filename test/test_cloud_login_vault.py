@@ -149,9 +149,7 @@ class TestScriptText:
         assert "kiro-cli" not in lines
 
 
-# ---------------------------------------------------------------------------
 # The local Python's reading of the vault branch's outputs.
-# ---------------------------------------------------------------------------
 
 
 def _result(stdout: str, status: str = "Success", exit_code: int = 0) -> ssm.CommandResult:
@@ -310,10 +308,37 @@ class TestLocalIdentityOnTheBundleRoute:
         monkeypatch.setattr(store, "holds_no_identity", _unreadable)
         assert login_target.local_vault_identity() is None
 
+    def test_a_lapsed_entry_inherits_nothing_and_the_launch_says_why(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """Only a log record said why the crew then signs in with Builder ID, and the
+        `kirocrew cloud` terminal keeps internal records off it."""
+        import argparse
+        from datetime import datetime, timezone
 
-# ---------------------------------------------------------------------------
+        from kiro_crew import cli_cloud
+        from kiro_crew.auth import bridge
+        from kiro_crew.auth.store import KasToken, TokenStore
+        from kiro_crew.cloud import login_target
+
+        store = TokenStore(tmp_path)
+        monkeypatch.setattr(bridge, "default_token_store", lambda: store)
+        monkeypatch.setattr(login_target, "_local_vault_owns_sign_in", lambda: True)
+        store.save(
+            KasToken(
+                access_token="atk",
+                expires_at=datetime(2000, 1, 1, tzinfo=timezone.utc),
+                provider="Enterprise",
+                identity="identity_center",
+                profile_arn="arn:aws:codewhisperer:us-east-1:123456789012:profile/ABCDEFGHIJKL",
+            )
+        )
+        target = cli_cloud._resolve_login_target(argparse.Namespace(), inherit=True)
+        assert not target.is_identity_center
+        assert "own sign-in on this computer has expired" in capsys.readouterr().out
+
+
 # The scripts under bash, against stub programs, one HOME per route.
-# ---------------------------------------------------------------------------
 
 #: The stub's `kas route` line: a warning on stderr (as the real config loader
 #: emits for a loose config.local.json) and the answer on stdout. Variants below
@@ -526,9 +551,7 @@ def test_a_kiro_cli_logout_still_ends_zero_and_reprobes(box, monkeypatch):
     assert login_vault.VAULT_LOGOUT_FAILED_SENTINEL not in out.stdout
 
 
-# ---------------------------------------------------------------------------
 # A box with NO sign-in program: kiro-cli absent and the route probe not kas-bundle.
-# ---------------------------------------------------------------------------
 
 #: A ``kirocrew`` whose ``kas route`` fails the way the real verb does on an
 #: unreadable config: a plain message on stderr and exit 1.

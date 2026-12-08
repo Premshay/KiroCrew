@@ -51,9 +51,7 @@ from kiro_crew.knowledge.llm_pool import (
 )
 from kiro_crew.testing.wait import await_until
 
-# ---------------------------------------------------------------------------
 # Fixtures — mock workers that don't spawn real processes
-# ---------------------------------------------------------------------------
 
 
 class DeadOnSecondCallWorker(Worker):
@@ -83,9 +81,7 @@ class DeadOnSecondCallWorker(Worker):
         self.calls_since_reset = 0
 
 
-# ---------------------------------------------------------------------------
 # Tests: Pool basics
-# ---------------------------------------------------------------------------
 
 
 class TestLLMPoolBasics:
@@ -124,9 +120,7 @@ class TestLLMPoolBasics:
         assert pool._started is False
 
 
-# ---------------------------------------------------------------------------
 # Tests: Semaphore and concurrency
-# ---------------------------------------------------------------------------
 
 
 class TestLLMPoolConcurrency:
@@ -198,9 +192,7 @@ class TestLLMPoolConcurrency:
         assert max_in_flight <= 2
 
 
-# ---------------------------------------------------------------------------
 # Tests: Dead worker replacement
-# ---------------------------------------------------------------------------
 
 
 class TestLLMPoolWorkerReplacement:
@@ -283,9 +275,7 @@ class TestAcpWorkerFailureRetiresClient:
         assert stuck.send_message.await_count == 1
 
 
-# ---------------------------------------------------------------------------
 # Tests: send_batch error handling
-# ---------------------------------------------------------------------------
 
 
 class TestLLMPoolBatchErrors:
@@ -326,9 +316,7 @@ class TestLLMPoolBatchErrors:
         assert "ok" in results[0] or results[0] == ""
 
 
-# ---------------------------------------------------------------------------
 # Tests: Provider detection
-# ---------------------------------------------------------------------------
 
 
 class TestProviderDetection:
@@ -387,9 +375,7 @@ class TestProviderDetection:
             assert _get_provider_type() == "acp"
 
 
-# ---------------------------------------------------------------------------
 # Tests: sandbox mode (knowledge workers honour agent.sandbox; default auto)
-# ---------------------------------------------------------------------------
 
 
 class TestSandboxMode:
@@ -446,9 +432,7 @@ class TestSandboxMode:
         assert _get_sandbox_mode({}) == "auto"  # unset → intended default
 
 
-# ---------------------------------------------------------------------------
 # Tests: shared config read (single disk read threaded into pure parsers)
-# ---------------------------------------------------------------------------
 
 
 class TestReadConfig:
@@ -753,9 +737,7 @@ class TestReadConfig:
         assert backends == [ACP_BACKEND_KIRO]
 
 
-# ---------------------------------------------------------------------------
 # Tests: Pool start (mocked workers)
-# ---------------------------------------------------------------------------
 
 
 class TestLLMPoolStart:
@@ -808,9 +790,7 @@ class TestLLMPoolStart:
         assert call_count == 1
 
 
-# ---------------------------------------------------------------------------
 # Tests: Context manager
-# ---------------------------------------------------------------------------
 
 
 class TestLLMPoolContextManager:
@@ -838,9 +818,7 @@ class TestLLMPoolContextManager:
             assert p._started is False
 
 
-# ---------------------------------------------------------------------------
 # Tests: AcpWorker (mocked AcpClient)
-# ---------------------------------------------------------------------------
 
 
 class TestAcpWorker:

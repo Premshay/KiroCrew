@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import pytest
+from hook_root_helpers import admitted_tmp_path_fixture, hook_plant_root_fixture  # noqa: F401
 
 import kiro_crew.config.paths as paths_mod
 from kiro_crew import agent, agent_state, crewmate_prompts
@@ -650,7 +651,7 @@ GOLDEN: dict[str, dict[str, Any]] = {
         "unrefreshed": [],
     },
     "object_hooks": {
-        "events": "00ad0b59a7575f63d3571802d1424b4146cc87a01e567590508ebd4832f572d1",
+        "events": "2bff45267202cae05b7f5135bcc175c70f4d55d934b72a01a8d8db31b3f3a364",
         "files": {
             "kirocrew-conductor.json": "1db1de99f450a7e0dad9f316a6097c3b7c3af8e00d65903877d0b9a1a57aaaff",
             "kirocrew-consolidate.json": "343f9fb5cd4acb3a5346483261dba84431305211dc6b65383fbc476dc630e24b",
@@ -702,7 +703,7 @@ GOLDEN: dict[str, dict[str, Any]] = {
         "unrefreshed": [],
     },
     "user_hooks": {
-        "events": "77c888bf115c62f26548733291ed78336f6421baf700190ea8e44a8c1a3c6d41",
+        "events": "dd596928fdfe390df5f57e6684781d04f9f33a40e2b5bf168b714128c65906b4",
         "files": {
             "kirocrew-conductor.json": "325352e82e5a344cc147a33d7666ff3295f2ca590842aa9f6af357c01016107d",
             "kirocrew-consolidate.json": "343f9fb5cd4acb3a5346483261dba84431305211dc6b65383fbc476dc630e24b",

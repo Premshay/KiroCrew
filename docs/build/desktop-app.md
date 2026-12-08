@@ -307,7 +307,14 @@ each ships; `@cedar-policy/cedar-wasm`'s keeps a `crates.txt` of the crates.io
 crates in cedar's `Cargo.lock` that its WebAssembly file compiles in, and
 `@silvia-odwyer/photon-node`'s a `crates.txt` of the crates.io crates its
 WebAssembly file compiles in (photon keeps no `Cargo.lock`; the file says how
-each version was found) and the license of the Roboto font it embeds. The
+each version was found) and the license of the Roboto font it embeds. Each of
+those Rust-built packages' folders also keeps, in a `rust-<version>/` subfolder
+for the toolchain that built it, the Rust standard library's license and a
+`crates.txt` of what that standard library links in for its target, with the
+license files of each: the crates.io crates it compiles in (and the libm code
+a crates.io `compiler_builtins` bundles), the parts of its tree that keep
+license files of their own, LLVM's compiler-rt and, in the Linux `rg` builds,
+LLVM's libunwind and musl. The
 platform wheels' staging (`scripts/kas_platform_wheel.py`) runs the same step,
 and `test/test_kas_notices.py` pins the generator and both callers.
 The Electron shell (`gateway-env.js`, `bundledKasEnvironment`) reads
@@ -794,6 +801,21 @@ same way). Key details:
   table is read from `python/PYTHON.json` in the release's full archive; on
   Windows it also lists the modules that compile CPython's own copies of Expat,
   mpdecimal and zlib, which `PYTHON.json` gives no license data for.
+  Code from other projects that Python's license documentation
+  (`Doc/license.rst`) and software bill of materials (`Misc/sbom.spdx.json`)
+  list as part of the runtime is listed where it ships: code compiled into the
+  interpreter (`dtoa`, SipHash, cfuhash) and standard-library code (asyncio's
+  uvloop code, `http.cookies`, `trace`, `uu`, `xmlrpc.client`) in the runtime's
+  own entry with texts from `runtime/cpython/`, and code compiled into one
+  module (the Mersenne Twister, HACL\*, libb2, SoX's G.711 code, and kqueue on
+  macOS) in the table like a native library. `macholib` (`Lib/ctypes/macholib`)
+  has no entry: its shipped `README.ctypes` offers it under the MIT or PSF
+  terms, and the runtime's `LICENSE.txt` carries the PSF terms. The Tcl/Tk
+  folders also keep the texts of the code Tcl and Tk compile in (libtommath,
+  Henry Spencer's regex code, giftoppm, and on Linux and macOS NetBSD code,
+  Info-ZIP code, TclX code and nanosvg). Each text is taken from
+  `Doc/license.rst` at the shipped version, the upstream license file, or the
+  code's own header.
   The Windows installer job in `.github/workflows/build.yml` runs the same step
   on its payload.
   `test/test_python_notices.py` pins the generator and its wiring.
@@ -1064,7 +1086,7 @@ Settings > WakaTime's **Connect with WakaTime** rides the same gate.
 `window.wakatimeConnectAPI.openInBrowser()` takes no argument and invokes
 `wakatime:open-in-browser`, which runs the three checks above (a refusal rejects
 and opens nothing) and then hands one fixed URL to `shell.openExternal`: the
-window's own dashboard origin plus `/settings/overview?view=wakatime`, built in
+window's own dashboard origin plus `/settings/usage?view=wakatime`, built in
 the main process. It answers `true` when the OS took the URL and `false`, with
 one log line, when it did not. The sign-in then finishes in the system browser,
 because the WakaTime callback needs the state cookie of the browser that
@@ -1581,7 +1603,7 @@ control the band covers is an in-page bubble
 browser tab shows a `title` normally, so only a native window shows the
 difference.
 
-**On macOS and Windows the band alone cannot keep the bar draggable.** Because
+**On macOS, Windows and frameless Linux the band alone cannot keep the bar draggable.** Because
 the band is prepended, every later `no-drag` rectangle that reaches into it
 wins, including ones nobody can see there: a theme pack's decoration iframes
 (the exemption list covers every `iframe`, and a pack's top-bar strip and
@@ -1593,7 +1615,9 @@ move or zoom the window. So whenever the local header is on screen, docked or
 peeked in focus mode, `App.tsx` also renders `.host-drag-strip` divs over the
 band's control-free gaps, painted after everything else. On Windows the band
 they cover stops at the zoom-aware `--mc-win-drag-reserve` (falling back to
-`WIN_CAPTION_OVERLAY_WIDTH`), so no strip reaches the caption buttons. Being last, a strip would also turn any other surface's
+`WIN_CAPTION_OVERLAY_WIDTH`), and on frameless Linux at
+`LINUX_CAPTION_CONTROLS_WIDTH` (108px, the band's own inset), so no strip
+reaches the caption buttons. Being last, a strip would also turn any other surface's
 control in the band into a window drag (the phone nav drawer, the image
 viewer's toolbar, an in-place notice), so the gaps come from
 `computeTitleBandDragGaps` in

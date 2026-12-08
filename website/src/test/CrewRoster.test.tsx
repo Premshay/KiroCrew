@@ -161,6 +161,8 @@ const OTHER_CREW = {
   memory_store: 'oncall-mem',
   model: 'claude-opus-5',
   runtime_policy: { model: 'selectable' },
+  // What `GET /api/agents` reports for a Bot whose crew pin is that model.
+  own_model: 'claude-opus-5',
 }
 
 const AGENTS_RESPONSE = { agents: [DEFAULT_CREW, OTHER_CREW], default_agent: 'kirocrew' }
@@ -627,14 +629,14 @@ describe('crew editor — save', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save changes' }))
 
     await waitFor(() => expect(mockApi.updateKirocrewAgent).toHaveBeenCalled())
+    // No model or effort: they did not change, and sending them would undo the
+    // model the Bot's own chat picked with /model (#47523).
     expect(mockApi.updateKirocrewAgent).toHaveBeenCalledWith('oncall', {
       display_name: 'Pager',
       kiro_agent: 'oncall-agent',
       workspace: 'oncall',
       memory_store: 'oncall-mem',
       triggers: '',
-      model: 'claude-opus-5',
-      reasoning_effort: '',
       session_color: '',
       avatar: {},
     })

@@ -63,14 +63,13 @@ from kiro_crew.workflows.agent_exec import (
     WorkflowSpawnRefused,
     _step_tool_limit,
     apply_step_effort,
-    begin_step_usage,
-    persist_step_usage_row,
     step_backend_kwargs,
     step_effort_kwargs,
     step_gate_app_kwargs,
     step_on_event,
     step_session_name,
     step_text,
+    step_usage_row,
     vet_step_spawn,
 )
 from kiro_crew.workflows.shared_nodes import acquire_step_session
@@ -273,19 +272,17 @@ class _WorkflowSessionWorker:
         # started right before the turn so session reuse is not charged to it.
         _turn_t0 = time.monotonic()
         stop = StepStopWatch()
-        stats_before = begin_step_usage(self._provider)
-        try:
+        # Per-turn usage row on the warm pool's REAL key (wf-pool:…), through the
+        # same shared writer the cold path uses — surface/trigger "workflow".
+        async with step_usage_row(
+            slot_key=self._key,
+            model=self._model or "",
+            provider=self._provider,
+            agent=self._agent or "",
+            turn_t0=_turn_t0,
+        ):
             result = await _run_step(
                 self._provider, prompt, key=self._key, timeout=timeout, stop=stop, app=self._app
-            )
-        finally:
-            await persist_step_usage_row(
-                slot_key=self._key,
-                model=self._model or "",
-                provider=self._provider,
-                agent=self._agent or "",
-                elapsed_ms=int((time.monotonic() - _turn_t0) * 1000),
-                since=stats_before,
             )
         stop.raise_if_interrupted()
         if self._memory_scope is not None:
@@ -568,8 +565,16 @@ def build_pooled_agent_fn(
             # Wall clock for this turn only (acp leaves TurnUsage.duration_ms at 0).
             _turn_t0 = time.monotonic()
             stop = StepStopWatch()
-            stats_before = begin_step_usage(provider)
-            try:
+            # Per-turn usage row on this overflow session's REAL key
+            # (wf-unpooled:… or the named session= key), through the same shared
+            # writer the cold and pooled paths use — surface/trigger "workflow".
+            async with step_usage_row(
+                slot_key=key,
+                model=opts.get("model") or default_model or "",
+                provider=provider,
+                agent=opts.get("agent") or default_agent or "",
+                turn_t0=_turn_t0,
+            ):
                 result = await _run_step(
                     provider,
                     prompt,
@@ -577,15 +582,6 @@ def build_pooled_agent_fn(
                     stop=stop,
                     max_tool_calls=_step_tool_limit(opts),
                     app=app,
-                )
-            finally:
-                await persist_step_usage_row(
-                    slot_key=key,
-                    model=opts.get("model") or default_model or "",
-                    provider=provider,
-                    agent=opts.get("agent") or default_agent or "",
-                    elapsed_ms=int((time.monotonic() - _turn_t0) * 1000),
-                    since=stats_before,
                 )
             stop.raise_if_interrupted()
             if memory_scope is not None:

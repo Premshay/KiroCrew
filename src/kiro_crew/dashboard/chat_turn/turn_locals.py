@@ -87,6 +87,10 @@ class _ChatTurn:
     # The turn's text is not the person's (a gateway prompt), so its whole prompt
     # goes out as injected context (``chat_runner._segment_user_span``).
     _text_injected: "bool"
+    # The words typed beside an @mention whose prompt body is context (a package's
+    # prompt): the only text of the turn that goes out as the person's
+    # (``prompt_assembly._context_but_typed_words``). ``None`` otherwise.
+    _mention_typed_words: "str | None"
     _replay: "frozenset[ReplayFamily]"
     _synthetic_recovery_turn: "bool"
     _replays_completion: "bool"
@@ -123,6 +127,7 @@ class _ChatTurn:
     _mirror_reply_only: "bool"
     _slack_voice: "tuple[str, str, bool] | None"
     _turn_actor: "str"
+    _sound_automation: "bool | None"
     regenerate_hint: "str"
     _on_consumed: "Callable[[bool], None] | None"
     _on_irreversibly_consumed: "Callable[[], Awaitable[None] | None] | None"
@@ -139,6 +144,8 @@ class _ChatTurn:
     _agent_cancel_owed: "bool"
     # The event that cancel was sent at; it answered the asks the client held open.
     _agent_cancel_event: "Any"
+    _queued_entries: "tuple[dict, ...]"
+    _message_is_typed: bool
 
     # State those functions write, or read after the turn rebinds it.
     _acquired: "bool"
@@ -241,6 +248,9 @@ class _ChatTurn:
     _mirror_stream_renewal: "Task[None] | None"
     _mirror_task_counter: "int"
     _mirror_thread: "str | None"
+    # Whether each Slack destination the turn could post into is withheld as an app's
+    # link, by (thread, channel), asked at dispatch (``recipient.app_link_verdicts``).
+    _slack_link_verdicts: "dict[tuple[str, str], bool]"
     _mirror_stream_tried: "bool"
     _mirror_thinking_ts: "str"
     _mirror_echo_posted: "bool"
@@ -335,6 +345,7 @@ class _ChatTurn:
     _tcid_first_source: "dict[str, str]"
     _terminal_directive_applied: "bool"
     _terminal_directive_kind: "str"
+    _terminal_directive_refused: "bool"
     _terminal_directive_text: "str"
     _terminal_directive_tcids: "set[str]"
     _terminal_synthetic: "bool"
@@ -439,6 +450,7 @@ class _ChatTurn:
         _attachment_meta: "dict[str, list[str]] | None",
         _synthetic_payload: "bool",
         _text_injected: "bool" = False,
+        _typed_beside_mention: "str | None" = None,
         _replay: "frozenset[ReplayFamily]",
         _synthetic_recovery_turn: "bool",
         _replays_completion: "bool",
@@ -465,6 +477,7 @@ class _ChatTurn:
         _mirror_reply_only: "bool" = False,
         _slack_voice: "tuple[str, str, bool] | None" = None,
         _turn_actor: "str",
+        _sound_automation: "bool | None",
         regenerate_hint: "str",
         _on_consumed: "Callable[[bool], None] | None",
         _on_irreversibly_consumed: "Callable[[], Awaitable[None] | None] | None",
@@ -474,6 +487,8 @@ class _ChatTurn:
         _peer_channel_request_refs: "tuple[tuple[str, str], ...]" = (),
         _drained_queue_ids: "tuple[str, ...]" = (),
         _agent_started: "bool" = False,
+        _queued_entries: "tuple[dict, ...]" = (),
+        _message_is_typed: bool = True,
     ) -> None:
         self.state = state
         self.slot = slot
@@ -484,6 +499,7 @@ class _ChatTurn:
         self._attachment_meta = _attachment_meta
         self._synthetic_payload = _synthetic_payload
         self._text_injected = _text_injected
+        self._mention_typed_words = _typed_beside_mention
         self._replay = _replay
         self._synthetic_recovery_turn = _synthetic_recovery_turn
         self._replays_completion = _replays_completion
@@ -514,6 +530,7 @@ class _ChatTurn:
         self._mirror_reply_only = _mirror_reply_only
         self._slack_voice = _slack_voice
         self._turn_actor = _turn_actor
+        self._sound_automation = _sound_automation
         self.regenerate_hint = regenerate_hint
         self._on_consumed = _on_consumed
         self._on_irreversibly_consumed = _on_irreversibly_consumed
@@ -542,6 +559,8 @@ class _ChatTurn:
         # replayed by ``stream_chunks._settle_echo_hold`` at the segment's end.
         self._echo_held = []
         self._refused_segment = None
+        self._queued_entries = _queued_entries
+        self._message_is_typed = _message_is_typed
 
     @property
     def assistant_text(self) -> str:

@@ -1064,7 +1064,7 @@ class TestFileShards(unittest.TestCase):
             self.write(f"src/kiro_crew/{package}/__init__.py", "")
         self.write(f"{sage}/__init__.py", "")
         code = "def choose(value):\n    if value:\n        return 'yes'\n    return 'no'\n"
-        builder_name = "src/kiro_crew/apps/builtins/aws_control/crew/packaging/build.py"
+        builder_name = "src/kiro_crew/crew_packaging/build.py"
         builder = self.write(builder_name, code)
         self.write(f"{sage}/logic.py", code)
         fixture_name = "src/kiro_crew/apps/builtins/code_review_sage/tests/fixtures.py"
@@ -1222,7 +1222,7 @@ class TestFileShards(unittest.TestCase):
                     [
                         "--cov=kiro_crew",
                         "--cov=sage_lib",
-                        "--cov=src/kiro_crew/apps/builtins/aws_control/crew/packaging",
+                        "--cov=src/kiro_crew/crew_packaging",
                         "--cov=src/kiro_crew/apps/builtins/code_review_sage/tests",
                     ],
                 )

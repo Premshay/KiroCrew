@@ -77,8 +77,9 @@ import { selectionCapabilitiesFailed } from '../lib/effort'
 import { isUnpinnedModel } from '../lib/jevRoute'
 import { useQueuedMessageActions } from '../hooks/useQueuedMessageActions'
 import { usePinnedScrollOrigin } from '../hooks/usePinnedScrollOrigin'
-import { useAppSelector, useAppDispatch, store } from '../store'
+import { useAppSelector, useAppDispatch, useAppStore, store } from '../store'
 import { PANE_HYDRATE_LIMIT, selectPageLoaded, selectSlotMessages, selectSlotStreamState, selectSlotToolLog, selectComposerBusy, hydrateSlotMessages, clearSlotHydrated, holdHydratedSlotPane, appendSlotMessage, loadOlderMessages, loadOlderSlotMessages, stageToMainComposer, pendingQuestionFor } from '../store/chatSlice'
+import { takeHeldText, useHeldText } from '../utils/composerRestore'
 import { useHeldWindowWarm } from './chat/useHeldWindowWarm'
 import { deriveFollowUpOptions } from '../app-sdk/protocol'
 import { useShownFollowUps } from '../app-sdk/chatPanelHideContext'
@@ -116,6 +117,7 @@ import { useChatPaneContinue } from './useChatPaneContinue'
 import { useChatPaneRenderers, ChatPaneAboveRows } from './ChatPaneTranscript'
 import { useQuoteJump } from '../pages/chat/useQuoteJump'
 import { slotRowByKey } from '../store/slotIndex'
+import { isChatPageSurface } from '../utils/channelOrigin'
 import { useMarkTranscriptShown } from '../hooks/useAckCronNotesInView'
 import { platformShortcut } from '../utils/platform'
 
@@ -245,6 +247,16 @@ export default function ChatPane({
     const carried = carryIntoComposer(text, [])
     setInput((cur) => mergeCarriedDraft(cur, carried))
   }, [mainComposerAppend, slotKey, dispatch, carryIntoComposer, setInput])
+  // Text `keepInComposer` held for this slot (the browser would not store it) enters through that hand-off.
+  // Read the live store, not this render's value: another host may have staged
+  // its own held text earlier in this same commit.
+  const reduxStore = useAppStore()
+  const heldText = useHeldText(slotKey)
+  useEffect(() => {
+    if (heldText === undefined || reduxStore.getState().chat.mainComposerAppend) return
+    const text = takeHeldText(slotKey)
+    if (text !== undefined) dispatch(stageToMainComposer({ slot: slotKey, text }))
+  }, [heldText, mainComposerAppend, slotKey, dispatch, reduxStore])
   const streamState = useAppSelector((s) => selectSlotStreamState(s, slotKey))
   const toolsReturned = useAppSelector((s) => allToolCallsReturned(selectSlotToolLog(s, slotKey)))
   const running = streamState !== 'idle'
@@ -338,10 +350,14 @@ export default function ChatPane({
   // message instead, so an optimistic bubble would render a duplicate).
   const busy = useAppSelector((s) => selectComposerBusy(s, slotKey))
   // Parent link for the "↳ fork of <parent>" tag. forked_from is the parent's
-  // history key (dashboard:<slot>); strip the prefix to match the bare slot key.
-  const parentKey = paneSlot?.forked_from ? paneSlot.forked_from.replace(/^dashboard:/, '') : null
+  // history key: dashboard:<slot>, or a channel parent's linked key (slack:<ts>),
+  // which matches that slot's linked_session_key instead of its slot key.
+  const forkedFrom = paneSlot?.forked_from
+  const parentKey = forkedFrom ? forkedFrom.replace(/^dashboard:/, '') : null
   const parentSlot = useAppSelector((s) =>
-    parentKey ? slotRowByKey(s.dashboard.slots, parentKey) : undefined,
+    forkedFrom && parentKey
+      ? slotRowByKey(s.dashboard.slots, parentKey) ?? s.dashboard.slots.find((x) => x.linked_session_key === forkedFrom)
+      : undefined,
   )
   // An untitled parent reads "Untitled session", never its slot key; the tag's
   // hover keeps the key so two untitled parents stay tellable apart. A parent
@@ -399,10 +415,10 @@ export default function ChatPane({
   // no pending-turn mark for a slot that is not the active one.
   const composerBusy = busy || awaitingReply
   // A crewmate's chat draws a queued message as the person's own bubble, which
-  // the next drain sends. A held entry (the server's `meta.held`) is the
-  // exception: no drain sends it, so it keeps the queue card and its send, edit
+  // the next drain sends. A held entry (`meta.held`) or sign-in put-back
+  // (`meta.withdrawable`) is the exception: it keeps the queue card and its send, edit
   // and cancel controls.
-  const crewmateHeldQueue = useMemo(() => (crewmate ? queuedMessages.filter(m => m.meta?.held === true) : []), [crewmate, queuedMessages])
+  const crewmateHeldQueue = useMemo(() => (crewmate ? queuedMessages.filter(m => m.meta?.held === true || m.meta?.withdrawable === true) : []), [crewmate, queuedMessages])
   const crewmateBubbleQueue = useMemo(() => queuedMessages.filter(m => !crewmateHeldQueue.includes(m)), [queuedMessages, crewmateHeldQueue])
   // Queued rows are drawn in place from the slot's full row list, so a parked
   // message sits where it was sent (`withQueuedAsBubbles`).
@@ -688,9 +704,7 @@ export default function ChatPane({
     staleTime: Infinity,
     enabled: !heldWarm.warm,
   })
-  // On the warm path the warm stands in for the hydrate read: its failure shows
-  // the same notice, and its Retry runs the warm again.
-  const slotDetailFailed = heldWarm.warm ? heldWarm.failed : slotDetailQueryFailed
+  // On the warm path the warm stands in for the hydrate read: its Retry runs the warm again.
   const refetchSlotDetail = heldWarm.warm ? heldWarm.retry : refetchSlotDetailQuery
   // ...and its landed page sets the hydrated latch the unread landing waits on.
   useEffect(() => {
@@ -717,6 +731,15 @@ export default function ChatPane({
   // transcript, so the watch does not drop when the active slot moves away.
   const activePageLoaded = useAppSelector((s) => selectPageLoaded(s, slotKey))
   const transcriptLoaded = paneIsActive ? activePageLoaded : warmHasMore !== undefined
+  // A page that landed by another read (the reconnect or return catch-up warms every
+  // mounted pane) answers the failed hydrate, as it clears the chat page's own load notice.
+  // On the warm path the warm stands in for the hydrate read: its failure shows the same notice.
+  const slotDetailFailed = heldWarm.warm ? heldWarm.failed : slotDetailQueryFailed && !transcriptLoaded
+  // That page also sets the hydrated latch, which only a later successful hydrate (the hidden Retry) would otherwise set.
+  const failedHydrateAnswered = !heldWarm.warm && slotDetailQueryFailed && transcriptLoaded
+  useEffect(() => {
+    if (failedHydrateAnswered) setHydratedSlot(slotKey)
+  }, [failedHydrateAnswered, slotKey])
   // A conductor mode root on a conductor that is the default agent keeps its picker
   // until its first message (a transcript still loading or with older rows counts
   // as one) and while no turn runs.
@@ -1029,12 +1052,29 @@ export default function ChatPane({
             onAttempt={() => setTitleError(null)}
           />
           {parentKey && (
-            <span
-              className="shrink-0 text-[10px] text-accent bg-accent/10 rounded-full px-1.5 py-0.5 truncate max-w-[38%]"
-              title={i18nT('components.chatPane.forked_from', { name: parentHoverName })}
-            >
-              ↳ {parentTitle}
-            </span>
+            // A link only when the parent is a session this host can open; a parent that
+            // is gone or out of reach keeps the plain tag. The link is its own group behind
+            // a divider so the title control's group keeps its two buttons (max-two-buttons-per-row).
+            onSessionOpen && parentSlot && isChatPageSurface(parentSlot.surface ?? parentSlot.mode) ? (
+              <span data-testid="chat-pane-fork-parent-group" className="shrink-0 min-w-0 max-w-[38%] pl-2 border-l border-border flex items-center">
+                <button
+                  type="button"
+                  data-testid="chat-pane-fork-parent"
+                  className="shrink-0 text-[10px] text-accent bg-accent/10 hover:bg-accent/20 rounded-full px-1.5 py-0.5 truncate max-w-full border-none cursor-pointer"
+                  title={i18nT('components.chatPane.forked_from', { name: parentHoverName })}
+                  onClick={() => onSessionOpen(parentSlot.key)}
+                >
+                  ↳ {parentTitle}
+                </button>
+              </span>
+            ) : (
+              <span
+                className="shrink-0 text-[10px] text-accent bg-accent/10 rounded-full px-1.5 py-0.5 truncate max-w-[38%]"
+                title={i18nT('components.chatPane.forked_from', { name: parentHoverName })}
+              >
+                ↳ {parentTitle}
+              </span>
+            )
           )}
           <span className="flex-1" />
           {running && (
@@ -1239,6 +1279,7 @@ export default function ChatPane({
                     <ChatFooter
                       statusLabel={paneEnvironmentStart}
                       running={running || !!paneSlot?.running}
+                      admissionQueued={!!paneSlot?.admission_queued}
                       stopping={stopUnderWay}
                       state={streamState}
                       lastRole={messages[messages.length - 1]?.role ?? ''}

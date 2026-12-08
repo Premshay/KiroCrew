@@ -388,7 +388,7 @@ export function MessageBubble({
             <span className="whitespace-pre-wrap">{msg.content}</span>
           ) : (
             <MessageErrorBoundary rawContent={msg.content}>
-              <MarkdownRenderer content={msg.content} />
+              <MarkdownRenderer content={msg.content} softBreaks />
             </MessageErrorBoundary>
           )}
         </div>

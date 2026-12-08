@@ -23,8 +23,6 @@ const SRC = join(WEBSITE_ROOT, 'src')
  *  offender, so a fixed one is dropped from here and scanned again. */
 const NOT_YET_FIXED = new Set([
   'src/apps/code-review-sage/components/PrPickList.tsx',
-  'src/apps/issue-radar/components/DepsSection.tsx',
-  'src/apps/issue-radar/components/IssueDetail.tsx',
 ])
 
 const repoRelative = (file: string) => relative(WEBSITE_ROOT, file).replaceAll('\\', '/')
