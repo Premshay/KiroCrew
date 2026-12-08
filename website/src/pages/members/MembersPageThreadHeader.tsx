@@ -388,10 +388,7 @@ export function MembersPageThreadHeader({
         {/* A Glass chip over the pane, like the switcher opposite
             (#18325): there a bare icon sat on scrolled text. Bare in the
             shell bar, like the bell beside it and the Sessions bar. */}
-        {/* A Bot chat has no session menu, so its channel link's pause,
-            unlink and connect live here, beside the opener (a link to the
-            channel settings while nothing can be connected). Only on
-            the CONFIRMED slot: these rows write, and a cached or roster key
+        {/* The session menu uses the confirmed slot: a cached or roster key
             can name a session the thread endpoint refused. */}
         {/* Two peers at most (`max-two-buttons-per-row`): with the channel
             chip on screen, Search is the first row of its menu; without it,

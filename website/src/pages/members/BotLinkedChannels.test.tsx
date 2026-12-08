@@ -19,6 +19,7 @@ vi.mock('../../api/client', async importOriginal => {
     ...mod,
     api: {
       ...mod.api,
+      chatSlotAccount: vi.fn(),
       channelTargets: vi.fn(),
       pauseSlack: vi.fn(),
       unlinkMirror: vi.fn(),
@@ -58,13 +59,21 @@ vi.mock('../../components/ui/dropdown-menu', async importOriginal => {
     },
     DropdownMenuItem: Item,
     DropdownMenuSeparator: () => <hr data-testid="menu-separator" />,
+    DropdownMenuSub: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+    DropdownMenuSubTrigger: ({ children }: { children?: React.ReactNode }) => <button type="button">{children}</button>,
+    DropdownMenuSubContent: () => null,
   }
 })
 
 const channelTargets = vi.mocked(api.channelTargets)
+const chatSlotAccount = vi.mocked(api.chatSlotAccount)
 const unlinkMirror = vi.mocked(api.unlinkMirror)
 
 const BOT_SLOT = 'member-mate.memory-member-mate-zzq'
+const claudeAccount = {
+  available: true, eligible: true, reason: '', current: 'personal', default: 'personal', default_label: 'Personal',
+  accounts: [{ id: 'personal', label: 'Personal' }, { id: 'atlomy', label: 'Atlomy' }],
+}
 
 function slackLink(): SessionLink {
   return {
@@ -83,8 +92,25 @@ const row = (k: string, vars?: Record<string, unknown>) => i18nT(`components.lin
 describe('BotLinkedChannels', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    chatSlotAccount.mockResolvedValue({ ...claudeAccount, available: false, accounts: [] })
     channelTargets.mockResolvedValue([] as never)
     unlinkMirror.mockResolvedValue({ ok: true, was_linked: true } as never)
+  })
+
+  it.each([false, true])('offers the Claude account without a channel (inBar=%s)', async inBar => {
+    chatSlotAccount.mockResolvedValue(claudeAccount)
+    renderWithProviders(<BotLinkedChannels slotKey={BOT_SLOT} inBar={inBar} />, { store: storeWith([]) })
+    expect(await screen.findByRole('button', { name: i18nT('pages.chatPage.session_options') })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Claude account/ })).toBeInTheDocument()
+    expect(chatSlotAccount).toHaveBeenCalledWith(BOT_SLOT)
+  })
+
+  it('keeps channel actions without exposing the Claude account on an ineligible seat', async () => {
+    chatSlotAccount.mockResolvedValue({ ...claudeAccount, eligible: false })
+    renderWithProviders(<BotLinkedChannels slotKey={BOT_SLOT} inBar={false} />, { store: storeWith([slackLink()]) })
+    await waitFor(() => expect(chatSlotAccount).toHaveBeenCalledWith(BOT_SLOT))
+    expect(screen.getByRole('button', { name: i18nT('pages.membersPage.linked_to', { label: 'Slack' }) })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Claude account/ })).toBeNull()
   })
 
   it('with no link and nothing to connect to, links to the channel settings once the read answers', async () => {

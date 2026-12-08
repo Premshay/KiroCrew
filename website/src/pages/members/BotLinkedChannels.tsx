@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, Link2, Pause, Settings } from 'lucide-react'
+import { ChevronDown, Link2, MoreHorizontal, Pause, Settings } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
@@ -10,30 +10,17 @@ import { ChannelBrandIcon } from '../../components/ChannelBrandIcon'
 import { useLabelTip } from '../../components/InstantTip'
 import { useAskingNavigate } from '../../components/NavigationLeaveGuard'
 import LinkedSurfacesSection from '../../components/LinkedSurfacesSection'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from '../../components/ui/dropdown-menu'
+import { SessionAccountSubmenu, useSessionAccountQuery } from '../../components/SessionAccountMenu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../components/ui/dropdown-menu'
 import SearchMenuRow from '../../components/chatHistorySearch/SearchMenuRow'
 import HeaderControl from './HeaderControl'
 
 /**
- * The Bot thread's linked-channel control. A Bot's own chat has no session
- * menu, so once it was linked to Slack (or any channel) nothing on the page
- * could pause or unlink it. This opens the session menu's own channel rows
- * (`LinkedSurfacesSection`) under a header chip, so the verbs and what they
- * do are the same component everywhere.
+ * The Bot thread's session menu shares the dashboard's channel and Claude
+ * account controls. A Claude account keeps the menu available without a channel.
  *
- * The chip stays while the Bot chat has a link OR a channel it can connect to:
- * the rows' Connect offers are how an unlinked chat links again, so hiding the
- * chip with the last link would make an Unlink a one-way door. With no link
- * and nothing configured to connect to there is nothing to offer, so the chip
- * becomes a button to the channel settings instead: without it the feature has
- * no trace on the page and nothing says where to look. It shows its label as
- * text and a settings glyph, so it is not read as the connect chip (whose
- * menu stays on the page) or as a share link. A failed read of what can be
- * connected keeps the chip, whose menu says so.
- * The label names the page: an empty target list does not prove no channel exists.
- *
- * shortcut: the chip names the first link only; a Bot linked to two channels
- * still gets every row in the menu. Name them all if that becomes common.
+ * Connect offers keep the menu available after Unlink. With no account or
+ * channel options, the desktop chip links to channel settings.
  */
 export default function BotLinkedChannels({ slotKey, inBar, onOpenSearch, searchFallback = null }: {
   /** The CONFIRMED slot, or null while there is none: the rows write, so no
@@ -52,6 +39,9 @@ export default function BotLinkedChannels({ slotKey, inBar, onOpenSearch, search
 }) {
   const { t } = useTranslation()
   const link = useAppSelector(s => (slotKey ? slotRowByKey(s.dashboard.slots, slotKey) : undefined))?.links?.[0]
+  const { query: accountQuery } = useSessionAccountQuery(slotKey)
+  const account = accountQuery.data
+  const showAccount = !!slotKey && !accountQuery.isError && !!account?.available && account.eligible && account.accounts.length > 0
   // The same query, key and shape the rows' offers read, so the two share one
   // cache entry and agree on whether anything can be connected.
   const { data, errorUpdatedAt, dataUpdatedAt } = useQuery({
@@ -69,13 +59,16 @@ export default function BotLinkedChannels({ slotKey, inBar, onOpenSearch, search
   // rows' own mount refetches, which would hide the chip, unmount the rows and
   // start the loop again.
   const targetsFailed = errorUpdatedAt > dataUpdatedAt
-  const visible = !!slotKey && (!!link || targets.length > 0 || targetsFailed)
+  const showChannels = !!slotKey && (!!link || targets.length > 0 || targetsFailed)
+  const visible = showChannels || showAccount
   // Only once the read has answered "nothing": before it does, a settings link
   // would flash on a crew that has a channel.
-  const setUp = !visible && data !== undefined
-  const label = link
-    ? t(link.paused ? 'pages.membersPage.linked_to_paused' : 'pages.membersPage.linked_to', { label: link.label })
-    : t(setUp ? 'pages.membersPage.open_messaging_channels' : 'pages.membersPage.connect_channel')
+  const setUp = !showChannels && data !== undefined
+  const label = showAccount
+    ? t('pages.chatPage.session_options')
+    : link
+      ? t(link.paused ? 'pages.membersPage.linked_to_paused' : 'pages.membersPage.linked_to', { label: link.label })
+      : t(showChannels ? 'pages.membersPage.connect_channel' : 'pages.membersPage.open_messaging_channels')
   const tip = useLabelTip(label)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   // The tip names the chip; once its menu is open the rows say it, and a tip
@@ -130,7 +123,9 @@ export default function BotLinkedChannels({ slotKey, inBar, onOpenSearch, search
         >
           {link
             ? <ChannelBrandIcon channel={link.channel} size={inBar ? 16 : 14} />
-            : <Link2 size={inBar ? 16 : 14} className="shrink-0 text-muted" aria-hidden />}
+            : showChannels
+              ? <Link2 size={inBar ? 16 : 14} className="shrink-0 text-muted" aria-hidden />
+              : <MoreHorizontal size={inBar ? 16 : 14} className="shrink-0 text-muted" aria-hidden />}
           {/* Paused replies read differently with the menu closed, too. */}
           {link?.paused && <Pause size={10} className="shrink-0 text-muted" aria-hidden data-testid="member-linked-channels-paused" />}
           <ChevronDown size={11} className="shrink-0 text-muted" aria-hidden />
@@ -161,7 +156,14 @@ export default function BotLinkedChannels({ slotKey, inBar, onOpenSearch, search
             <DropdownMenuSeparator />
           </>
         )}
-        <LinkedSurfacesSection slotKey={slotKey ?? ''} variant="dropdown" withoutSessionMenu />
+        {showAccount && slotKey && <SessionAccountSubmenu key={slotKey} slotKey={slotKey} variant="dropdown" />}
+        {showChannels && slotKey && <LinkedSurfacesSection slotKey={slotKey} variant="dropdown" withoutSessionMenu />}
+        {setUp && !inBar && (
+          <DropdownMenuItem onSelect={() => navigate('/settings/channels')}>
+            <Settings size={14} className="shrink-0 text-muted" aria-hidden />
+            {t('pages.membersPage.open_messaging_channels')}
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

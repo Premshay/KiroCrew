@@ -339,6 +339,7 @@ export default function CrewProfileSettings({ member, slotKey, waiting = false, 
         // The pin is not on the roster row (only the owner readout carries it);
         // the readout is refetched below. The server reloads the live thread;
         // an explicit composer backend selection still takes precedence.
+        if (slotKey) void queryClient.invalidateQueries({ queryKey: ['slot-account', slotKey] })
         if (Object.keys(resetModels).length) {
           queryClient.setQueryData<MemberRosterRow[]>(MEMBERS_ROSTER_QUERY_KEY, (rows) =>
             rows?.map((r) => (r.name === member.name ? { ...r, ...resetModels } : r)))
