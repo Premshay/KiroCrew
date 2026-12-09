@@ -50,6 +50,13 @@ def test_code_mode_off_by_default(tmp_path):
     assert "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" not in options["settings"].get("env", {})
 
 
+def test_chat_standard_disables_an_inherited_code_mode(tmp_path):
+    client = _client(tmp_path, KIROCREW_CLAUDE_CODE_MODE="1")
+    client._chat_claude_code_mode = "standard"
+    options = client._claude_session_meta()["claudeCode"]["options"]
+    assert options["settings"]["env"]["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"] == "0"
+    assert "REPL" not in options["settings"]["permissions"]["ask"]
+
 @pytest.fixture
 def direct_environment(monkeypatch):
     for key in (

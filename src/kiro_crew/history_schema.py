@@ -29,6 +29,7 @@ SLOT_OWNED_META_KEYS: frozenset[str] = frozenset(
         "closed_at",
         "closed_id",
         "memory_mode",
+        "claude_code_mode",
         "title",
         "agent",
         "model",

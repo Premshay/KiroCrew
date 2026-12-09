@@ -192,7 +192,7 @@ _CREW_CODE_MODE_ENV = "KIROCREW_CLAUDE_CODE_MODE"
 
 
 def _claude_code_mode_requested(client: ClaudeAcpClient) -> bool:
-    return (
+    return getattr(client, "_chat_claude_code_mode", "") != "standard" and (
         getattr(client, "_extra_env", {}).get(_CREW_CODE_MODE_ENV) == "1"
         or getattr(client, "_claude_code_mode_default", False) is True
     )
@@ -1101,6 +1101,10 @@ def _claude_session_meta(self: ClaudeAcpClient) -> dict[str, Any]:
         options.setdefault("env", {})[_CLAUDE_DISABLE_AUTO_MEMORY_ENV] = "1"
         flag = dict(options.get("settings") or {})
         flag["env"] = {**dict(flag.get("env") or {}), _CLAUDE_DISABLE_AUTO_MEMORY_ENV: "1"}
+        options["settings"] = flag
+    if getattr(self, "_chat_claude_code_mode", "") == "standard":
+        flag = dict(options.get("settings") or {})
+        flag["env"] = {**dict(flag.get("env") or {}), _CLAUDE_CODE_MODE_ENV: "0"}
         options["settings"] = flag
     if _claude_code_mode_requested(self):
         if (

@@ -23,6 +23,7 @@ from kiro_crew.dashboard import (
     session_export,
     session_transfer,
 )
+from kiro_crew.dashboard.chat_api.claude_code_mode import api_suggest_claude_code_mode
 from kiro_crew.dashboard.handlers._shared import require_owner_dashboard_request
 from kiro_crew.dashboard.handlers.chat_steering import (
     api_chat_slot_steering,
@@ -125,6 +126,7 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/chat/headroom", api_chat_headroom)
     app.router.add_get("/api/chat/slots", chat.api_chat_slots)
     app.router.add_post("/api/chat/slots", chat.api_chat_slot_create)
+    app.router.add_post("/api/chat/code-mode/suggest", api_suggest_claude_code_mode)
     app.router.add_post("/api/chat/slots/cleanup", chat.api_chat_slots_cleanup)
     app.router.add_post("/api/chat/slots/model", chat.api_chat_slots_model)
     # Settings > Chat > Models: count, then clear, the chats that keep a model of

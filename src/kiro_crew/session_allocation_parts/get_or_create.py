@@ -399,6 +399,17 @@ async def _held_start_permit(
         yield
 
 
+def _apply_claude_code_mode(provider: LLMProvider, mode: str) -> None:
+    from kiro_crew.acp.transport_errors import AcpToolGateUnroutable
+    from kiro_crew.agent_sdk.backends import ACP_BACKEND_CLAUDE
+    from kiro_crew.providers.acp import AcpProvider
+
+    if isinstance(provider, AcpProvider) and provider.client.backend == ACP_BACKEND_CLAUDE:
+        provider.client._chat_claude_code_mode = mode
+    elif mode == "code":
+        raise AcpToolGateUnroutable("Code Mode requires an eligible Claude backend.")
+
+
 async def get_or_create(
     self: SessionAllocationService,
     key: str,
@@ -1047,6 +1058,8 @@ async def _get_or_create_impl(
         pool_decision = "bypass_cwd"
     elif extra_env:
         pool_decision = "bypass_env"
+    elif extra_factory_kwargs.get("claude_code_mode") == "code":
+        pool_decision = "bypass_claude_code_mode"
     elif extra_factory_kwargs.get("shared_scratch") is not None:
         # A dedicated subagent joining its parent's session tree needs the
         # parent's work directory MOUNTED, and a pooled child's mounts were
@@ -1122,6 +1135,8 @@ async def _get_or_create_impl(
     starting_pid: int | None = None
     if pooled is not None:
         provider = pooled
+        if extra_factory_kwargs.get("claude_code_mode") == "standard":
+            _apply_claude_code_mode(provider, "standard")
         launch_pin = False
         # A warm-pool claim owns a LIVE process from this line on -- the pool
         # path's spawn door. Marked exactly like a cold start past its
@@ -1333,6 +1348,8 @@ async def _get_or_create_impl(
         required_pick = await recheck_replayed_pick(extra_factory_kwargs)
 
         def build_provider() -> LLMProvider:
+            factory_kwargs = dict(extra_factory_kwargs)
+            code_mode = factory_kwargs.pop("claude_code_mode", None)
             candidate = factory(
                 key,
                 agent=agent,
@@ -1340,8 +1357,10 @@ async def _get_or_create_impl(
                 model_override=model,
                 cwd=effective_cwd,
                 extra_env=extra_env,
-                **extra_factory_kwargs,
+                **factory_kwargs,
             )
+            if code_mode:
+                _apply_claude_code_mode(candidate, code_mode)
             cast(Any, candidate).memory_mode = memory_mode
             if self._deps.is_acp_provider(candidate):
                 cast(Any, candidate).member_context = member_context
