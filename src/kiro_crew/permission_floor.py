@@ -116,6 +116,15 @@ def refusal_for(
     dashboard's own judgement did (``HookManager.judge``). Only that card's
     approval passes any.
     """
+    if getattr(event, "harness_tool_id", "") == "claude#REPL" and (
+        not getattr(event, "tool_input", "")
+        or getattr(event, "tool_input_redacted", False)
+    ):
+        return "Claude Code Mode could not show the complete JavaScript for approval."
+    if getattr(event, "harness_tool_id", "") == "claude#REPL" and not getattr(
+        event, "offered_allow", {}
+    ).get("once"):
+        return "Claude Code Mode did not offer a one-time approval."
     try:
         manager = hooks_mod.HookManager(
             hooks_mod.hooks_config_from_config_dict(KiroCrewConfig.load().hooks)

@@ -1483,6 +1483,29 @@ def build_permission_event(
             mcp_server=_cached_server or "",
             mcp_tool=_cached_tool or "",
         )
+    # A missing cache entry can only make a named REPL call more restrictive.
+    if _harness_tool_id == "claude#REPL" or (
+        harness_backend == ACP_BACKEND_CLAUDE and tool_call.get("title") == "REPL"
+    ):
+        has_native_identity = _harness_tool_id == "claude#REPL"
+        _harness_tool_id = "claude#REPL"
+        raw_code = (_resolved_raw_params or {}).get("code")
+        permission_input = tool_call.get("rawInput")
+        if (
+            has_native_identity
+            and isinstance(raw_code, str)
+            and isinstance(permission_input, dict)
+            and permission_input.get("code") == raw_code
+        ):
+            tool_input = redact_text(raw_code)
+            tool_input_redacted = tool_input != raw_code
+        else:
+            tool_input = ""
+        always_id = kind_to_id.pop("allow_always", None)
+        if always_id is not None:
+            options = [option for option in options if option["id"] != always_id]
+        if recorded is not None:
+            recorded.pop("always", None)
     # The kiro-cli built-in a claude read tool stands for comes only from the name
     # its preceding tool_call frame stamped (an MCP call's server and tool are read
     # above, by ``claude_mcp_identity``). Only a Side Chat session gets it: the
