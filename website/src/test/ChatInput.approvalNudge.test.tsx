@@ -85,6 +85,17 @@ beforeEach(() => {
 })
 
 describe('approval bar discoverability hint (A1)', () => {
+  it('shows the whole Claude Code Mode batch above its approval buttons', () => {
+    const code = `const rows = "${'x'.repeat(300)}";\nrows.length`
+    renderWithProviders(<ChatInput {...defaultProps} />, {
+      store: createTestStore(stateWithApproval({ claude_code_review: '1', tool_input: code })),
+    })
+    const card = screen.getByTestId('approval-card')
+    const source = screen.getByTestId('approval-claude-code')
+    expect(source.textContent).toBe(code)
+    expect(card.firstElementChild).toBe(source)
+  })
+
   it('renders the hint with a link to the approval mode picker', () => {
     renderWithProviders(<ChatInput {...defaultProps} />, { store: createTestStore(stateWithApproval()) })
     expect(screen.getByText('Tired of confirming every step?')).toBeInTheDocument()

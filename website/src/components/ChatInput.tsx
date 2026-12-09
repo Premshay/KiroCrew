@@ -390,7 +390,7 @@ function ChatInput({
     pendingApproval, hasApproval, approvalId, approvalPickerSignal, setApprovalPickerSignal,
     approvalModeAdjusted, approvalNudgeActive, dismissApprovalNudge, hideApprovalNudge,
     approvalNotice, setApprovalNotice, approvalNoticeKind, showApprovalError, showApprovalStatus,
-    approvalToolInput, approvalIsUnattended,
+    approvalToolInput, approvalIsUnattended, approvalIsClaudeCode,
     approvalDenyRule, approvalDenyDetail, approvalDenyFamily, approvalDenyCommand,
     approvalLabelRaw, approvalToolCallId, approvalPurpose, approvalTs, approvalLabel, approvalRaisedBy, approvalSubagentTask, approvalAskedBySubagent, showGhost, showInChat,
   } = approval
@@ -1168,6 +1168,11 @@ function ChatInput({
                       </motion.div>
                   )}
               </AnimatePresence>
+              {approvalIsClaudeCode && (
+                <pre tabIndex={0} className="max-h-48 overflow-auto whitespace-pre-wrap break-words px-3.5 py-2 font-mono text-xs" data-testid="approval-claude-code">
+                  {approvalToolInput}
+                </pre>
+              )}
               <ApprovalSubagentTask task={approvalSubagentTask} />
               <div className="flex items-center gap-1.5 px-3.5 py-2.5 select-none flex-wrap shrink-0" data-testid="approval-actions-row">
                   {(!showGhost || approvalDenyRule) && <div className={showGhost ? 'hidden group-has-[[data-cut]]/card:contents' : 'contents'}>

@@ -431,6 +431,8 @@ async def _on_permission_prompt(
         perm_meta[person_ask.CARD_META_KEY] = "1"
         person_ask.strip_standing_grants(turn._web_ask, perm_meta)
         perm_meta.update(person_ask.aws_card_mark(turn._web_ask))
+        if turn._web_ask == person_ask.CLAUDE_REPL:
+            perm_meta["claude_code_review"] = "1"
     # A decline known before the row exists is born into the row. Spec:
     # docs/system-specs/modules/app-notifications.md, "Sound events" (permission row).
     if tool_approval_timeout_secs() <= 0:

@@ -1100,6 +1100,18 @@ async def _initialize_session(self: AcpClient) -> None:
                     self._store_session_config(load_resp)
                     logger.info("ACP session resumed: %s", resume_sid)
             except AcpError as exc:
+                if (
+                    self.backend == ACP_BACKEND_CLAUDE
+                    and "This session was started in Code Mode (experimental), which is off in this run"
+                    in str(exc)
+                ):
+                    self._resume_session_id = resume_sid
+                    raise AcpToolGateUnroutable(
+                        "This chat needs Claude Code Mode to resume. Restore its Code Mode "
+                        "settings, then retry this chat.",
+                        transient=False,
+                        user_worded=True,
+                    ) from exc
                 # A child that exited cannot answer the session/new fallback either.
                 exited = await _start_exit_error(self, exc, restore_method)
                 if exited is not None:

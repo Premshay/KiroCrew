@@ -161,6 +161,7 @@ export function useToolApproval({ slotId, slotApprovalChrome, approvalMode, disp
   const approvalTarget = useMemo(() => permissionRowTarget(approvalMeta, slotId), [approvalMeta, slotId])
   const approvalMid = typeof approvalMeta?.mid === 'string' ? approvalMeta.mid : undefined
   const approvalToolInput = (approvalMeta?.tool_input as string) || ''
+  const approvalIsClaudeCode = approvalMeta?.claude_code_review === '1'
   const approvalIsReadOnly = !!(approvalMeta?.is_read_only)
   const approvalFullCommand = (approvalMeta?.full_command as string) || ''
   const approvalBaseCommand = (approvalMeta?.base_command as string) || ''
@@ -291,7 +292,7 @@ export function useToolApproval({ slotId, slotApprovalChrome, approvalMode, disp
   // A first-use AWS card's text is the server's own (the account and role the
   // request resolved to), which no tool row shows: it is never folded away, so
   // the choices are not offered without it.
-  const showGhost = !!pendingApproval && (approvalMeta?.aws_first_use === '1' || (!pillVisible && ghostSettled))
+  const showGhost = !!pendingApproval && !approvalIsClaudeCode && (approvalMeta?.aws_first_use === '1' || (!pillVisible && ghostSettled))
 
   // Auto-dismiss the failure notice. Bounded lifetime keeps a transient
   // backend hiccup from leaving a permanent banner over the composer.
@@ -460,7 +461,7 @@ export function useToolApproval({ slotId, slotApprovalChrome, approvalMode, disp
     pendingApproval, hasApproval, approvalId, approvalSubmitting, approvalPickerSignal, setApprovalPickerSignal,
     approvalModeAdjusted, approvalNudgeActive, dismissApprovalNudge, hideApprovalNudge,
     approvalNotice, setApprovalNotice, approvalNoticeKind, showApprovalError, showApprovalStatus,
-    approvalToolInput, approvalIsReadOnly, approvalFullCommand, approvalBaseCommand, approvalIsShell, approvalTakesReason, approvalMid,
+    approvalToolInput, approvalIsClaudeCode, approvalIsReadOnly, approvalFullCommand, approvalBaseCommand, approvalIsShell, approvalTakesReason, approvalMid,
     approvalTrustCommandGrantable, approvalTrustBaseGrantable, approvalTrustAllGrantable, approvalIsUnattended, approvalTrustGrantable,
     approvalBrowserTrustClass, approvalAlwaysAllowRef, approvalAlwaysAllowRefusal,
     approvalDenyRule, approvalDenyDetail, approvalDenyFamily, approvalDenyCommand,
