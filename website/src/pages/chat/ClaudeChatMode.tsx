@@ -1,21 +1,38 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
-import SimpleSelect from '../../components/SimpleSelect'
 import { useAppDispatch } from '../../store'
 import { createSlot } from '../../store/chatSlice'
 import type { ChatSlot } from '../../types'
 
-export function ClaudeChatMode({ slot, mode }: { slot: ChatSlot; mode?: string }) {
+interface Props {
+  slot: ChatSlot
+  mode?: string
+  backend?: string
+  onCreated: () => void
+}
+
+export function ClaudeChatMode({ backend, slot, ...props }: Props) {
+  if (backend !== 'claude' || slot.app || slot.instance_id || slot.executor === 'remote') return null
+  return <ClaudeChatModeOptions slot={slot} {...props} />
+}
+
+function ClaudeChatModeOptions({ slot, mode, onCreated }: Omit<Props, 'backend'>) {
   const { t } = useTranslation()
   const dispatch = useAppDispatch()
+  const [showTask, setShowTask] = useState(false)
   const [draft, setDraft] = useState('')
-  const [choice, setChoice] = useState<'standard' | 'code'>('standard')
+  const [override, setOverride] = useState<'standard' | 'code'>()
   const [suggestion, setSuggestion] = useState<'standard' | 'code' | null>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(false)
   const standard = t('pages.chatPage.claude_standard_tools')
   const code = t('pages.chatPage.claude_code_mode')
+  const auto = slot.jev_route || slot.model === 'auto'
+  const choice = override ?? (auto ? undefined : 'standard')
+  const current = slot.claude_code_mode === 'code' ? code
+    : slot.claude_code_mode === 'standard' ? standard
+    : slot.claude_code_mode === 'pending' ? t('pages.chatPage.claude_pending_tools') : t('pages.chatPage.claude_inherited_tools')
 
   async function suggest() {
     setBusy(true)
@@ -38,9 +55,11 @@ export function ClaudeChatMode({ slot, mode }: { slot: ChatSlot; mode?: string }
         projectFromSlot: slot.key,
         memory_mode: slot.memory_mode,
         mode,
+        model: auto ? 'auto' : undefined,
         claudeCodeMode: choice,
         prefill: draft,
       })).unwrap()
+      onCreated()
     } catch {
       setError(true)
     } finally {
@@ -49,41 +68,49 @@ export function ClaudeChatMode({ slot, mode }: { slot: ChatSlot; mode?: string }
   }
 
   return (
-    <details className="mx-auto w-full max-w-3xl px-4 py-1 text-sm text-muted">
-      <summary className="cursor-pointer">
-        {t('pages.chatPage.claude_new_chat')}
-        {slot.claude_code_mode === 'code' && <> · {code}</>}
-      </summary>
-      <form className="flex flex-col gap-2 py-2" onSubmit={event => { event.preventDefault(); void start() }}>
-        <label className="flex flex-col gap-1">
-          {t('pages.chatPage.claude_first_task')}
-          <textarea rows={2} maxLength={4000} disabled={busy} className="rounded border border-border bg-bg p-2"
+    <form data-model-picker-stop className="flex shrink-0 flex-col gap-2 border-t border-border px-3 py-3 text-sm"
+      onSubmit={event => { event.preventDefault(); void start() }}>
+      <p className="font-medium">{t('pages.chatPage.claude_current_tools', { mode: current })}</p>
+      <fieldset className="flex flex-wrap gap-2" disabled={busy}>
+        <legend className="mb-1 text-muted">{t('pages.chatPage.claude_new_chat_tools')}</legend>
+        {(['standard', 'code'] as const).map(value => (
+          <button key={value} type="button" aria-pressed={choice === value}
+            className="rounded border border-border px-2 py-1 aria-pressed:border-accent aria-pressed:text-accent disabled:opacity-50"
+            onClick={() => setOverride(auto && override === value ? undefined : value)}>
+            {value === 'code' ? code : standard}
+          </button>
+        ))}
+      </fieldset>
+      {auto && !override && (
+        <p className="text-muted">{t('pages.chatPage.claude_auto_tools_hint')}</p>
+      )}
+      <button type="button" aria-expanded={showTask} className="self-start text-muted"
+        onClick={() => setShowTask(open => !open)}>
+        {t('pages.chatPage.claude_first_task')}
+      </button>
+      {showTask && (
+        <div className="flex flex-col items-start gap-2">
+          <textarea tabIndex={0} aria-label={t('pages.chatPage.claude_first_task')} rows={2} maxLength={4000} disabled={busy}
+            className="w-full rounded border border-border bg-bg p-2"
             value={draft} onChange={event => { setDraft(event.target.value); setSuggestion(undefined) }}
-          />
-        </label>
-        <div className="flex flex-wrap items-center gap-2">
-          <SimpleSelect
-            aria-label={t('pages.chatPage.claude_tool_mode')}
-            options={['standard', 'code']}
-            optionLabels={[standard, code]}
-            disabled={busy}
-            value={choice}
-            onChange={value => setChoice(value === 'code' ? 'code' : 'standard')}
+            onKeyDown={event => {
+              if (event.key === 'ArrowUp' || event.key === 'ArrowDown') event.stopPropagation()
+            }}
           />
           {(!slot.memory_mode || slot.memory_mode === 'persistent') && (
             <button type="button" disabled={busy || !draft.trim()} className="rounded border border-border px-2 py-1 disabled:opacity-50"
               onClick={() => void suggest()}>{t('pages.chatPage.claude_suggest_mode')}</button>
           )}
-          <button type="submit" disabled={busy} className="rounded border border-border px-2 py-1 disabled:opacity-50">
-            {t('pages.chatPage.claude_start_chat')}
-          </button>
+          {suggestion !== undefined && <p role="status">
+            {suggestion ? t('pages.chatPage.claude_suggestion', { mode: suggestion === 'code' ? code : standard })
+              : t('pages.chatPage.claude_no_suggestion')}
+          </p>}
         </div>
-        {suggestion !== undefined && <p role="status">
-          {suggestion ? t('pages.chatPage.claude_suggestion', { mode: suggestion === 'code' ? code : standard })
-            : t('pages.chatPage.claude_no_suggestion')}
-        </p>}
-        {error && <p role="alert">{t('pages.chatPage.claude_start_failed')}</p>}
-      </form>
-    </details>
+      )}
+      <button type="submit" disabled={busy} className="self-start rounded border border-border px-2 py-1 disabled:opacity-50">
+        {t('pages.chatPage.claude_start_chat')}
+      </button>
+      {error && <p role="alert">{t('pages.chatPage.claude_start_failed')}</p>}
+    </form>
   )
 }

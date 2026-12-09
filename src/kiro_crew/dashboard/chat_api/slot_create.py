@@ -704,6 +704,15 @@ async def api_chat_slot_create(request: web.Request) -> web.Response:
             },
             status=400,
         )
+    if (
+        "claude_code_mode" not in body
+        and not (name or _mode or cron_creator or request_app or work_item or "app_launch" in body)
+        and memory_mode == "persistent"
+    ):
+        from kiro_crew.dashboard.handlers.source_providers import is_host_owner_dashboard_request
+
+        if is_host_owner_dashboard_request(request):
+            code_mode = "pending"
     persisted_cron_slot = False
     persisted_cron_meta: dict[str, Any] = {}
     if cron_creator and name:
