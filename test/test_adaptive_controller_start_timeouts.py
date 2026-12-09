@@ -116,6 +116,28 @@ async def _acquire(coordinator: SimpleNamespace, run: SimpleNamespace, *, shared
     )
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mode", "expected_policy"), [("read_only_worker", ""), ("standard", "auto")]
+)
+async def test_read_only_code_worker_starts_without_inherited_auto_approval(
+    monkeypatch, mode, expected_policy
+):
+    start = AsyncMock(return_value=(object(), True, False, False, False))
+    monkeypatch.setattr(turn_session, "_start_session", start)
+    await turn_session.acquire_session(
+        _coordinator(),
+        _starting_run(),
+        "subagent:sub-1",
+        "kirocrew",
+        parent_policy="auto",
+        extra_kwargs={"claude_code_mode": mode},
+        use_session_sharing=False,
+    )
+    assert start.await_args.kwargs["parent_policy"] == expected_policy
+    assert start.await_args.kwargs["extra_kwargs"]["claude_code_mode"] == mode
+
+
 @pytest.fixture()
 def start_helpers(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     """The session re-checks ``acquire_session`` reads off ``kiro_crew.subagent``, the

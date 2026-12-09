@@ -478,8 +478,8 @@ async def acquire_session(
     and the run's failure as one timeout.
     """
     try:
-        if parent_policy == "auto" and extra_kwargs.get("claude_code_mode") == "read_only_worker":
-            extra_kwargs = {**extra_kwargs, "claude_code_mode": "standard"}
+        if extra_kwargs.get("claude_code_mode") == "read_only_worker":
+            parent_policy = ""
         return await _start_session(
             self,
             info,
