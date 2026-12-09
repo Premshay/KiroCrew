@@ -108,14 +108,51 @@ def test_claude_max_default_respects_an_endpoint_from_agent_env(tmp_path):
     )
 
 
+@pytest.mark.usefixtures("direct_environment")
+def test_routed_worker_code_mode_carries_the_read_only_envelope(tmp_path):
+    client = _client(tmp_path, KIROCREW_CLAUDE_CODE_MODE="default")
+    client._session_key = "subagent:read"
+    client._claude_denied_builtin_tools = ("Grep", "Task", "Agent")
+    assert not _select_claude_code_mode_default(client, {})
+
+    client._chat_claude_code_mode = "read_only_worker"
+    assert not _select_claude_code_mode_default(client, {})
+
+    client._claude_side_read_denies = ("Read(/sensitive/**)",)
+    client._claude_code_mode_default = _select_claude_code_mode_default(client, {})
+    assert client._claude_code_mode_default
+    client._spawn_sandbox_tier = "strict"
+    client._sandbox_wrapped_by_crew = True
+    client._agent_version_read = True
+    client._initialize_result = {"_meta": {"kirocrewCodeMode": True}}
+    options = client._claude_session_meta()["claudeCode"]["options"]
+    assert options["tools"] == ["Read", "Glob", "REPL"]
+    assert options["strictMcpConfig"] is True
+    assert client._bound_session_mcp_servers() == []
+    with pytest.raises(AcpError, match="cannot mount MCP tools"):
+        client._harness_session_meta([{"name": "unexpected"}])
+    settings = options["settings"]
+    assert {"Task", "Agent", "Bash", "Write", "Grep", "Read(/sensitive/**)", "mcp__*"} <= set(
+        settings["permissions"]["deny"]
+    )
+    assert "REPL" in settings["permissions"]["ask"]
+    assert settings["env"]["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
+    with pytest.raises(AcpError, match="fresh strict .* sandbox"):
+        client._sandbox_wrapped_by_crew = False
+        client._claude_session_meta()
+
+
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("direct_environment")
-@pytest.mark.parametrize("background", [False, True])
-async def test_claude_max_default_selects_the_launch_route(tmp_path, monkeypatch, background):
+@pytest.mark.parametrize("kind", ["dashboard", "background", "read_only_worker"])
+async def test_claude_max_default_selects_the_launch_route(tmp_path, monkeypatch, kind):
     client = _client(tmp_path, KIROCREW_CLAUDE_CODE_MODE="default")
     client._sandbox_mode = "standard"
-    if background:
+    if kind != "dashboard":
         client._session_key = "subagent:code-mode"
+    if kind == "read_only_worker":
+        client._chat_claude_code_mode = kind
+        client._claude_side_read_denies = ("Read(/sensitive/**)",)
     monkeypatch.setattr(client, "_agent_env_for_spawn", lambda: {})
 
     async def resolve_spawn(_ctx):
@@ -126,8 +163,10 @@ async def test_claude_max_default_selects_the_launch_route(tmp_path, monkeypatch
 
     async def check_launch(host, request, _tools):
         assert host is client
-        assert request.sandbox_mode == ("standard" if background else "strict")
-        assert request.extra_env["KIROCREW_CLAUDE_CODE_MODE"] == ("default" if background else "1")
+        assert request.sandbox_mode == ("standard" if kind == "background" else "strict")
+        assert request.extra_env["KIROCREW_CLAUDE_CODE_MODE"] == (
+            "default" if kind == "background" else "1"
+        )
         raise LaunchChecked
 
     monkeypatch.setattr(

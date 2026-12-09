@@ -591,6 +591,46 @@ def routed_env(monkeypatch):
 
 class TestRoutedAcrossVendors:
     @pytest.mark.parametrize(
+        ("selected", "old_server", "worker_uses_code"),
+        [
+            ("claude/small/0", False, True),
+            ("claude/small/0", True, False),
+            ("codex/large/0", False, False),
+        ],
+    )
+    def test_worker_code_mode_is_advisory(
+        self, routed_env, monkeypatch, selected, old_server, worker_uses_code
+    ):
+        routed_env(_Oracle(selected))
+        cfg = SimpleNamespace(decisions=DecisionsConfig(bucket=100))
+        cfg.decisions.provider.endpoint = "http://127.0.0.1:8790"
+        asked = []
+
+        async def decide(point, state, questions, **kwargs):
+            assert point == "spawn.route"
+            assert state["brief"] == "Read the fixture files."
+            assert "message" not in state
+            ids = [q.id for q in questions]
+            asked.append(ids)
+            if old_server and "code_mode" in ids:
+                return None
+            answers = {"spawn": Answer(id="spawn", value=selected, p=0.8)}
+            if "code_mode" in ids:
+                answers["code_mode"] = Answer(id="code_mode", value="code", p=0.7)
+            return answers
+
+        monkeypatch.setattr(sr.core, "decide", decide)
+        route = asyncio.run(
+            sr.routed_spawn(
+                "Read the fixture files.", agent="crew-claude", config=cfg, worker_code_mode=True
+            )
+        )
+        assert route["worker_code_mode"] is worker_uses_code
+        assert asked == (
+            [["spawn", "code_mode"], ["spawn"]] if old_server else [["spawn", "code_mode"]]
+        )
+
+    @pytest.mark.parametrize(
         "route_kwargs,pinned,expected",
         [
             ({}, {}, "max"),

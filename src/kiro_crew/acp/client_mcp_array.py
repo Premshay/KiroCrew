@@ -1889,6 +1889,13 @@ def _bound_session_mcp_servers(self: AcpClient) -> list[dict[str, Any]]:
     """Build one deduplicated MCP roster for a session bind."""
     if self._allowed_tools is not None or getattr(self, "_side_read_only", False):
         return []
+    if self._is_claude:
+        from kiro_crew.acp.client_claude_session import _claude_read_only_code_worker
+
+        if _claude_read_only_code_worker(self) and getattr(
+            self, "_claude_code_mode_default", False
+        ):
+            return []
     uses_session_array, translated = _session_array_projection(self, self._session_mcp_servers)
     if not uses_session_array:
         candidates = self._pooled_mcp_servers()

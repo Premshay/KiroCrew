@@ -979,6 +979,7 @@ async def routed_spawn(
     start_vendor: str | None = None,
     execution: Any = None,
     allow_default_effort: bool = True,
+    worker_code_mode: bool = False,
 ) -> dict[str, Any] | None:
     """The model -- and, for another vendor, the backend -- a model-less spawn should run on.
 
@@ -1055,19 +1056,48 @@ async def routed_spawn(
             include_context=context_groups is None or bool(context_groups),
             estimate=_fitted_estimate(brief, fits, context_groups),
         )
-        answers = await core.decide(
-            POINT,
-            state,
-            questions(cands),
-            session_key=session_key,
-            config=config,
-            extra={
-                "route_id": route_id,
-                "vendor": vendor,
-                "vendor_out": bool(health.get(vendor, {}).get("out")),
-                "vendors": sorted({c["vendor"] for c in cands}),
-            },
-        )
+        routing_questions = questions(cands)
+        extra = {
+            "route_id": route_id,
+            "vendor": vendor,
+            "vendor_out": bool(health.get(vendor, {}).get("out")),
+            "vendors": sorted({c["vendor"] for c in cands}),
+        }
+        answers = None
+        if worker_code_mode and any(c["vendor"] == "claude" for c in cands):
+            from kiro_crew.config.live import snapshot
+            from kiro_crew.decisions.gate import configured_endpoint
+            from kiro_crew.decisions.local_models import is_loopback_endpoint
+
+            decision_config = config if config is not None else snapshot()
+            if decision_config is not None and is_loopback_endpoint(
+                configured_endpoint(decision_config)
+            ):
+                answers = await core.decide(
+                    POINT,
+                    state,
+                    [
+                        *routing_questions,
+                        Choice(
+                            "code_mode",
+                            "Will batching tools in Claude Code Mode help with this task?",
+                            options=["standard", "code"],
+                            criteria={
+                                "standard": "Simple, uncertain, or interactive work, or work on untrusted inputs.",
+                                "code": "Many repeated file operations, independent calls, or bulk data filtering.",
+                            },
+                        ),
+                    ],
+                    session_key=session_key,
+                    config=decision_config,
+                    extra=extra,
+                    max_wait_s=2.0,
+                )
+        if answers is None:
+            # Older local servers reject the extra question. Keep normal model routing.
+            answers = await core.decide(
+                POINT, state, routing_questions, session_key=session_key, config=config, extra=extra
+            )
     except asyncio.CancelledError:
         raise
     except Exception:
@@ -1085,12 +1115,15 @@ async def routed_spawn(
             return default_route(vendor, "picked seat unavailable", started=started)
     vendor_state = health.get(chosen["vendor"], {})
     fit = fits.get(chosen["tier"]) if chosen["vendor"] == "local" else None
+    code_mode = answers.get("code_mode") if worker_code_mode and answers else None
     return {
         "route_id": route_id,
         "model": chosen["model"],
         "effort": chosen.get("effort", ""),
         "tier": chosen["tier"],
         "vendor": chosen["vendor"],
+        "worker_code_mode": chosen["vendor"] == "claude"
+        and bool(code_mode and code_mode.value == "code"),
         "backend": backend,
         "runtime_agent": spec.get("runtime_agent", ""),
         "native_backend": spec.get("native", ""),
