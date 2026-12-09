@@ -189,6 +189,31 @@ _CLAUDE_SIDE_READ_ONLY_ASK_RULES: tuple[str, ...] = (
 _CLAUDE_DISABLE_AUTO_MEMORY_ENV = "CLAUDE_CODE_DISABLE_AUTO_MEMORY"
 _CLAUDE_CODE_MODE_ENV = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"
 _CREW_CODE_MODE_ENV = "KIROCREW_CLAUDE_CODE_MODE"
+_READ_ONLY_WORKER_CODE_MODE = "read_only_worker"
+_CODE_WORKER_READ_TOOLS = ("Read", "Grep", "Glob")
+_CODE_WORKER_DENIES = (
+    "Agent",
+    "Task",
+    "Bash",
+    "PowerShell",
+    "Monitor",
+    "Write",
+    "Edit",
+    "MultiEdit",
+    "NotebookEdit",
+    "WebFetch",
+    "WebSearch",
+    "mcp__*",
+    "CronCreate",
+    "CronDelete",
+    "ScheduleWakeup",
+)
+
+
+def _claude_read_only_code_worker(client: ClaudeAcpClient) -> bool:
+    return getattr(client, "_chat_claude_code_mode", "") == _READ_ONLY_WORKER_CODE_MODE and (
+        getattr(client, "_session_key", "") or ""
+    ).startswith("subagent:")
 
 
 def _claude_code_mode_requested(client: ClaudeAcpClient) -> bool:
@@ -200,11 +225,16 @@ def _claude_code_mode_requested(client: ClaudeAcpClient) -> bool:
 
 def _claude_code_mode_eligible(client: ClaudeAcpClient) -> bool:
     session_key = getattr(client, "_session_key", "") or ""
+    worker = _claude_read_only_code_worker(client)
     return (
-        session_key.startswith("dashboard:")
+        (session_key.startswith("dashboard:") or worker)
         and not getattr(client, "_side_read_only", False)
         and not getattr(client, "_spec_zero_tools", False)
-        and getattr(client, "_claude_denied_builtin_tools", None) is None
+        and (
+            bool(getattr(client, "_claude_side_read_denies", ()))
+            if worker
+            else getattr(client, "_claude_denied_builtin_tools", None) is None
+        )
         and "ANTHROPIC_BASE_URL" not in client._extra_env
     )
 
@@ -758,13 +788,13 @@ async def _prepare_claude_side_read_denies(self: ClaudeAcpClient) -> None:
     root that cannot be resolved) stop the launch, so the session never starts
     without them.
     """
-    if not getattr(self, "_side_read_only", False):
+    if not (getattr(self, "_side_read_only", False) or _claude_read_only_code_worker(self)):
         return
     try:
         rules = await asyncio.to_thread(_claude_side_read_deny_rules)
     except (OSError, RuntimeError, ValueError) as exc:
         raise AcpError(
-            "the sensitive-path deny rules of a claude Side Chat session could not "
+            "the sensitive-path deny rules of a read-only Claude session could not "
             f"be built ({type(exc).__name__}), so the session was not started"
         ) from exc
     self._claude_side_read_denies = rules
@@ -1122,6 +1152,32 @@ def _claude_session_meta(self: ClaudeAcpClient) -> dict[str, Any]:
                 raise AcpError("Claude Code Mode requires the patched Claude ACP adapter.")
         flag = dict(options.get("settings") or {})
         permissions = dict(flag.get("permissions") or {})
+        if _claude_read_only_code_worker(self):
+            read_denies = getattr(self, "_claude_side_read_denies", ())
+            if not read_denies:
+                raise AcpError(
+                    "Claude Code Mode worker could not enforce its read-only tool policy."
+                )
+            native_denies = denied_builtin_tools or ()
+            options["tools"] = [
+                *(tool for tool in _CODE_WORKER_READ_TOOLS if tool not in native_denies),
+                "REPL",
+            ]
+            options["strictMcpConfig"] = True
+            permissions["deny"] = list(
+                dict.fromkeys(
+                    [
+                        *(permissions.get("deny") or ()),
+                        *native_denies,
+                        *read_denies,
+                        *_CODE_WORKER_DENIES,
+                    ]
+                )
+            )
+            flag["env"] = {
+                **dict(flag.get("env") or {}),
+                _CLAUDE_DISABLE_AUTO_MEMORY_ENV: "1",
+            }
         permissions["ask"] = list(dict.fromkeys([*(permissions.get("ask") or []), "REPL"]))
         permissions["defaultMode"] = "default"
         permissions["disableBypassPermissionsMode"] = "disable"
@@ -1465,6 +1521,8 @@ def _harness_session_meta(self: ClaudeAcpClient, mcp_servers: Any) -> dict[str, 
     server is refused here (:func:`refuse_claude_zero_tool_mounts`).
     """
     refuse_claude_zero_tool_mounts(getattr(self, "_spec_zero_tools", False), mcp_servers)
+    if mcp_servers and _claude_read_only_code_worker(self) and _claude_code_mode_requested(self):
+        raise AcpError("Claude Code Mode workers cannot mount MCP tools.")
     return self._claude_session_meta()
 
 

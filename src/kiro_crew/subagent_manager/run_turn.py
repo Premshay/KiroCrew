@@ -406,6 +406,8 @@ async def _run_inner_impl(
     else:
         placement = "dedicated: the KAS parent's process is full"
     logger.info("Subagent %s session %s", info.id, placement)
+    if inherits_remote and extra_kwargs.get("claude_code_mode") == "read_only_worker":
+        extra_kwargs.pop("claude_code_mode")
     client, is_new, _resumed, is_cc, use_session_sharing = await _session.acquire_session(
         self,
         info,
@@ -415,6 +417,10 @@ async def _run_inner_impl(
         extra_kwargs=extra_kwargs,
         use_session_sharing=use_session_sharing,
     )
+    if extra_kwargs.get("claude_code_mode") == "read_only_worker" and getattr(
+        getattr(client, "client", None), "_claude_code_mode_default", False
+    ):
+        info.route_reason = f"{info.route_reason} · Code Mode requested (read-only)"
 
     _session.capture_cleanup_identity(self, info, session_key, client, is_cc=is_cc)
 

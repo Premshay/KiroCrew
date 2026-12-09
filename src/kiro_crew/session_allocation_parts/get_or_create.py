@@ -1058,7 +1058,7 @@ async def _get_or_create_impl(
         pool_decision = "bypass_cwd"
     elif extra_env:
         pool_decision = "bypass_env"
-    elif extra_factory_kwargs.get("claude_code_mode") == "code":
+    elif extra_factory_kwargs.get("claude_code_mode") in ("code", "read_only_worker"):
         pool_decision = "bypass_claude_code_mode"
     elif extra_factory_kwargs.get("shared_scratch") is not None:
         # A dedicated subagent joining its parent's session tree needs the

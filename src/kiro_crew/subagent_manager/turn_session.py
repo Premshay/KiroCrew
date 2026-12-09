@@ -364,6 +364,8 @@ async def start_kwargs(
             info.route_reason = routed["line"]
             info.route_tier = str(routed.get("tier") or "")
             info.route_vendor = str(routed.get("vendor") or "")
+            if routed.get("worker_code_mode"):
+                extra_kwargs["claude_code_mode"] = "read_only_worker"
             if routed.get("trim"):
                 # A local pick fitted to its lane: its context groups are
                 # dropped through the include_* switches before the context
@@ -476,6 +478,8 @@ async def acquire_session(
     and the run's failure as one timeout.
     """
     try:
+        if parent_policy == "auto" and extra_kwargs.get("claude_code_mode") == "read_only_worker":
+            extra_kwargs = {**extra_kwargs, "claude_code_mode": "standard"}
         return await _start_session(
             self,
             info,

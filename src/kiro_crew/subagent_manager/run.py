@@ -292,6 +292,19 @@ class RunEventCoordinator(ManagerComponent):
                 start_vendor=start_vendor,
                 execution=info.execution_context,
                 allow_default_effort=allow_default_effort,
+                worker_code_mode=bool(
+                    info.parent_session_key.startswith("dashboard:")
+                    and not (
+                        info.agent
+                        or info.crew
+                        or info.app
+                        or info.keep
+                        or info.conversation_key
+                        or info.allowed_tools
+                        or info.bare
+                        or _local_check.check_for(info)
+                    )
+                ),
             )
         except asyncio.CancelledError:
             raise

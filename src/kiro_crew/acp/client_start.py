@@ -522,6 +522,7 @@ async def _spawn(self: AcpClient) -> None:
     if self.backend == ACP_BACKEND_CLAUDE:
         from kiro_crew.acp.client_claude_session import (
             _CREW_CODE_MODE_ENV,
+            _READ_ONLY_WORKER_CODE_MODE,
             _select_claude_code_mode_default,
         )
 
@@ -535,6 +536,9 @@ async def _spawn(self: AcpClient) -> None:
                 extra_env = {**extra_env, _CREW_CODE_MODE_ENV: "1"}
         if chat_code_mode == "code" and not claude_code_mode_default:
             raise AcpToolGateUnroutable("Code Mode is unavailable for this Claude session.")
+        if chat_code_mode == _READ_ONLY_WORKER_CODE_MODE and not claude_code_mode_default:
+            extra_env = {**extra_env, _CREW_CODE_MODE_ENV: "0"}
+            self._chat_claude_code_mode = "standard"
         self._claude_code_mode_default = claude_code_mode_default
     launched = await launch(
         self,
