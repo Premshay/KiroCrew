@@ -3,8 +3,11 @@ from types import SimpleNamespace
 import pytest
 
 from kiro_crew import permission_floor, person_ask
+from kiro_crew.acp import client_start
 from kiro_crew.acp._dispatch_parts.permission_requests import build_permission_event
 from kiro_crew.acp.client import AcpClient, AcpError
+from kiro_crew.acp.client_claude_session import _select_claude_code_mode_default
+from kiro_crew.acp.harness.claude import _claude_spawn_plan
 from kiro_crew.acp.types import ACP_BACKEND_CLAUDE, JsonRpcMessage
 
 
@@ -45,6 +48,86 @@ def test_code_mode_off_by_default(tmp_path):
     options = _client(tmp_path)._claude_session_meta()["claudeCode"]["options"]
     assert "REPL" not in options["settings"]["permissions"]["ask"]
     assert "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE" not in options["settings"].get("env", {})
+
+
+@pytest.fixture
+def direct_environment(monkeypatch):
+    for key in (
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+
+@pytest.mark.parametrize(
+    "session_patch",
+    [
+        {},
+        {"_side_read_only": True},
+        {"_spec_zero_tools": True},
+        {"_claude_denied_builtin_tools": ("Bash",)},
+        {"_permission_mode": "auto"},
+        {"_session_key": "subagent:code-mode"},
+    ],
+)
+@pytest.mark.usefixtures("direct_environment")
+def test_claude_max_default_keeps_ineligible_sessions_on_ordinary_tools(tmp_path, session_patch):
+    client = _client(tmp_path, KIROCREW_CLAUDE_CODE_MODE="default")
+    for name, value in session_patch.items():
+        setattr(client, name, value)
+    client._claude_code_mode_default = _select_claude_code_mode_default(client, {})
+    assert client._claude_code_mode_default == (not session_patch)
+    if client._claude_code_mode_default:
+        client._spawn_sandbox_tier = "strict"
+        options = client._claude_session_meta()["claudeCode"]["options"]
+        assert "REPL" in options["settings"]["permissions"]["ask"]
+
+
+def test_claude_max_default_respects_a_custom_endpoint(tmp_path, monkeypatch):
+    client = _client(tmp_path, KIROCREW_CLAUDE_CODE_MODE="default")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:8484")
+    assert not _select_claude_code_mode_default(client, {})
+
+
+def test_claude_max_default_respects_an_endpoint_from_agent_env(tmp_path):
+    client = _client(tmp_path, KIROCREW_CLAUDE_CODE_MODE="default")
+    assert not _select_claude_code_mode_default(
+        client, {"ANTHROPIC_BASE_URL": "http://127.0.0.1:8484"}
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("direct_environment")
+@pytest.mark.parametrize("background", [False, True])
+async def test_claude_max_default_selects_the_launch_route(tmp_path, monkeypatch, background):
+    client = _client(tmp_path, KIROCREW_CLAUDE_CODE_MODE="default")
+    client._sandbox_mode = "standard"
+    if background:
+        client._session_key = "subagent:code-mode"
+    monkeypatch.setattr(client, "_agent_env_for_spawn", lambda: {})
+
+    async def resolve_spawn(_ctx):
+        return _claude_spawn_plan(["claude-agent-acp"])
+
+    class LaunchChecked(Exception):
+        pass
+
+    async def check_launch(host, request, _tools):
+        assert host is client
+        assert request.sandbox_mode == ("standard" if background else "strict")
+        assert request.extra_env["KIROCREW_CLAUDE_CODE_MODE"] == ("default" if background else "1")
+        raise LaunchChecked
+
+    monkeypatch.setattr(
+        client_start, "process_adapter_for", lambda _: SimpleNamespace(resolve_spawn=resolve_spawn)
+    )
+    monkeypatch.setattr(client_start, "launch", check_launch)
+    with pytest.raises(LaunchChecked):
+        await client._spawn()
 
 
 def test_code_mode_requires_adapter_support(tmp_path):

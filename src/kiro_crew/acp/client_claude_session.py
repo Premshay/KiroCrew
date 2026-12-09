@@ -188,10 +188,48 @@ _CLAUDE_SIDE_READ_ONLY_ASK_RULES: tuple[str, ...] = (
 #: ``include_memory=false``.
 _CLAUDE_DISABLE_AUTO_MEMORY_ENV = "CLAUDE_CODE_DISABLE_AUTO_MEMORY"
 _CLAUDE_CODE_MODE_ENV = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"
+_CREW_CODE_MODE_ENV = "KIROCREW_CLAUDE_CODE_MODE"
 
 
 def _claude_code_mode_requested(client: ClaudeAcpClient) -> bool:
-    return getattr(client, "_extra_env", {}).get("KIROCREW_CLAUDE_CODE_MODE") == "1"
+    return (
+        getattr(client, "_extra_env", {}).get(_CREW_CODE_MODE_ENV) == "1"
+        or getattr(client, "_claude_code_mode_default", False) is True
+    )
+
+
+def _claude_code_mode_eligible(client: ClaudeAcpClient) -> bool:
+    session_key = getattr(client, "_session_key", "") or ""
+    return (
+        session_key.startswith("dashboard:")
+        and not getattr(client, "_side_read_only", False)
+        and not getattr(client, "_spec_zero_tools", False)
+        and getattr(client, "_claude_denied_builtin_tools", None) is None
+        and "ANTHROPIC_BASE_URL" not in client._extra_env
+    )
+
+
+def _select_claude_code_mode_default(
+    client: ClaudeAcpClient, agent_env: dict[str, str]
+) -> bool:
+    """Select the default only after the agent's actual tools have been resolved."""
+    env = getattr(client, "_extra_env", {})
+    return (
+        env.get(_CREW_CODE_MODE_ENV) == "default"
+        and _claude_code_mode_eligible(client)
+        and getattr(client, "_permission_mode", None) in (None, "", _CLAUDE_PINNED_MODE)
+        and not any(
+            env.get(key, agent_env.get(key, os.environ.get(key)))
+            for key in (
+                "ANTHROPIC_BASE_URL",
+                "ANTHROPIC_API_KEY",
+                "ANTHROPIC_AUTH_TOKEN",
+                "CLAUDE_CODE_USE_BEDROCK",
+                "CLAUDE_CODE_USE_VERTEX",
+                "CLAUDE_CODE_USE_FOUNDRY",
+            )
+        )
+    )
 
 
 def _claude_side_read_deny_rules() -> tuple[str, ...]:
@@ -1065,14 +1103,9 @@ def _claude_session_meta(self: ClaudeAcpClient) -> dict[str, Any]:
         flag["env"] = {**dict(flag.get("env") or {}), _CLAUDE_DISABLE_AUTO_MEMORY_ENV: "1"}
         options["settings"] = flag
     if _claude_code_mode_requested(self):
-        key = getattr(self, "_session_key", "") or ""
         if (
-            not key.startswith("dashboard:")
+            not _claude_code_mode_eligible(self)
             or getattr(self, "_spawn_sandbox_tier", "") != "strict"
-            or getattr(self, "_side_read_only", False)
-            or getattr(self, "_spec_zero_tools", False)
-            or getattr(self, "_claude_denied_builtin_tools", None)
-            or "ANTHROPIC_BASE_URL" in self._extra_env
         ):
             raise AcpError("Claude Code Mode requires a direct Claude subscription in a strict dashboard session.")
         if getattr(self, "_permission_mode", None) not in (None, "", _CLAUDE_PINNED_MODE):

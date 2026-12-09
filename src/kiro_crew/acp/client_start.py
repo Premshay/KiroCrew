@@ -517,13 +517,27 @@ async def _spawn(self: AcpClient) -> None:
             return argv, ""
         return named_argv, scope_unit_name(instance, _CLIENT_SCOPE_UNIT_PREFIX) or ""
 
+    claude_code_mode_default = False
+    extra_env = self._extra_env
+    if self.backend == ACP_BACKEND_CLAUDE:
+        from kiro_crew.acp.client_claude_session import (
+            _CREW_CODE_MODE_ENV,
+            _select_claude_code_mode_default,
+        )
+
+        if extra_env.get(_CREW_CODE_MODE_ENV) == "default":
+            agent_env = await asyncio.to_thread(self._agent_env_for_spawn)
+            claude_code_mode_default = _select_claude_code_mode_default(self, agent_env)
+            if claude_code_mode_default:
+                extra_env = {**extra_env, _CREW_CODE_MODE_ENV: "1"}
+        self._claude_code_mode_default = claude_code_mode_default
     launched = await launch(
         self,
         LaunchRequest(
             argv=plan.argv,
             backend=self.backend,
-            sandbox_mode=self._sandbox_mode,
-            extra_env=self._extra_env,
+            sandbox_mode="strict" if claude_code_mode_default else self._sandbox_mode,
+            extra_env=extra_env,
             scratch_label=self._session_key or "session",
             env_before_scrub=_env_before_scrub,
             env_after_scrub=_env_after_scrub,
