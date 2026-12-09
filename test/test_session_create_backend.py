@@ -185,11 +185,18 @@ class TestTheSlotRunsOnItsPick:
         from kiro_crew.dashboard.chat_runner import _slot_backend_allocation_kwargs
 
         slot = _make_state(tmp_path).get_or_create_slot("w")
-        assert _slot_backend_allocation_kwargs(slot) == {}
+        # A new slot carries its Claude tool mode (#140); the allocation needs it.
+        assert _slot_backend_allocation_kwargs(slot) == {"claude_code_mode": "standard"}
         slot.backend = "codex"
-        assert _slot_backend_allocation_kwargs(slot) == {"backend_override": "codex"}
+        assert _slot_backend_allocation_kwargs(slot) == {
+            "backend_override": "codex",
+            "claude_code_mode": "standard",
+        }
         slot.backend = "kiro"
-        assert _slot_backend_allocation_kwargs(slot) == {"backend_override": ""}
+        assert _slot_backend_allocation_kwargs(slot) == {
+            "backend_override": "",
+            "claude_code_mode": "standard",
+        }
 
     def test_restore_reads_the_pick_back(self, tmp_path):
         from kiro_crew.dashboard.slot_persistence import metadata_codec as codec
@@ -298,6 +305,7 @@ class TestTheSlotRunsOnItsPick:
         monkeypatch.setattr(session, "_session_model", _resolver)
         slot = _make_state(tmp_path).get_or_create_slot("w")
         slot.backend = pick
+        slot.claude_code_mode = "standard"
         sessions = SimpleNamespace(_cfg=KiroCrewConfig())
 
         asyncio.run(
@@ -305,6 +313,8 @@ class TestTheSlotRunsOnItsPick:
         )
 
         assert {k: v for k, v in seen[0].items() if k == "backend_override"} == sent
+        # The resolver takes no Claude tool mode; every slot now carries one.
+        assert "claude_code_mode" not in seen[0]
 
 
 class TestTheTools:

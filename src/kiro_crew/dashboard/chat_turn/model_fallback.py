@@ -210,8 +210,14 @@ async def _inherited_default_model(
         app_name=app_name if isinstance(app_name, str) else "",
         session_key=session_key,
         # The slot's created-on harness, as the allocation passes it: the
-        # default is resolved for that harness, not the configured one.
-        **_slot_backend_allocation_kwargs(slot),
+        # default is resolved for that harness, not the configured one. Only
+        # the harness: the other allocation kwargs (claude_code_mode) are not
+        # resolver inputs.
+        **{
+            k: v
+            for k, v in _slot_backend_allocation_kwargs(slot).items()
+            if k == "backend_override"
+        },
     )
     return resolved or ""
 
