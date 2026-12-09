@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
+import SimpleSelect from '../../components/SimpleSelect'
 import { useAppDispatch } from '../../store'
 import { createSlot } from '../../store/chatSlice'
 import type { ChatSlot } from '../../types'
@@ -48,7 +49,7 @@ export function ClaudeChatMode({ slot, mode }: { slot: ChatSlot; mode?: string }
   }
 
   return (
-    <details className="mx-auto w-full max-w-chat px-4 py-1 text-sm text-text-muted">
+    <details className="mx-auto w-full max-w-3xl px-4 py-1 text-sm text-muted">
       <summary className="cursor-pointer">
         {t('pages.chatPage.claude_new_chat')}
         {slot.claude_code_mode === 'code' && <> · {code}</>}
@@ -61,14 +62,14 @@ export function ClaudeChatMode({ slot, mode }: { slot: ChatSlot; mode?: string }
           />
         </label>
         <div className="flex flex-wrap items-center gap-2">
-          <label>
-            {t('pages.chatPage.claude_tool_mode')}{' '}
-            <select disabled={busy} className="rounded border border-border bg-bg p-1"
-              value={choice} onChange={event => setChoice(event.target.value === 'code' ? 'code' : 'standard')}>
-              <option value="standard">{standard}</option>
-              <option value="code">{code}</option>
-            </select>
-          </label>
+          <SimpleSelect
+            aria-label={t('pages.chatPage.claude_tool_mode')}
+            options={['standard', 'code']}
+            optionLabels={[standard, code]}
+            disabled={busy}
+            value={choice}
+            onChange={value => setChoice(value === 'code' ? 'code' : 'standard')}
+          />
           {(!slot.memory_mode || slot.memory_mode === 'persistent') && (
             <button type="button" disabled={busy || !draft.trim()} className="rounded border border-border px-2 py-1 disabled:opacity-50"
               onClick={() => void suggest()}>{t('pages.chatPage.claude_suggest_mode')}</button>

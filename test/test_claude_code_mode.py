@@ -57,6 +57,7 @@ def test_chat_standard_disables_an_inherited_code_mode(tmp_path):
     assert options["settings"]["env"]["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"] == "0"
     assert "REPL" not in options["settings"]["permissions"]["ask"]
 
+
 @pytest.fixture
 def direct_environment(monkeypatch):
     for key in (
@@ -146,9 +147,12 @@ def test_code_mode_requires_adapter_support(tmp_path):
     with pytest.raises(AcpError, match="patched Claude ACP adapter"):
         client._claude_session_meta()
     client._initialize_result = {"_meta": {"kirocrewCodeMode": True}}
-    assert client._claude_session_meta()["claudeCode"]["options"]["settings"]["env"][
-        "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"
-    ] == "1"
+    assert (
+        client._claude_session_meta()["claudeCode"]["options"]["settings"]["env"][
+            "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"
+        ]
+        == "1"
+    )
     client._sandbox_wrapped_by_crew = False
     with pytest.raises(AcpError, match="fresh strict KiroCrew sandbox"):
         client._claude_session_meta()
@@ -157,19 +161,25 @@ def test_code_mode_requires_adapter_support(tmp_path):
 @pytest.mark.parametrize("permission_code", ['await read("guide.md")', "different", None])
 def test_repl_displays_matching_code_and_strips_always_allow(permission_code):
     code = 'await read("guide.md")'
-    message = JsonRpcMessage.from_dict({
-        "jsonrpc": "2.0",
-        "id": 4,
-        "method": "session/request_permission",
-        "params": {
-            "toolCall": {"toolCallId": "repl-1", "title": "REPL", "rawInput": {"code": permission_code}},
-            "options": [
-                {"kind": "allow_once", "optionId": "once", "name": "Allow"},
-                {"kind": "allow_always", "optionId": "always", "name": "Always allow"},
-                {"kind": "reject_once", "optionId": "reject", "name": "Reject"},
-            ],
-        },
-    })
+    message = JsonRpcMessage.from_dict(
+        {
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "session/request_permission",
+            "params": {
+                "toolCall": {
+                    "toolCallId": "repl-1",
+                    "title": "REPL",
+                    "rawInput": {"code": permission_code},
+                },
+                "options": [
+                    {"kind": "allow_once", "optionId": "once", "name": "Allow"},
+                    {"kind": "allow_always", "optionId": "always", "name": "Always allow"},
+                    {"kind": "reject_once", "optionId": "reject", "name": "Reject"},
+                ],
+            },
+        }
+    )
     event, kinds = build_permission_event(
         message,
         harness_backend=ACP_BACKEND_CLAUDE,

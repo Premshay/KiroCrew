@@ -116,7 +116,9 @@ async def test_code_mode_advice_only_uses_the_local_decider(monkeypatch, endpoin
     monkeypatch.setattr(claude_code_mode.live, "snapshot", lambda: config)
     monkeypatch.setattr(claude_code_mode, "decide", decide)
     app = web.Application()
-    app.router.add_post("/api/chat/code-mode/suggest", claude_code_mode.api_suggest_claude_code_mode)
+    app.router.add_post(
+        "/api/chat/code-mode/suggest", claude_code_mode.api_suggest_claude_code_mode
+    )
     async with TestClient(TestServer(as_owner(app))) as client:
         response = await client.post("/api/chat/code-mode/suggest", json={"draft": "Read all logs"})
         assert response.status == 200
@@ -125,6 +127,8 @@ async def test_code_mode_advice_only_uses_the_local_decider(monkeypatch, endpoin
     assert len(calls) == int(local)
     if local:
         assert calls[0][:2] == ("chat.code_mode", {"message": "Read all logs"})
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("body", [{}, {"title": None}, {"title": ""}, {"title": 0}, {"title": []}])
 async def test_a_missing_or_empty_title_still_creates_an_untitled_slot(
