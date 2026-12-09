@@ -7,12 +7,13 @@ the retry ladder in its nested ``_stream_with_transient_retry``, answers the chi
 prompts through the run's permission ladder (``RunEventCoordinator._permission_policy``),
 and records the completion. The steps before the prompt that hand back a value and close
 over none of the turn's locals live in ``turn_session`` (the inherited approval policy, the
-session acquisition, the spawn records, the prompt hooks), and so does the restore of a
-continuation's memory mode, which sets it on the run's record. The rest is one function, kept
-whole so its locals and nested closures stay as they are. The per-prompt usage row's body is
-in ``usage_row`` (the nested ``_persist_usage_row`` calls it), which adds the row's task to
-the manager's ``_report_tasks``. How a run ends the prompt it stops at its turn or
-child-escalation limit is in ``limit_bail`` (the nested ``_end_limited_prompt`` calls it).
+session start's kwargs, the session acquisition, the spawn records, the prompt hooks), and
+so does the restore of a continuation's memory mode, which sets it on the run's record. The
+rest is one function, kept whole so its locals and nested closures stay as they are. The
+per-prompt usage row's body is in ``usage_row`` (the nested ``_persist_usage_row`` calls
+it), which adds the row's task to the manager's ``_report_tasks``. How a run ends the prompt
+it stops at its turn or child-escalation limit is in ``limit_bail`` (the nested
+``_end_limited_prompt`` calls it).
 
 A function here whose first parameter is ``self`` is a ``RunEventCoordinator`` member: the
 class binds it under the same name in ``subagent_manager/run.py``. The ``*_impl`` ones are
@@ -24,9 +25,9 @@ The manager fields this module uses. Writes: ``_agents``, ``_conversations``. Re
 ``_append_result_chunk``, ``_clear_tool_dispatch``, ``_completion_keep``,
 ``_completion_keep_chars``, ``_ctx_builder``, ``_effective_turn_limit``, ``_fire_event``,
 ``_leave_startup``, ``_note_tool_dispatch``, ``_note_tool_result``, ``_note_tool_update``,
-``_provider_label_of``, ``_sessions``, ``_sharing_plan``, ``_shutting_down``,
+``_provider_label_of``, ``_sessions``, ``_shutting_down``,
 ``_start_result_file``, ``_stop_error_text``, ``_stop_recovery_wanted``, ``_touch_activity``,
-``_write_finished_result_off_loop``, ``_write_state_off_loop``, ``_write_tombstone``,
+``_write_finished_result_off_loop``, ``_write_state_off_loop``, ``_write_tombstone_off_loop``,
 ``_yield_for_dependency``, ``_yield_for_infra_retry``, ``_yield_for_stop_recovery``,
 ``arm_report_in_flight``, ``dependency_coordinator_async``, ``hook_store``.
 """
@@ -65,7 +66,6 @@ if TYPE_CHECKING:
         _redact,
         _refused_spawn_pin,
         _resolved_model_of,
-        _route_unpinned_start,
         _RunCreditAccounting,
         _selection_kind,
         _spawning_agents,
@@ -327,153 +327,22 @@ async def _run_inner_impl(
         ),
     )
     turn_execution = replace(execution, template_id=agent)
-    extra_kwargs: dict[str, Any] = {
-        "crew_agent": execution.selection_name if kind == "member" else "",
-    }
-    # The owning app the spawn was vetted for (``_vet_spawn_governance`` above)
-    # is the child session's app too: its provider's ``owning_app`` is what
-    # the child's own governance reads, its git proxy's egress checks among
-    # them, so an app-owned chat's subagent keeps the app's profile. Passed as
-    # ``owning_app``, not ``app_name``: the child keeps the model the spawn
-    # path resolves and reports (``_spawn_effective_model``), not the app's pin.
-    if info.app:
-        extra_kwargs["owning_app"] = info.app
-    # An explicit per-spawn model wins; otherwise fall back to the
-    # configured sub-agent role model (agent.role_models['subagent']). When
-    # that role is unpinned the helper returns "" so we omit the kwarg and
-    # defer to the provider's configured default.
-    #
-    # The one sharing decision (``_sharing_plan``), which admission also read
-    # to price this start: template execution, not ``keep``, the eligibility
-    # predicate, no reasoning-effort pin, and a model only where the parent's
-    # runtime takes one per session.
-    #
-    # An UNPINNED start may take a model from ``model.route``'s derived tiers
-    # (``decisions.model_route_derive``, off by default). Decided before the
-    # sharing plan, which reads the routed model as a pin.
-    await _route_unpinned_start(info, kind, self._manager._sessions)
-    plan = self._manager._sharing_plan(
-        info, child_aws_profile=await self._resolve_child_aws_profile(info)
+    extra_kwargs, plan = await _session.start_kwargs(
+        self,
+        info,
+        kind,
+        execution,
+        agent=agent,
+        own_worker=own_worker,
+        named_vendor=named_vendor,
+        captured_execution=captured_execution,
+        session_key=session_key,
     )
-    eff_model = plan.eff_model
-    vendor_pinned = _spawn_route.pins_vendor(info, own_worker=own_worker, named_vendor=named_vendor)
-    if info.quota_routable is None:
-        # Decided once, before the route below writes a backend onto the run: a
-        # quota fall-through (``quota_switch``) moves only a start that named no
-        # model or vendor and has no fixed transport. A successor keeps its value.
-        info.quota_routable = not (info.model or vendor_pinned)
-    if not info.model:
-        # Fork (spawn.route v2): a spawn that did not pick its vendor may be
-        # routed to another one's backend; the route is dropped whole when that
-        # backend cannot carry the run, so the seat's default stands.
-        routed = await self._route_spawn_model(
-            info, agent, cross_vendor=not vendor_pinned, allow_default_effort=not plan.eff_effort
-        )
-        if routed and routed.get("refused"):
-            # Fail before a session exists: the route removed every candidate, so
-            # any session started now would sit on a lane that cannot run it.
-            info.error_code = "no_route"
-            info.route_reason = routed["refused"]
-            raise RuntimeError(f"no_route: {routed['refused']}")
-        if routed and await asyncio.to_thread(
-            _spawn_route.apply_route_backend, info, routed, captured_execution
-        ):
-            plan = plan._replace(eff_model=routed["model"], shared=False)
-            if routed.get("effort") and not plan.eff_effort:
-                # A harness whose effort rides the session (DeepSeek) gets the
-                # routed level here; the caller's own pin always wins.
-                plan = plan._replace(eff_effort=routed["effort"])
-            eff_model = plan.eff_model
-            info.route_reason = routed["line"]
-            info.route_tier = str(routed.get("tier") or "")
-            info.route_vendor = str(routed.get("vendor") or "")
-            if routed.get("trim"):
-                # A local pick fitted to its lane: its context groups are
-                # dropped through the include_* switches before the context
-                # below is built (``spawn_route.fit_local_candidates``).
-                from kiro_crew.subagent_manager import local_check as _local_check
+    if info.require:
+        # A required run is re-checked at EVERY cold start, before any process (H3/H17).
+        from kiro_crew.required_harness import cold_start_pick
 
-                _local_check.apply_trim(info, routed["trim"])
-    unavailable = info.delegation.get(_spawn_route.INHERITED_BACKEND_ERROR)
-    if unavailable:
-        raise RuntimeError(
-            f"backend_unavailable: inherited backend {unavailable!r} cannot start; "
-            "the router found no usable seat. Choose a backend for this spawn."
-        )
-    # Fork: a start on a vendor (or Antigravity model group) a run already
-    # proved out fails now, before its session exists, instead of being sent
-    # and refused; the ending then switches or reports it (``quota_switch``).
-    from kiro_crew.subagent_manager import quota_switch as _quota_switch
-
-    _known_out = await asyncio.to_thread(_quota_switch.known_out, info, eff_model or "")
-    if _known_out is not None:
-        info.error_code = _quota_switch.QUOTA_ERROR_CODE
-        if _known_out.model:
-            # The ending reads the model back to find the mark it hit.
-            info.requested_model = _known_out.model
-        raise RuntimeError(
-            f"{_quota_switch.KNOWN_OUT_MARK} {_quota_switch.describe(_known_out)} "
-            "(known out before this start)"
-        )
-    # Record the EFFECTIVE pin (per-spawn OR the role_models['subagent']
-    # config pin, via ``_subagent_default_model()``) as the requested side of
-    # the downgrade comparison — keying off the bare per-spawn ``model`` would
-    # miss a config-pinned run served a different model.
-    # For completely unpinned spawns (no per-spawn pin, no role pin) ``eff_model``
-    # is ``""``; fall back to the literal ``"auto"`` sentinel so the frontend
-    # can show a neutral chip instead of nothing at all.
-    info.requested_model = eff_model or "auto"
-    if eff_model:
-        extra_kwargs["model"] = eff_model
-    # Sub-agent reasoning effort (per-call override -> role_efforts['subagent']
-    # -> chat default). Passed as an override so it wins over the factory's
-    # agent-derived default; "" leaves it to that default.
-    eff_effort = plan.eff_effort
-    if eff_effort:
-        extra_kwargs["reasoning_effort_override"] = eff_effort
-    # The per-spawn backend (spawn_run ``backend``). ``is not None``: ``""``
-    # is a Kiro request and must reach the factory under a non-Kiro default.
-    if info.backend is not None:
-        extra_kwargs["backend_override"] = info.backend
-    if info.runtime_agent:
-        extra_kwargs["runtime_agent"] = info.runtime_agent
-    if info.bare:
-        extra_kwargs["bare"] = True
-    if info.allowed_tools:
-        extra_kwargs["allowed_tools"] = info.allowed_tools
-    # A run on the CPU lane of the local fleet takes the lean helper
-    # profile (``local_check.LEAN_CONTRACT_ROLES``): the short contract, the
-    # coding tools alone, and its context trimmed to the role's first-turn token
-    # target. A dedicated process only: a shared runtime's session is not this
-    # run's to shape.
-    from kiro_crew.subagent_manager import local_check as _local_check
-
-    if not plan.shared:
-        _lean = await asyncio.to_thread(_local_check.prepare_lean_run, info, session_key)
-        if _lean is not None:
-            await self._manager._write_state_off_loop(info, "lean helper", lean_helper=True)
-            extra_kwargs["local_helper_profile"] = _lean
-    if _local_check.check_for(info):
-        info._local_commit_scope = await asyncio.to_thread(_local_check.start_commit_scope, info)
-    if info.cwd:
-        extra_kwargs["cwd"] = info.cwd
-    # A run that withholds memory keeps the harness's own memory out too.
-    if not info.include_memory:
-        extra_kwargs["include_memory"] = False
-    # A dedicated process joins its parent's session tree: the parent's
-    # ``$KIROCREW_SCRATCH`` is mounted beside the child's own scratch and is
-    # what the child's ``$KIROCREW_SCRATCH`` names, so a brief the parent
-    # staged there is readable (agent_scratch). Inert on the shared-runtime
-    # arm, where the child already runs in the parent's process; None when
-    # the parent has no live provider or spawned without scratch. Also the
-    # signal that skips the warm pool, whose mounts were fixed at pre-spawn.
-    if info.parent_session_key:
-        resolve_scratch = getattr(self._manager._sessions, "parent_work_scratch_dir", None)
-        shared_scratch = (
-            resolve_scratch(info.parent_session_key) if resolve_scratch is not None else None
-        )
-        if shared_scratch is not None:
-            extra_kwargs["shared_scratch"] = shared_scratch
+        extra_kwargs["required_pick"] = await cold_start_pick(info, agent)
 
     # ── Session sharing: reuse parent's shared AcpRuntime ──
     # When enabled and eligible, subagents get a session on the parent's
@@ -1418,7 +1287,7 @@ async def _run_inner_impl(
                 run_id=info.id,
             )
         finally:
-            self._manager._write_tombstone(info, cause)
+            await self._manager._write_tombstone_off_loop(info, cause)
 
     async for event in _held_stream.pop():
         # Refresh the activity clock for every event kind that BELONGS to
@@ -1918,15 +1787,12 @@ async def _run_inner_impl(
     # the cron/heartbeat annotation and the dashboard notice card. One
     # shared spelling (llm_helpers.annotate_model_fallback) redacts the
     # config-sourced model ids the same way as the result body.
-    cleaned = annotate_model_fallback(
-        cleaned,
-        client,
-        stop_reason=(
-            str(getattr(_complete_event, "stop_reason", "") or "")
-            if _complete_event is not None
-            else None
-        ),
+    _end = (
+        str(getattr(_complete_event, "stop_reason", "") or "")
+        if _complete_event is not None
+        else None
     )
+    cleaned = annotate_model_fallback(cleaned, client, stop_reason=_end)
     # EVENT_COMPLETE only says the stream ENDED. Classify its stop reason
     # (one mapping for every entry: acp.types.classify_stop_reason) so a
     # stall, a runtime cancel or a transport death is never recorded as a
@@ -1953,13 +1819,14 @@ async def _run_inner_impl(
         from kiro_crew.dashboard.chat_utils_turn_text import has_leaked_tool_call
 
         info.leaked_tool_call = has_leaked_tool_call(_final_segment)
+    _reap_echo = self._shared_reap_echo(info, _stop)
     if not _stop.is_success:
         # Whatever streamed before the non-success completion is a PARTIAL:
         # preserved (result + result.txt) and flagged, never a finished
         # answer. A cancel the user asked for keeps the neutral record
         # contract (error unset, ``user_stopped`` carries the outcome).
         info.partial = bool(cleaned)
-        if not info.user_stopped:
+        if not info.user_stopped and not _reap_echo:
             info.error = self._manager._stop_error_text(info, _stop, _complete_event)
     info.result = cleaned or "_No response._"
     # Flag whether the completion-event copy will drop content, so the gateway
@@ -1984,10 +1851,13 @@ async def _run_inner_impl(
         info.partial = True
         # result.txt is what spawn_status / spawn_run read for a done run.
         # Once per run and on the loop: an await here would let a cancel cut
-        # this tail before the ending below is recorded.
-        write_result_chunk(info.id, f"\n\n{_warn}\n")
-    # The whole answer a claimed completed ending rewrites result.txt from.
-    _finished_text = result_text
+        # this tail before the ending below is recorded. The fallback line goes
+        # with it: this ending is not claimed, so result.txt is never rewritten.
+        _fb = annotate_model_fallback("", client, stop_reason=_end)
+        write_result_chunk(info.id, f"\n\n{_fb}\n\n{_warn}\n" if _fb else f"\n\n{_warn}\n")
+    # The whole answer a claimed completed ending rewrites result.txt from, under
+    # the same fallback line the completion carries: spawn_status reads that file.
+    _finished_text = annotate_model_fallback(result_text, client, stop_reason=_end)
     if _stop.is_success and _no_reply and not info.made_no_tool_calls:
         # A child that called a tool and then closed without a reply: its side
         # effects already landed, so a bare "_No response._" invites the
@@ -2060,6 +1930,8 @@ async def _run_inner_impl(
             if _flipped:
                 self._manager.arm_report_in_flight(info)
         return
+    if _reap_echo:  # the reap in flight owns this ending and its report
+        return
     # Any other ending, including a whole answer a stop got to first: _run's
     # ``finally`` caps the streamed file and records no whole answer.
     if _stop.is_success and info._reap_started and not info.done:
@@ -2101,7 +1973,7 @@ async def _run_inner_impl(
         Stats().inc_subagent_failed()
         _tombstone_cause = "cancelled" if _stop.name == STOP_CLASS_CANCELLED else "error"
         if not self._leave_for_next_start_impl(info, stop_reason=_stop.stop_reason):
-            self._manager._write_tombstone(info, _tombstone_cause)
+            await self._manager._write_tombstone_off_loop(info, _tombstone_cause)
         logger.warning(
             "Subagent %s ended %s (stop_reason=%r, recovery attempts=%d, partial=%s)",
             info.id,
