@@ -17,6 +17,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import AbstractSet, Callable, Iterable, Mapping, Sequence
 
+from kiro_crew.sentence_marks import SPACED_SENTENCE_ENDS, SPACELESS_SENTENCE_ENDS
+
 #: A term must be carried by at least this share of a cluster's rows (and by
 #: two rows) to name it: a term one memory carries names that memory.
 MIN_SHARE = 0.05
@@ -40,7 +42,12 @@ _WORD = re.compile(r"[A-Za-z][A-Za-z0-9'_-]*[A-Za-z0-9]|[A-Za-z]")
 _MENTION = re.compile(r"(?<![\w.])@([A-Za-z][\w.-]{1,30})")
 _DIGIT = re.compile(r"\d")
 _VOWEL = re.compile(r"[aeiouy]", re.IGNORECASE)
-_CLAUSE = re.compile(r"(?<=[.;:!?])\s+|\s[\u2014\u2013-]\s|,\s")
+#: A clause ends at a sentence mark, a colon or semicolon before whitespace, at a
+#: spaceless mark whatever follows, at a spaced dash or at a comma.
+_CLAUSE = re.compile(
+    rf"(?<=[.;:!?{SPACED_SENTENCE_ENDS}])\s+|(?<=[{SPACELESS_SENTENCE_ENDS}])\s*(?=\S)"
+    r"|\s[\u2014\u2013-]\s|,\s"
+)
 _LEADING_STAMP = re.compile(
     r"^(?:\d[\d\-/:.,T ]*(?:\s?(?:[AP]M|UTC|GMT|Z|[A-Z][DS]T))?\s*[:\u2014\u2013-]?\s+)+"
 )
@@ -186,20 +193,28 @@ def memory_title(text: str, names: AbstractSet[str] = frozenset()) -> str:
     return "" if " " not in title and title.lower().endswith("ed") else title
 
 
+#: Rows between two calls of :func:`cluster_terms`' *on_rows*.
+ROWS_TOLD = 500
+
+
 def cluster_terms(
     members: Mapping[int, Sequence[str]],
     tokens: Mapping[str, Sequence[str]],
     texts: Mapping[str, str],
     names: AbstractSet[str],
     usable_token: Callable[[str], bool],
+    on_rows: Callable[[int], None] = lambda _n: None,
 ) -> tuple[dict[int, list[tuple[str, float]]], dict[str, dict[str, float]]]:
     """Each cluster's terms best first, with their scores: c-TF-IDF over the
     rows' tags/namespaces (where *usable_token* allows them) and text terms,
     each trimmed of dangling words (:func:`clean_term`). Also each row's terms,
-    for :func:`name_terms` to check which terms share memories."""
+    for :func:`name_terms` to check which terms share memories. *on_rows* hears
+    how many rows' terms are read, every :data:`ROWS_TOLD` rows."""
     row_terms: dict[str, dict[str, float]] = {}
     for rows in members.values():
         for rid in rows:
+            if len(row_terms) % ROWS_TOLD == 0:
+                on_rows(len(row_terms))
             terms: dict[str, float] = {}
             for t in tokens.get(rid, ()):
                 if usable_token(t):

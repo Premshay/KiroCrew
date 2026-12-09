@@ -1165,9 +1165,7 @@ class TestSynthesizePolly:
         assert "sandbox_allow_unsandboxed_exec" not in caplog.text
 
 
-# ---------------------------------------------------------------------------
 # _synthesize_polly temp ownership under cancellation
-# ---------------------------------------------------------------------------
 
 
 class _CancelOnceProc:

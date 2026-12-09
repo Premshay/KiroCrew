@@ -13,6 +13,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { FALLBACK_PRESETS, channelTaskPrompt } from '../prompts/channelPresets'
+import { readThroughRestart } from '../api/queryClient'
 import { ApiError } from '../api/apiError'
 import { RadioChipGroup, radioChip } from '../components/RadioChipGroup'
 import { useConfirm } from '../components/ConfirmDialog'
@@ -696,7 +697,9 @@ export default function ChannelPage() {
   // Load channels on mount
   const reload = useCallback(async () => {
     try {
-      const res = await api.channelsList()
+      // A page opened while the gateway boots gets 503 until channels load:
+      // ride that out on the shared restart ladder before reporting a failure.
+      const res = await readThroughRestart(() => api.channelsList())
       const mapped = (res.channels || []).map(mapChannel)
       setChannels(mapped)
       setListFailed(false)

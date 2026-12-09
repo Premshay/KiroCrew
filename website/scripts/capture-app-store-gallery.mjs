@@ -38,9 +38,6 @@ const APPS = [
   ['code-review-sage', 'code_review_sage', 'code-review-sage', '/code-review-sage'],
   ['command-bar', 'command_bar', 'command-bar', '/chat'],
   ['dev-fleet', 'dev_fleet', 'dev-fleet', '/dev-fleet'],
-  ['file-explorer', 'file_explorer', 'file-explorer', '/file-explorer'],
-  ['issue-radar', 'issue_radar', 'issue-radar', '/issue-radar'],
-  ['ops-mission-control', 'ops_mission_control', 'ops-mission-control', '/ops-mission-control'],
   ['workflows', 'workflows', 'workflows', '/workflows'],
 ]
 
@@ -82,18 +79,6 @@ const FIXTURES = {
   '/api/apps/code-review-sage/repos': { repos: [] },
   '/api/apps/code-review-sage/settings': { settings: {}, models: [], efforts: [], namespaces: [] },
   '/api/apps/dev-fleet/worktrees': { worktrees: [], needs_setup: true },
-  '/apps/file-explorer/api/health': { allowedRoots: ['/workspace'], home: '/workspace' },
-  '/apps/file-explorer/api/tree': { entries: [] },
-  '/apps/file-explorer/api/git-status': null,
-  '/api/apps/issue-radar/repos': { repos: [], configured: false },
-  '/api/apps/issue-radar/overview': { issues: [], pulls: [], totals: {} },
-  '/api/apps/ops-mission-control/state': {
-    incidents: [], counts: {}, providers: [], rotation: null,
-    ledger: { total: 0, promoted: 0, demoted: 0 },
-  },
-  '/api/apps/ops-mission-control/ledger': {
-    entries: [], stats: { total: 0, promoted: 0, demoted: 0 },
-  },
   '/api/apps/workflows/runs': { runs: [] },
   '/api/workflows': { workflows: [] },
   '/api/projects': { projects: [] },

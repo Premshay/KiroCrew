@@ -284,9 +284,7 @@ def _load_baseline() -> dict:
         return json.load(fh)
 
 
-# ---------------------------------------------------------------------------
 # The gate
-# ---------------------------------------------------------------------------
 
 
 def test_baseline_file_is_parseable_and_shaped() -> None:

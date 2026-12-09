@@ -220,11 +220,19 @@ cancellation at either earlier await records no target permission decision.
 A cancelled delivery leaves the pre-RPC audience fence on the slot unpopped,
 which withholds that turn's cross-surface reply legs for its remainder:
 fail-closed, and the correct
-direction for a delivery whose authorization stopped being re-checkable. The
-bound's value tracks the per-target allowance the MCP client spends on the same
-call (`BROADCAST_TARGET_ALLOWANCE_SECS`), since a per-delivery ceiling above the
-client's per-target share would let a full audience expire the one HTTP request
-and discard the per-target report the verb exists to produce.
+direction for a delivery whose authorization stopped being re-checkable.
+
+A full audience of slow targets takes `MAX_BROADCAST_TARGETS` x
+`BROADCAST_TARGET_ALLOWANCE_SECS` (250 s), longer than kiro-cli lets one MCP tool
+call run (`KIRO_CLI_MCP_TIMEOUT_MS`, 120 s). A call cut off there returns no
+report, so its caller's retry would deliver to every target again. The backend
+therefore runs the fan-out inside `BROADCAST_DELIVERY_BUDGET_SECS` (that deadline
+less two `BROADCAST_RESPONSE_MARGIN_SECS`, both in `validation_parts.input_bounds`)
+and starts a target only while a whole per-target allowance is left in it. Each
+target it does not start gets a `broadcast_out_of_time` row with `not_sent: true`,
+saying nothing was handed to it and sending to it again is safe. The MCP tool waits
+for the budget plus one margin, and its reply names those targets so a retry goes
+to just them.
 
 `session_status` is read-only and is the roster half of the same picture. It
 answers a question no source can answer alone: live slots know what is RUNNING
@@ -303,7 +311,12 @@ contributed no rows. `history_omitted` counts transcript rows the scan itself
 dropped at its bound. The UNION's own cut is a third, separate fact with a third
 field: when the three sources together exceed `MAX_SESSION_STATUS_ROWS`,
 `roster_omitted` carries the exact number of rows dropped, and it is zero when the
-union was retained whole. It must never be reported by degrading a source's
+union was retained whole. The cut keeps the sessions open now first, then the
+`lost` and `unknown` rows, then the `closed` ones, each group in key order, so a
+closed, lost or unknown row is never kept in place of an open session and a
+closed row is never kept in place of a lost or unknown one. The closed/lost fold
+runs over every tree-attested gone slot before the cut so the cut can rank on it.
+The cut must never be reported by degrading a source's
 quality instead — that blames a read which completed and, since no source omitted
 anything, reports nothing cut while rows are missing. The ownership fence applies to all rows and not merely to
 the verb: a history candidate is admitted only when its persisted `created_by`
@@ -1057,6 +1070,21 @@ slot (`slot.trigger_skills`) and rides the birth metadata line as
 `trigger_skills`, a codec row that is set once and never cleared, like `backend`,
 so restore brings it back. With `crew` the remote create refuses it as a
 local-only field. What the list does at each turn is in
+[context-management](../../architecture/context-management.md).
+
+`session_create` also takes `include_memory` and `include_lessons`, the two
+switches `spawn_run` has under the same names (`kiro_crew.session_context_scope`).
+Only a literal `false` leaves a group out; an absent switch, `true` and `null` keep
+it, and any other value is refused `invalid_field_type` with nothing created. The
+MCP tool sends only a `false`, so a call that names neither switch posts the body
+it always posted. The groups left out are set on the slot (`slot.context_withheld`)
+and ride the birth metadata line as `context_withheld`, a codec row that is set
+once and never cleared, like `backend`, so restore brings them back. The reply
+names them (`context_withheld`). With `crew` the remote create refuses either
+switch as a local-only field, and `work_dispatch` does not take them. One
+difference from `spawn_run`: an unset `include_memory` keeps memory here, where
+`spawn_run` hands it to `agent.subagent_memory`, a setting about sub-agent runs.
+What the switches do at each turn is in
 [context-management](../../architecture/context-management.md).
 
 ### `session_fork`: a created child that carries a transcript
@@ -2828,16 +2856,19 @@ a `since` **below** the trimmed prefix (409 `cursor_unavailable`): those rows
 exist only on disk now, and starting the read at the window instead would
 silently skip everything in between. The caller falls back to a tail read.
 
-A local `session_read_message` reply (not a `crew` read, which `run_crew_read`
-renders) is never torn by the tool-reply cut, which keeps the
+A `session_read_message` reply, local or `crew` (`run_crew_read` renders the crew one
+through the same helper), is never torn by the tool-reply cut, which keeps the
 first `MAX_RESPONSE_LEN` characters of the sanitized reply and so would drop the newest
 rows and the `Pass since=` line. `mcp_session_read_fit.fit_read_reply` measures the
 rendered reply after the same `sanitize_string` pass; when it passes the cut, rows are
 left out until it is under `MAX_READ_REPLY_CHARS` (`MAX_RESPONSE_LEN` less 10,000). A
 tail read leaves out its oldest rows and keeps its cursor; a `since` read leaves out its
 newest and its cursor resumes at the first one left out, so `total` past it tells the
-caller to read again at once. At least one row stays. A reply the cut keeps whole is
-unchanged, and the HTTP read itself always returns every row in its window.
+caller to read again at once. At least one row stays; a crew row carries no length cap
+(the local read caps each at `MAX_READ_CONTENT_CHARS`), so one that passes the cut alone
+is cut short to fit and ends `…[truncated]`. A crew tail read of a running session keeps
+its "no cursor" line. A reply the cut keeps whole is unchanged, and the HTTP read itself
+always returns every row in its window.
 
 `running` is what makes the loop terminable: `running: false` with an empty
 window means the target finished and went idle, which is different from "nothing
@@ -3239,7 +3270,7 @@ Why fixed defaults and not a peer-reported per-worker figure: a fixed default ch
 
 ### Wave 8: retire and redispatch
 
-With the switch on, the conductor's `work_ledger_read` retires a remote binding whose crew this hub process has seen unreachable, on each read's own tunnel state and in the stored record, for longer than `work_ledger.remote_dispatch_retire_minutes` (default 30). `ingest_board` also runs on each work-ledger patrol tick with no conductor turn, so `_retire_overdue` can retire a binding, leave it `redispatch_due`, and close its old slot on reconnect, with no model turn spent; the redispatch itself still waits for a turn the owner sends. With pulls only on patrol ticks (300 s), the down clock starts at the first tick that sees the crew down and the retire lands on the first tick past the limit, so at most two intervals after the limit would have been reached under continuous pulls. A patrol paused for an approval, or none at all, pulls only on the conductor's own read. A retired slot is closed even after its conductor stops patrolling (its items closed): a close-only sweep (`remote_puller.sweep_closes`) runs once at boot, after the startup tunnel revive (`instances_lifecycle._retake_hops_then_revive`) so revived crews read connected, and on every work-ledger patrol tick of any conductor here, with no timer of its own. It finds boards holding a `retired` entry from local files alone (`work_ledger.boards_with_pending_close`, closed items included; at most 64 boards per sweep, rotating, the sweep cut off at 10 s), reads each board's items under its board lock as a pull does, and hands each to `remote_ingest._schedule_closes`, which sends the DELETE only to a crew whose tunnel already reads connected and skips a slot whose close is in flight or backing off. The gap left: with no conductor patrolling anywhere here, a crew that reconnects after boot is closed only at the next boot or patrol tick. A second known gap: a conductor that leaves Trust ends its remote worker's grant only on a pull (`ingest_board` sends `trust: false` when the peer reports `trust_active`), so the grant lasts up to one patrol interval (300 s) with a patrol running, and up to its own expiry (`agent.yolo_duration`, default 6 h) with none. With the switch off nothing pulls and nothing is closed. The clock is monotonic and in memory: it starts at the first read after process start that sees the crew down, so a stored `crew_down_since` from before a restart, and time the host spent asleep, never count; a read that sees the crew `connected` or `connecting` stops it (`connecting` also clears `crew_down_since`). The retire is a recorded conductor write (action and event kind `retire`, `dashboard/handlers/remote_ingest.py` `_retire_overdue`, store `work_ledger.apply_remote_retire`): the pair moves into the item's `retired_bindings` (oldest first, at most 8: a `destroyed` entry is dropped first, a `retired` one never, so a ninth retire while all eight are `retired` is refused `retired_history_full` and the binding stays) with the worker's last `artifacts.branch`, the reason `crew_unreachable` and a stamp, and the item stays open and unbound. The item's remote record names the binding it describes (`RemoteState.binding`) and starts fresh after a retire, so a later binding is timed from its own crew and its reports are not held against the retired worker's last stamp: the report floor belongs to the binding (`RemoteState.report_floor`), never the item. A retired item with no readable record has no floor; only an item never retired falls back to its `last_report_at`. If that fresh record fails to store, the old one still names the retired pair and the item is fenced: nothing is ingested on it, a bind is refused `crew_retire_pending`, and each later read retries the store. A rebuild from the crew log keeps the history and the unbound pair.
+With the switch on, the conductor's `work_ledger_read` retires a remote binding whose crew this hub process has seen unreachable, on each read's own tunnel state and in the stored record, for longer than `work_ledger.remote_dispatch_retire_minutes` (default 30). `ingest_board` also runs on each work-ledger patrol tick with no conductor turn, so `_retire_overdue` can retire a binding, leave it `redispatch_due`, and close its old slot on reconnect, with no model turn spent; the redispatch itself still waits for a turn the owner sends. With pulls only on patrol ticks (300 s), the down clock starts at the first tick that sees the crew down and the retire lands on the first tick past the limit, so at most two intervals after the limit would have been reached under continuous pulls. A patrol paused for an approval, or none at all, pulls only on the conductor's own read. A retired slot is closed even after its conductor stops patrolling (its items closed): a close-only sweep (`remote_puller.sweep_closes`) runs once at boot, after the startup tunnel revive (`instances_lifecycle._retake_hops_then_revive`) so revived crews read connected, and on every work-ledger patrol tick of any conductor here, with no timer of its own. It finds boards holding a `retired` entry from local files alone (`work_ledger.boards_with_pending_close`, closed items included; at most 64 boards per sweep, rotating, the sweep cut off at 10 s), reads each board's items under its board lock as a pull does, and hands each to `remote_ingest._schedule_closes`, which sends the DELETE only to a crew whose tunnel already reads connected and skips a slot whose close is in flight or backing off. The gap left: with no conductor patrolling anywhere here, a crew that reconnects after boot is closed only at the next boot or patrol tick. A second known gap: a conductor that leaves Trust ends its remote worker's grant only on a pull (`ingest_board` sends `trust: false` when the peer reports `trust_active`), so the grant lasts up to one patrol interval (300 s) with a patrol running, and up to its own expiry (`agent.yolo_duration`, default 6 h) with none. With the switch off nothing pulls and nothing is closed. The clock is monotonic and in memory: it starts at the first read after process start that sees the crew down, so a stored `crew_down_since` from before a restart, and time the host spent asleep, never count; a read that sees the crew `connected` or `connecting` stops it (`connecting` also clears `crew_down_since`). The retire is a recorded conductor write (action and event kind `retire`, `dashboard/handlers/remote_ingest.py` `_retire_overdue`, store `work_ledger.apply_remote_retire`): the pair moves into the item's `retired_bindings` (oldest first, at most 8: a `destroyed` entry is dropped first, a `retired` one never, so a ninth retire while all eight are `retired` is refused `retired_history_full` and the binding stays) with the worker's last `artifacts.branch`, the reason `crew_unreachable` and a stamp, and the item stays open and unbound. The item's remote record names the binding it describes (`RemoteState.binding`) and starts fresh after a retire, so a later binding is timed from its own crew and its reports are not held against the retired worker's last stamp: the report floor belongs to the binding (`RemoteState.report_floor`), never the item. A retired item with no readable record has no floor; only an item never retired falls back to its `last_report_at`. If that fresh record fails to store, the old one still names the retired pair and the item is fenced: nothing is ingested on it, a bind is refused `crew_retire_pending`, and each later read retries the store. A bound create (`remote_ingest.create_bound`) stores the same fresh record before the crew create when the item has none, so an item released from a deleted local worker is not floored on that worker's last report either. A rebuild from the crew log keeps the history and the unbound pair.
 
 The owning conductor can retire a binding itself: `work_ledger_record action=retire reason=login_blocked|wrong_crew` on its own item (`work_ledger_conductor._record_conductor_retire`, then `remote_ingest.retire_by_conductor`). It runs the same write as the timed retire (`_record_retire`, so the binding stamp, the dispatch-record eviction, the fresh record and the `retired_history_full` cap are the same), with the conductor's reason on the history entry and the operation `work_ledger_record.retire` in the audit trail. The pair always comes from the item, never from the request. The schema admits only the two conductor reasons; `crew_unreachable` stays the hub's own. The retire closes a live peer slot, so before anything is written it passes the same gate `session_close(crew=)` does: `agent.session_control` (`session_control_disabled`, 403) and `remote_dispatch_routes.authorize_remote_dispatch`, owner-sent arm included (`crew_owner_unverifiable`, 403, on a wake or `session_send` turn, with the item and the peer slot untouched). The patrol-wake exception above does not cover it. The route refuses `remote_dispatch_disabled` (403) while the switch is off, `unknown_item` (404) for an item not on the caller's own board, so only the owner can retire it, `item_closed` (409) for a closed item, `retire_not_bound` (409) for an item bound to no session and `retire_not_remote` (409) for an item bound to a local session. Once the retire lands, the old slot's close is started at once when its crew reads connected (`_schedule_closes`), else by the first pull that finds it back. Placement then skips the retired crew (`retired_crews`), and `session_create(work_item=)` binds the same item to another crew.
 

@@ -101,8 +101,8 @@ export function activityLine(a: ActivityItem): string {
   return time ? `${time}  ${body}` : body
 }
 
-async function postJson<T>(path: string, body: unknown): Promise<T> {
-  return requestJson<T>(path, body)
+async function postJson<T>(path: string, body: unknown, method = 'POST'): Promise<T> {
+  return requestJson<T>(path, body, method)
 }
 
 export default function SetupPanel({ config }: { config?: Record<string, unknown> }) {
@@ -153,13 +153,27 @@ function RepositorySetup({ config, repo }: { config?: Record<string, unknown>; r
     clone.mutate(u)
   }
 
+  const storedBranch = () =>
+    String(qc.getQueryData<Record<string, unknown>>(['auto-improvement-config'])?.branch || '')
+
   // One mutation for any allowlisted config key. The backend rejects anything
   // not on its allowlist (clone/target_url can only move through setup-clone), so
   // this cannot be used to retarget the repository.
   const saveConfig = useMutation({
     mutationFn: (patch: Record<string, unknown>) =>
-      requestJson('/config', patch, 'PUT'),
-    onSuccess: () => Promise.all([
+      requestJson<{ error?: string }>('/config', patch, 'PUT'),
+    // A refused write (the run-in-progress 409) leaves the stored config as it was, so the
+    // picker goes back to it; `configBranch` did not change, so the effect above will not.
+    // The branch is read from the cache, not this render's `configBranch`: an older write
+    // that fails after a newer one was saved must not restore the branch from before both.
+    onSuccess: (r) => {
+      if (r?.error) setBranch(storedBranch())
+    },
+    onError: () => {
+      setBranch(storedBranch())
+    },
+    // A failed request may still have been applied, so every outcome rereads the config.
+    onSettled: () => Promise.all([
       qc.invalidateQueries({ queryKey: ['auto-improvement-config'] }),
       qc.invalidateQueries({ queryKey: ['auto-improvement-ruler'] }),
     ]),
@@ -173,6 +187,8 @@ function RepositorySetup({ config, repo }: { config?: Record<string, unknown>; r
     refetchInterval: (q) => (['running', 'calibrating', 'stopping'].includes(q.state.data?.status ?? '') ? 3000 : 15000),
   })
   const running = run?.status === 'running'
+  // Stop was accepted: the run finishes its current candidate, then ends.
+  const stopping = run?.status === 'stopping'
   const active = ['running', 'calibrating', 'stopping'].includes(run?.status ?? '')
   useEffect(() => {
     qc.invalidateQueries({ queryKey: ['auto-improvement-ruler'] })
@@ -289,20 +305,29 @@ function RepositorySetup({ config, repo }: { config?: Record<string, unknown>; r
       ) : null}
 
       {configured ? (
-        <TestEnvironmentPanel
-          config={config!}
-          branch={branch}
-          disabled={setupBusy}
-          onBusyChange={setEnvironmentBusy}
-        />
+        <>
+          {/* No hand-off: the repository URL typed above is unsaved, and "Ask the
+              agent" unmounts this panel and discards it. A refused config write
+              keeps the stored branch, so the reason is the only sign of it. */}
+          <ErrorNotice message={saveConfig.data?.error || saveConfig.error?.message} />
+          <TestEnvironmentPanel
+            config={config!}
+            branch={branch}
+            disabled={setupBusy}
+            onBusyChange={setEnvironmentBusy}
+          />
+        </>
       ) : null}
 
       {/* Step 3 — run control */}
       {configured ? (
         <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-3">
           {active ? (
-            <Btn danger onClick={() => stopRun.mutate()} disabled={stopRun.isPending || run?.status === 'stopping'}>
-              <Square className="lucide-inline" size={14} /> {i18nT('autoImprovement.stopBtn')}
+            // busy, not disabled: a disabled button drops the focus of the keyboard
+            // user who just pressed Stop, for the request and the whole wind-down.
+            <Btn danger busy={stopping || stopRun.isPending} onClick={() => stopRun.mutate()}>
+              <Square className="lucide-inline" size={14} />{' '}
+              {i18nT(stopping ? 'autoImprovement.stoppingBtn' : 'autoImprovement.stopBtn')}
             </Btn>
           ) : (
             <Btn primary onClick={() => startRun.mutate()} disabled={setupBusy || environmentBusy}>
@@ -310,10 +335,12 @@ function RepositorySetup({ config, repo }: { config?: Record<string, unknown>; r
             </Btn>
           )}
           <span role="status" aria-live="polite" className="text-[13px] text-muted">
-            {run?.stats?.publication === 'published'
-              ? i18nT('boundedMeasurement.published')
-              : run?.stats?.publication === 'pending' && running
-                ? i18nT('boundedMeasurement.publishing')
+            {stopping
+              ? i18nT('autoImprovement.stoppingStatus')
+              : run?.stats?.publication === 'published'
+                ? i18nT('boundedMeasurement.published')
+                : run?.stats?.publication === 'pending' && running
+                  ? i18nT('boundedMeasurement.publishing')
               : running
               ? i18nT('autoImprovement.runningStatus', {
                   cycle: run?.cycle ?? 0,
@@ -322,13 +349,18 @@ function RepositorySetup({ config, repo }: { config?: Record<string, unknown>; r
                 })
               : run?.status === 'calibrating'
                 ? i18nT('autoImprovementCalibration.calibrating')
-                : run?.status === 'stopping'
-                  ? i18nT('autoImprovementCalibration.stopping')
-                  : run?.status === 'error' ? null : i18nT('autoImprovement.idleStatus')}
+                : run?.status === 'error'
+                  ? null
+                  : i18nT('autoImprovement.idleStatus')}
           </span>
           {/* No hand-off: the repository URL and environment draft are unsaved. */}
           <ErrorNotice message={run?.status === 'error' ? run.error || i18nT('autoImprovement.runError') : undefined} />
         </div>
+      ) : null}
+      {/* No hand-off: the repository URL typed above is unsaved, and "Ask the
+          agent" unmounts this panel and discards it. */}
+      {configured && run?.status === 'error' ? (
+        <ErrorNotice message={run?.error || i18nT('autoImprovement.runError')} />
       ) : null}
 
       {/* Live activity feed while a run is going */}
