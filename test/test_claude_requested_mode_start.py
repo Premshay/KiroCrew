@@ -1055,6 +1055,41 @@ async def test_only_a_requested_auto_start_keeps_the_drain_idle_window(
 
 
 @pytest.mark.asyncio
+async def test_code_mode_resume_refusal_keeps_the_old_chat(tmp_path, agents_dir, monkeypatch):
+    _write_spec(agents_dir, servers={}, tools=["*"])
+    client = _client(tmp_path, permission_mode=None, agent="kirocrew", session_key="dashboard:test")
+    client._write_claude_local_settings()
+    client._resume_session_id = "s-old"
+    wire = _WireAdapter(client, monkeypatch)
+    send = client._send_request
+
+    async def refuse_code_mode_load(method, params):
+        if method != "session/load":
+            return await send(method, params)
+        wire.sent.append((method, params))
+        wire._frame({
+            "jsonrpc": "2.0",
+            "id": len(wire.sent),
+            "error": {
+                "code": -32603,
+                "message": "Internal error",
+                "data": {
+                    "details": "This session was started in Code Mode (experimental), "
+                    "which is off in this run, so it can't be resumed.",
+                },
+            },
+        })
+        return len(wire.sent)
+
+    monkeypatch.setattr(client, "_send_request", refuse_code_mode_load)
+    with pytest.raises(client_mod.AcpToolGateUnroutable, match="needs Claude Code Mode to resume"):
+        await client._initialize_session()
+
+    assert [method for method, _ in wire.sent] == ["initialize", "session/load"]
+    assert client._resume_session_id == "s-old"
+
+
+@pytest.mark.asyncio
 async def test_a_mode_id_that_is_not_a_string_is_skipped(tmp_path, monkeypatch, caplog):
     """An ``availableModes`` entry whose ``id`` is a list or an object names no mode:
     it neither raises out of the start nor stops a string ``auto`` from being found."""

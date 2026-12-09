@@ -297,6 +297,16 @@ async def _send_request(
     if not self._process or not self._process.stdin:
         raise AcpError("ACP process not running")
 
+    if method in ("session/set_mode", "session/set_config_option"):
+        from kiro_crew.acp.client_claude_session import _claude_code_mode_requested
+
+        if _claude_code_mode_requested(self):
+            mode = params.get("modeId") if method == "session/set_mode" else (
+                params.get("value") if params.get("configId") == "mode" else "default"
+            )
+            if mode != "default":
+                raise AcpError("Claude Code Mode requires Claude's default permission mode.")
+
     if method in {
         METHOD_SESSION_NEW,
         METHOD_SESSION_LOAD,

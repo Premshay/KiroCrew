@@ -187,6 +187,49 @@ _CLAUDE_SIDE_READ_ONLY_ASK_RULES: tuple[str, ...] = (
 #: incognito or temporary session, and for a sub-agent spawned with
 #: ``include_memory=false``.
 _CLAUDE_DISABLE_AUTO_MEMORY_ENV = "CLAUDE_CODE_DISABLE_AUTO_MEMORY"
+_CLAUDE_CODE_MODE_ENV = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"
+_CREW_CODE_MODE_ENV = "KIROCREW_CLAUDE_CODE_MODE"
+
+
+def _claude_code_mode_requested(client: ClaudeAcpClient) -> bool:
+    return (
+        getattr(client, "_extra_env", {}).get(_CREW_CODE_MODE_ENV) == "1"
+        or getattr(client, "_claude_code_mode_default", False) is True
+    )
+
+
+def _claude_code_mode_eligible(client: ClaudeAcpClient) -> bool:
+    session_key = getattr(client, "_session_key", "") or ""
+    return (
+        session_key.startswith("dashboard:")
+        and not getattr(client, "_side_read_only", False)
+        and not getattr(client, "_spec_zero_tools", False)
+        and getattr(client, "_claude_denied_builtin_tools", None) is None
+        and "ANTHROPIC_BASE_URL" not in client._extra_env
+    )
+
+
+def _select_claude_code_mode_default(
+    client: ClaudeAcpClient, agent_env: dict[str, str]
+) -> bool:
+    """Select the default only after the agent's actual tools have been resolved."""
+    env = getattr(client, "_extra_env", {})
+    return (
+        env.get(_CREW_CODE_MODE_ENV) == "default"
+        and _claude_code_mode_eligible(client)
+        and getattr(client, "_permission_mode", None) in (None, "", _CLAUDE_PINNED_MODE)
+        and not any(
+            env.get(key, agent_env.get(key, os.environ.get(key)))
+            for key in (
+                "ANTHROPIC_BASE_URL",
+                "ANTHROPIC_API_KEY",
+                "ANTHROPIC_AUTH_TOKEN",
+                "CLAUDE_CODE_USE_BEDROCK",
+                "CLAUDE_CODE_USE_VERTEX",
+                "CLAUDE_CODE_USE_FOUNDRY",
+            )
+        )
+    )
 
 
 def _claude_side_read_deny_rules() -> tuple[str, ...]:
@@ -617,7 +660,8 @@ def _claude_session_needs_options(self: ClaudeAcpClient) -> bool:
 def _claude_needs_options_besides_held(client: ClaudeAcpClient) -> bool:
     """:func:`_claude_session_needs_options`, leaving out the held project servers."""
     return bool(
-        client._claude_session_excludes_local()
+        _claude_code_mode_requested(client)
+        or client._claude_session_excludes_local()
         or getattr(client, "_side_read_only", False)
         or getattr(client, "_spec_zero_tools", False)
         or getattr(client, "_claude_denied_builtin_tools", None) is not None
@@ -1058,6 +1102,31 @@ def _claude_session_meta(self: ClaudeAcpClient) -> dict[str, Any]:
         flag = dict(options.get("settings") or {})
         flag["env"] = {**dict(flag.get("env") or {}), _CLAUDE_DISABLE_AUTO_MEMORY_ENV: "1"}
         options["settings"] = flag
+    if _claude_code_mode_requested(self):
+        if (
+            not _claude_code_mode_eligible(self)
+            or getattr(self, "_spawn_sandbox_tier", "") != "strict"
+        ):
+            raise AcpError("Claude Code Mode requires a direct Claude subscription in a strict dashboard session.")
+        if getattr(self, "_permission_mode", None) not in (None, "", _CLAUDE_PINNED_MODE):
+            raise AcpError("Claude Code Mode requires Claude's default permission mode.")
+        if getattr(self, "_agent_version_read", False):
+            if not getattr(self, "_sandbox_wrapped_by_crew", False):
+                raise AcpError("Claude Code Mode requires a fresh strict KiroCrew sandbox.")
+            init = self._initialize_result.get("_meta")
+            if not isinstance(init, dict) or init.get("kirocrewCodeMode") is not True:
+                raise AcpError("Claude Code Mode requires the patched Claude ACP adapter.")
+        flag = dict(options.get("settings") or {})
+        permissions = dict(flag.get("permissions") or {})
+        permissions["ask"] = list(dict.fromkeys([*(permissions.get("ask") or []), "REPL"]))
+        permissions["defaultMode"] = "default"
+        permissions["disableBypassPermissionsMode"] = "disable"
+        flag["permissions"] = permissions
+        flag["disableAutoMode"] = "disable"
+        flag["remoteControlAtStartup"] = False
+        flag["env"] = {**dict(flag.get("env") or {}), _CLAUDE_CODE_MODE_ENV: "1"}
+        options["settings"] = flag
+        options["allowDangerouslySkipPermissions"] = False
     claude_mod.name_settings_delivery(options)
     # What this envelope ships, recorded as it is built: the session freezes
     # these deny and ask rules at creation, and a later re-seed (``_reseed_after_capture``)
@@ -1250,7 +1319,8 @@ async def _pin_claude_starting_mode(self: ClaudeAcpClient, resp: dict) -> str | 
     excludes_local = self._claude_session_excludes_local()
     side = getattr(self, "_side_read_only", False)
     zero_tools = getattr(self, "_spec_zero_tools", False)
-    depends_on_options = excludes_local or side or zero_tools
+    code_mode = _claude_code_mode_requested(self)
+    depends_on_options = excludes_local or side or zero_tools or code_mode
     pin_inherited = not depends_on_options and resolve_cc_pin_inherited_mode()
     # Narrowed built-ins and a held project server also ride the options, so they
     # reach the floor check below even though they need no mode pin.
@@ -1280,10 +1350,15 @@ async def _pin_claude_starting_mode(self: ClaudeAcpClient, resp: dict) -> str | 
     session_id = resp.get("sessionId") or self._session_id
     modes = resp.get("modes")
     current = modes.get("currentModeId") if isinstance(modes, dict) else None
+    if code_mode and current != _CLAUDE_PINNED_MODE:
+        await self._claude_stop_session()
+        raise AcpError("Claude Code Mode did not start in Claude's default permission mode.")
     requested = None if (excludes_local or side) else self._permission_mode
-    if isinstance(current, str) and (
-        current not in _CLAUDE_GATE_ESCAPING_MODES or current == requested
-    ):
+    acceptable_mode = (
+        isinstance(current, str)
+        and (current not in _CLAUDE_GATE_ESCAPING_MODES or current == requested)
+    )
+    if acceptable_mode:
         return None
     logger.warning(
         "claude session started in mode %r, which approves calls without asking "

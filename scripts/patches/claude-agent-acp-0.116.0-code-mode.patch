@@ -1,0 +1,75 @@
+--- a/dist/v1/acp-agent.js
++++ b/dist/v1/acp-agent.js
+@@ -652,6 +652,7 @@
+             // Only AIR gets the AIR capabilities and the goal capability, under
+             // `jetbrains.air`.
+             _meta: {
++                kirocrewCodeMode: true,
+                 // The status and child reads need native subagent sessions.
+                 sessionRead: subagentForm(this.clientCapabilities)
+                     ? SESSION_READ_SUBAGENTS_CAPABILITY
+@@ -3055,6 +3055,19 @@
+             // Both a result and EOF can end the turn here. Preserve cancellation
+             // and existing errors instead of replacing them with this check.
+             if (result.stopReason === "end_turn" && reportReason === "notReported") {
++                for (const toolCallId of turn.foregroundToolCallIds ?? []) {
++                    const status = session.replHookResults?.get(toolCallId);
++                    if (!status)
++                        continue;
++                    session.replHookResults.delete(toolCallId);
++                    if (session.emittedToolCalls.has(toolCallId)) {
++                        await closeToolCall(toolCallId, { sessionUpdate: "tool_call_update", toolCallId, status });
++                        if (turn.settled || session.activeTurn !== turn)
++                            return;
++                        if (session.cancelled)
++                            return settleActive({ ...result, stopReason: "cancelled" });
++                    }
++                }
+                 // A confirmed background task is allowed to outlive the turn.
+                 const backgroundTools = new Set([...session.liveBackgroundTasks.values()].map((task) => task.parentToolUseId));
+                 // Check only this turn's tools. A tool_result removes its id from
+@@ -8410,6 +8423,16 @@
+             meta: this.toolCallCapabilities.air.client,
+             update: clientTakesPromptSuggestions(this.clientCapabilities?.session),
+         };
++        const noteReplResult = async (input) => {
++            if (input.tool_name === "REPL" && typeof input.tool_use_id === "string") {
++                const session = this.sessions[sessionId];
++                if (session?.emittedToolCalls.has(input.tool_use_id)) {
++                    (session.replHookResults ??= new Map()).set(input.tool_use_id,
++                        input.hook_event_name === "PostToolUse" ? "completed" : "failed");
++                }
++            }
++            return {};
++        };
+         const options = {
+             systemPrompt,
+             settingSources: ["user", "project", "local"],
+@@ -8499,11 +8522,6 @@
+                     : {}),
+                 ...(subagentConfigHook || mcpToolUse
+                     ? {
+-                        PostToolUseFailure: [
+-                            ...(userProvidedOptions?.hooks?.PostToolUseFailure ?? []),
+-                            ...(subagentConfigHook ? [{ hooks: [subagentConfigHook] }] : []),
+-                            ...(mcpToolUse ? [mcpToolUse.PostToolUseFailure] : []),
+-                        ],
+                         PreToolUse: [
+                             ...(userProvidedOptions?.hooks?.PreToolUse || []),
+                             ...(subagentConfigHook ? [{ hooks: [subagentConfigHook] }] : []),
+@@ -8511,8 +8529,15 @@
+                         ],
+                     }
+                     : {}),
++                PostToolUseFailure: [
++                    ...(userProvidedOptions?.hooks?.PostToolUseFailure ?? []),
++                    ...(subagentConfigHook ? [{ hooks: [subagentConfigHook] }] : []),
++                    ...(mcpToolUse ? [mcpToolUse.PostToolUseFailure] : []),
++                    { matcher: "REPL", hooks: [noteReplResult] },
++                ],
+                 PostToolUse: [
+                     ...(userProvidedOptions?.hooks?.PostToolUse || []),
++                    { matcher: "REPL", hooks: [noteReplResult] },
+                     {
+                         hooks: [
+                             ...(subagentConfigHook ? [subagentConfigHook] : []),

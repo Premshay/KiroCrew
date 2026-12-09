@@ -606,6 +606,9 @@ async def _handle_permission(self: AcpClient, msg: JsonRpcMessage) -> None:
         return
     if await self._refuse_reused_call_id(event):
         return
+    if event.harness_tool_id == "claude#REPL":
+        await self.reject_tool(event.request_id, reason="Claude Code Mode requires a person's approval.")
+        return
     if not self._judges_permission_requests:
         options = getattr(self, "_permission_options", {})
         recorded = options.pop(event.request_id, None)

@@ -42,6 +42,7 @@ from kiro_crew.acp import batch_guard
 from kiro_crew.acp.client_claude_session import (
     _CLAUDE_MODE_PINNED_NOTICE,
     _CLAUDE_PINNED_MODE,
+    _claude_code_mode_requested,
     _set_claude_pinned_mode_or_stop,
 )
 from kiro_crew.acp.client_permissions import _scrub_observed
@@ -934,7 +935,7 @@ async def _apply_claude_requested_mode(self: ClaudeAcpClient, resp: dict) -> Non
     (:func:`_reported_mode`), and at ``default`` once a move back is made.
     ``_maybe_audit_unasked_tool_call`` reads it to attribute an unasked call.
     """
-    if not _claude_requested_auto_has_callable_surface(self):
+    if _claude_code_mode_requested(self) or not _claude_requested_auto_has_callable_surface(self):
         return
     # The exclusion path runs a requested ``auto`` pinned to ``default`` and says
     # so in the chat; moving it back would make that notice false.
