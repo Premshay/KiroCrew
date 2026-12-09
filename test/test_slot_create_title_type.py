@@ -91,7 +91,10 @@ async def test_code_mode_is_a_new_chat_choice(tmp_path, monkeypatch) -> None:
     state = _state(tmp_path, monkeypatch)
     status, standard = await _post(state, {})
     assert status == 200, standard
-    assert standard["claude_code_mode"] == "standard"
+    assert standard["claude_code_mode"] == "pending"
+    status, explicit = await _post(state, {"claude_code_mode": "standard", "model": "auto"})
+    assert status == 200, explicit
+    assert explicit["claude_code_mode"] == "standard"
     status, code = await _post(state, {"claude_code_mode": "code"})
     assert status == 200, code
     assert code["claude_code_mode"] == "code"
@@ -99,7 +102,43 @@ async def test_code_mode_is_a_new_chat_choice(tmp_path, monkeypatch) -> None:
     assert state.conversation_log._read_metadata(history_key)["claude_code_mode"] == "code"
     status, conflict = await _post(state, {"name": standard["key"], "claude_code_mode": "code"})
     assert status == 400, conflict
-    assert state._slots[standard["key"]].claude_code_mode == "standard"
+    assert state._slots[standard["key"]].claude_code_mode == "pending"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fresh", "model", "supported", "preview", "advice", "expected", "asked"),
+    [
+        (True, "auto", True, True, "code", "code", True),
+        (True, "auto", True, True, None, "standard", True),
+        (True, "auto", False, True, "code", "standard", False),
+        (True, "auto", True, False, "code", "standard", False),
+        (True, "sonnet", True, True, "code", "standard", False),
+        (False, "auto", True, True, "code", "standard", False),
+    ],
+)
+async def test_auto_tool_mode_uses_the_first_fresh_auto_turn(
+    monkeypatch, fresh, model, supported, preview, advice, expected, asked
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from kiro_crew.dashboard.chat_turn import decisions_hooks
+
+    suggest = AsyncMock(return_value=advice)
+    monkeypatch.setattr(claude_code_mode, "suggest_claude_code_mode", suggest)
+    monkeypatch.setattr(claude_code_mode, "claude_seat_supports_code_mode", lambda _: supported)
+    monkeypatch.setattr(decisions_hooks, "_jev_preview_on", lambda _: preview)
+    slot = SimpleNamespace(model=model)
+    assert (
+        await claude_code_mode.initial_claude_code_mode(
+            slot, "crew-claude", "dashboard:1", "Read all logs", fresh_owner_turn=fresh
+        )
+        == expected
+    )
+    if asked:
+        suggest.assert_awaited_once_with("Read all logs", session_key="dashboard:1")
+    else:
+        suggest.assert_not_awaited()
 
 
 @pytest.mark.asyncio

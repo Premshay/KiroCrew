@@ -22,14 +22,17 @@ function ClaudeChatModeOptions({ slot, mode, onCreated }: Omit<Props, 'backend'>
   const dispatch = useAppDispatch()
   const [showTask, setShowTask] = useState(false)
   const [draft, setDraft] = useState('')
-  const [choice, setChoice] = useState<'standard' | 'code'>('standard')
+  const [override, setOverride] = useState<'standard' | 'code'>()
   const [suggestion, setSuggestion] = useState<'standard' | 'code' | null>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(false)
   const standard = t('pages.chatPage.claude_standard_tools')
   const code = t('pages.chatPage.claude_code_mode')
+  const auto = slot.jev_route || slot.model === 'auto'
+  const choice = override ?? (auto ? undefined : 'standard')
   const current = slot.claude_code_mode === 'code' ? code
-    : slot.claude_code_mode === 'standard' ? standard : t('pages.chatPage.claude_inherited_tools')
+    : slot.claude_code_mode === 'standard' ? standard
+    : slot.claude_code_mode === 'pending' ? t('pages.chatPage.claude_pending_tools') : t('pages.chatPage.claude_inherited_tools')
 
   async function suggest() {
     setBusy(true)
@@ -52,6 +55,7 @@ function ClaudeChatModeOptions({ slot, mode, onCreated }: Omit<Props, 'backend'>
         projectFromSlot: slot.key,
         memory_mode: slot.memory_mode,
         mode,
+        model: auto ? 'auto' : undefined,
         claudeCodeMode: choice,
         prefill: draft,
       })).unwrap()
@@ -72,11 +76,14 @@ function ClaudeChatModeOptions({ slot, mode, onCreated }: Omit<Props, 'backend'>
         {(['standard', 'code'] as const).map(value => (
           <button key={value} type="button" aria-pressed={choice === value}
             className="rounded border border-border px-2 py-1 aria-pressed:border-accent aria-pressed:text-accent disabled:opacity-50"
-            onClick={() => setChoice(value)}>
+            onClick={() => setOverride(auto && override === value ? undefined : value)}>
             {value === 'code' ? code : standard}
           </button>
         ))}
       </fieldset>
+      {auto && !override && (
+        <p className="text-muted">{t('pages.chatPage.claude_auto_tools_hint')}</p>
+      )}
       <button type="button" aria-expanded={showTask} className="self-start text-muted"
         onClick={() => setShowTask(open => !open)}>
         {t('pages.chatPage.claude_first_task')}

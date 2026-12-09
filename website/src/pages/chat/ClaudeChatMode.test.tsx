@@ -36,4 +36,14 @@ describe('Claude tools in model options', () => {
     const { container } = render(<ClaudeChatMode backend="codex" slot={slot} onCreated={vi.fn()} />)
     expect(container).toBeEmptyDOMElement()
   })
+
+  it('carries Auto into a new chat without forcing a tool mode', async () => {
+    const onCreated = vi.fn()
+    render(<ClaudeChatMode backend="claude" slot={{ ...slot, jev_route: true }} onCreated={onCreated} />)
+    fireEvent.click(screen.getByRole('button', { name: i18nT('pages.chatPage.claude_start_chat') }))
+    expect(createSlot).toHaveBeenLastCalledWith(expect.objectContaining({
+      model: 'auto', claudeCodeMode: undefined,
+    }))
+    await waitFor(() => expect(onCreated).toHaveBeenCalledOnce())
+  })
 })

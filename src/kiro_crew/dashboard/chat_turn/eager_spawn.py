@@ -927,6 +927,20 @@ async def _eager_spawn(
                 # session teardown cannot see a process that is not registered
                 # yet, so a start beginning now would outlive it.
                 return
+            if getattr(slot, "claude_code_mode", "") == "pending":
+                from kiro_crew.dashboard.chat_api.claude_code_mode import (
+                    claude_seat_supports_code_mode,
+                )
+                from kiro_crew.dashboard.chat_turn.decisions_hooks import _jev_preview_on
+
+                # Starting the native Claude session here would freeze its tool
+                # mode before the owner's first Auto turn has any text.
+                if await asyncio.to_thread(
+                    _jev_preview_on, session_key
+                ) and await asyncio.to_thread(
+                    claude_seat_supports_code_mode, slot.runtime_agent or kiro_agent or slot.agent
+                ):
+                    return
             # ADMISSION, before the process exists: the live-population cap is
             # host-derived, and on a host that cannot afford another idle
             # agent process the right move is to not spawn it — the first

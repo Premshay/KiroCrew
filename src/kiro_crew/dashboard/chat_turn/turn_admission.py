@@ -1021,6 +1021,34 @@ async def _turn_admit(turn: _ChatTurn) -> _Flow | None:
         if _mirror_link is not None and _mirror_resumes
         else ""
     )
+    if getattr(slot, "claude_code_mode", "") == "pending":
+        from kiro_crew.dashboard.chat_api.claude_code_mode import initial_claude_code_mode
+        from kiro_crew.dashboard.chat_api.slot_create import _persist_birth_line
+
+        fresh_owner_turn = (
+            turn._directive_user_origin
+            and not (_provider_channel_id or is_slash or _synthetic_recovery_turn)
+            and not turn._turn_provenance_restored
+            and not turn._text_injected
+            and not slot.is_restricted
+            and slot.executor != "remote"
+            and not state.sessions.has_session(session_key)
+            and not state.sessions.mapped_sid(session_key)
+        )
+        chosen = await initial_claude_code_mode(
+            slot,
+            slot.runtime_agent or kiro_agent or slot.agent,
+            session_key,
+            message,
+            fresh_owner_turn=fresh_owner_turn,
+        )
+        _require_current_binding(turn)
+        slot.claude_code_mode = chosen
+        if chosen == "code" and not await _persist_birth_line(state, slot):
+            # A native Code Mode session must never start without a saved mode.
+            slot.claude_code_mode = "standard"
+        slot._dirty = True
+        _require_current_binding(turn)
     # The model this turn SELECTS for the session: the slot's own pin, then the
     # crew's pin. With neither, the turn selects nothing and the allocation
     # resolves the default-model ladder itself (the allocation's stamp then

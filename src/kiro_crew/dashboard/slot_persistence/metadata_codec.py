@@ -513,7 +513,7 @@ def _read_agent_kind(r: _Read) -> None:
 
 def _read_claude_code_mode(r: _Read) -> None:
     mode = r.meta.get("claude_code_mode")
-    if mode in ("standard", "code"):
+    if mode in ("standard", "code", "pending"):
         r.slot.claude_code_mode = mode
 
 

@@ -98,8 +98,8 @@ def _slot_backend_allocation_kwargs(slot: "_ChatSlot") -> dict[str, str]:
     backend = backend_from_stored(getattr(slot, "backend", "") or None)
     kwargs = {"backend_override": backend} if isinstance(backend, str) else {}
     mode = getattr(slot, "claude_code_mode", "")
-    if mode in ("standard", "code"):
-        kwargs["claude_code_mode"] = mode
+    if mode in ("standard", "code", "pending"):
+        kwargs["claude_code_mode"] = "standard" if mode == "pending" else mode
     return kwargs
 
 
