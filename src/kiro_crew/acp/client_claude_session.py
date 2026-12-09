@@ -77,7 +77,7 @@ from kiro_crew.security import (
 from kiro_crew.user_json import loads_user_json
 
 if TYPE_CHECKING:
-    from kiro_crew.acp.client import ClaudeAcpClient
+    from kiro_crew.acp.client import AcpClient, ClaudeAcpClient
 
 #: The client's own logger: this code logged under that name before the split.
 logger = logging.getLogger("kiro_crew.acp.client")
@@ -210,20 +210,20 @@ _CODE_WORKER_DENIES = (
 )
 
 
-def _claude_read_only_code_worker(client: ClaudeAcpClient) -> bool:
+def _claude_read_only_code_worker(client: AcpClient) -> bool:
     return getattr(client, "_chat_claude_code_mode", "") == _READ_ONLY_WORKER_CODE_MODE and (
         getattr(client, "_session_key", "") or ""
     ).startswith("subagent:")
 
 
-def _claude_code_mode_requested(client: ClaudeAcpClient) -> bool:
+def _claude_code_mode_requested(client: AcpClient) -> bool:
     return getattr(client, "_chat_claude_code_mode", "") != "standard" and (
         getattr(client, "_extra_env", {}).get(_CREW_CODE_MODE_ENV) == "1"
         or getattr(client, "_claude_code_mode_default", False) is True
     )
 
 
-def _claude_code_mode_eligible(client: ClaudeAcpClient) -> bool:
+def _claude_code_mode_eligible(client: AcpClient) -> bool:
     session_key = getattr(client, "_session_key", "") or ""
     worker = _claude_read_only_code_worker(client)
     return (
@@ -239,7 +239,7 @@ def _claude_code_mode_eligible(client: ClaudeAcpClient) -> bool:
     )
 
 
-def _select_claude_code_mode_default(client: ClaudeAcpClient, agent_env: dict[str, str]) -> bool:
+def _select_claude_code_mode_default(client: AcpClient, agent_env: dict[str, str]) -> bool:
     """Select the default only after the agent's actual tools have been resolved."""
     env = getattr(client, "_extra_env", {})
     return (
@@ -1192,10 +1192,10 @@ def _claude_session_meta(self: ClaudeAcpClient) -> dict[str, Any]:
     # these deny and ask rules at creation, and a later re-seed (``_reseed_after_capture``)
     # moves the live inline settings without reaching the session.
     settings = options.get("settings")
-    permissions = settings.get("permissions") if isinstance(settings, dict) else None
+    shipped_permissions = settings.get("permissions") if isinstance(settings, dict) else None
     shipped: set[tuple[str, str]] = set()
     for kind in _CLAUDE_CARRIED_PERMISSION_KEYS:
-        rules = permissions.get(kind) if isinstance(permissions, dict) else None
+        rules = shipped_permissions.get(kind) if isinstance(shipped_permissions, dict) else None
         if isinstance(rules, list):
             shipped.update((kind, rule) for rule in rules if isinstance(rule, str))
     if excluded:

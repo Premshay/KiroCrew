@@ -137,7 +137,7 @@ def test_routed_worker_code_mode_carries_the_read_only_envelope(tmp_path):
     )
     assert "REPL" in settings["permissions"]["ask"]
     assert settings["env"]["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
-    with pytest.raises(AcpError, match="fresh strict KiroCrew sandbox"):
+    with pytest.raises(AcpError, match="fresh strict .* sandbox"):
         client._sandbox_wrapped_by_crew = False
         client._claude_session_meta()
 

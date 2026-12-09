@@ -513,6 +513,7 @@ class AcpClient:
         self._channel_id = channel_id
         self._extra_env = extra_env or {}
         self._chat_claude_code_mode = ""
+        self._claude_code_mode_default = False
         # ``agent.env`` for the spawn in progress; see _agent_env_for_spawn.
         self._agent_env_snapshot: dict[str, str] | None = None
         # MCP gateway overlay: when set, the broker stubs in its rewritten specs
