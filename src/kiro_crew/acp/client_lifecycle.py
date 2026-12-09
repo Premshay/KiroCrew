@@ -17,16 +17,18 @@ Instance fields written: ``_background_launches``, ``_between_turn_credits``,
 ``_copilot_mcp_config_path``, ``_crew_bridge_snapshots``, ``_fork_request``, ``_kill_sent``,
 ``_last_activity``, ``_last_stop_reason``, ``_liveness_oracle``, ``_loaded_capability_template``,
 ``_mcp_json_names``, ``_mcp_mount_opened_at``, ``_mcp_mount_servers``,
-``_mcp_spec_dropped``, ``_mcp_ref_spec``, ``_mcp_report``, ``_mcp_report_frame_floor``,
+``_mcp_ref_spec``, ``_mcp_report``, ``_mcp_report_frame_floor``, ``_mcp_spec_dropped``,
 ``_member_stub_allowlist``, ``_mimocode_governed_stop``, ``_oauth_emitted_servers``,
 ``_pending_oauth_requests``, ``_pi_mcp_handoff``,
 ``_pi_mcp_server_names``, ``_pi_worker_stub_names``, ``_pid``, ``_process``,
 ``_process_adapter``, ``_process_instance``,
 ``_process_tree_confirmed_dead``, ``_prompt_capabilities``, ``_prompt_capability_stale``,
-``_prompt_or_tool_seen``, ``_resume_session_id``, ``_resumed``, ``_sandbox_cleanup``,
-``_session_agent_spec``, ``_session_harness_deny_rules``, ``_session_id``, ``_session_key``,
+``_prompt_or_tool_seen``, ``_resume_session_id``, ``_resumed``, ``_retryable_stderr_line``,
+``_sandbox_cleanup``,
+``_scope_unit``, ``_session_agent_spec``, ``_session_harness_deny_rules``, ``_session_id``,
+``_session_key``,
 ``_session_mcp_cache``, ``_session_mcp_snapshot``, ``_session_mcp_unhonoured``,
-``_session_mcp_withheld``, ``_session_notices``, ``_scope_unit``, ``_spawn_start_token``, ``_spawn_work_dir``,
+``_session_mcp_withheld``, ``_session_notices``, ``_spawn_start_token``, ``_spawn_work_dir``,
 ``_spec_denied_tools``, ``_spec_shell_allowlist``, ``_spec_write_allowlist``, ``_spec_write_cwd``,
 ``_spec_zero_tools``, ``_stderr_lines``, ``_stderr_task``, ``_stdin_stalled``,
 ``_unreaped_pids``, ``_windows_cleanup_receipt``, ``_windows_tree_cleanup_failed``.
@@ -48,7 +50,7 @@ import time
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, TypeVar
 
 from kiro_crew import platform_compat, process_identity
-from kiro_crew.acp import raw_sdk_tasks, runtime_process_tree
+from kiro_crew.acp import raw_sdk_tasks, runtime_process_tree, transport_errors
 from kiro_crew.acp._dispatch import BackgroundLaunchRecord, SessionNoticeState
 from kiro_crew.acp.client_spawn_env import KIRO_CLI_BIN
 from kiro_crew.acp.client_timeouts import (
@@ -360,6 +362,8 @@ async def _drain_stderr(
             continue
         if self.memory_mode == "persistent":
             self._stderr_lines.append(text)
+            if transport_errors.classify_provider_error(text).retryable:
+                self._retryable_stderr_line = (now, text)
             redacted, _ = redact_exfiltration_urls(text)
             redacted, _ = redact_credentials(redacted)
             logger.warning("%s stderr: %s", label, redacted)
@@ -826,6 +830,7 @@ def _reset_state(self: AcpClient) -> None:
     # The replacement process cannot send an abandoned compaction's terminal.
     clear_stale_compaction_state(self)
     self._stderr_lines.clear()
+    self._retryable_stderr_line = None
     # A fresh process opens a fresh registration window: cleared WITH the
     # ring, so the latch and the evidence it gates always describe the same
     # child.

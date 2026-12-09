@@ -246,7 +246,7 @@ class CancellationCoordinator(ManagerComponent):
                     # The shutdown's cancel under a tab is left to the next start; a give-up is not.
                     cancelled = tombstone_cause == "cancelled"
                     if not (cancelled and self._manager._leave_for_next_start(info)):
-                        self._manager._write_tombstone(info, tombstone_cause)
+                        await self._manager._write_tombstone_off_loop(info, tombstone_cause)
                     self._manager._record_cost(info)
                 if not info.elapsed:
                     # Report needs an elapsed even when the record above was
@@ -317,7 +317,7 @@ class CancellationCoordinator(ManagerComponent):
                     # Under a tab, the next start's orphan sweep announces a run
                     # the shutdown cancelled here; a tombstone would hide it.
                     if not self._manager._leave_for_next_start(info):
-                        self._manager._write_tombstone(info, "cancelled")
+                        await self._manager._write_tombstone_off_loop(info, "cancelled")
                 raise
 
         _t = asyncio.create_task(_resume_guarded())
@@ -577,11 +577,9 @@ class CancellationCoordinator(ManagerComponent):
         """
         if not parent_session_key:
             return ()
-        mine = [
-            info
-            for info in self._manager._agents.values()
-            if info.parent_session_key == parent_session_key
-        ]
+        # A dismissed card the wave digest still holds left ``_agents`` undelivered.
+        records = [*self._manager._agents.values(), *self._manager._dismissed_held_infos.values()]
+        mine = [info for info in records if info.parent_session_key == parent_session_key]
 
         # Parked on a spawn-approval prompt and never started: NOT this teardown's to
         # stop, which is the rule ``cancel_for_parent_impl`` already applies one method
@@ -1979,6 +1977,7 @@ class CancellationCoordinator(ManagerComponent):
                     if owner._reported_to_parent:
                         continue
                     try:
+                        owner._report_abandoned = True  # a write still in flight clears itself
                         marker = (read_tombstone(owner.id) or {}).get("cause")
                         if marker == QUEUED_STOP_TOMBSTONE_CAUSE:
                             # The marker a stop whose cancel did not land leaves:

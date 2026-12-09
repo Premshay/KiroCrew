@@ -130,7 +130,7 @@ async def _run_step(
     is still billed; without one, a cut-off turn raises here. *app* is the app a run an
     app started belongs to, whose profile the gate judges the step's calls under.
     """
-    watch = stop if stop is not None else StepStopWatch()
+    watch = stop if stop is not None else StepStopWatch(max_turns=max_tool_calls)
     refusals: list[str] = []
     opts = _STEP_OPTS.get() or {}
     coro = stream_and_collect(
@@ -141,7 +141,7 @@ async def _run_step(
         raise_on_tool_limit=True,
         raise_on_incomplete=True,
         on_complete=watch.on_complete,
-        on_event=step_on_event(key, refusals, opts, provider),
+        on_event=watch.observe(step_on_event(key, refusals, opts, provider)),
         spec_hooks=SessionSpecGate(provider, key),
         **step_gate_app_kwargs(app),
     )
@@ -564,7 +564,8 @@ def build_pooled_agent_fn(
                 )
             # Wall clock for this turn only (acp leaves TurnUsage.duration_ms at 0).
             _turn_t0 = time.monotonic()
-            stop = StepStopWatch()
+            tool_limit = _step_tool_limit(opts)
+            stop = StepStopWatch(max_turns=tool_limit)
             # Per-turn usage row on this overflow session's REAL key
             # (wf-unpooled:… or the named session= key), through the same shared
             # writer the cold and pooled paths use — surface/trigger "workflow".
@@ -580,7 +581,7 @@ def build_pooled_agent_fn(
                     prompt,
                     key=key,
                     stop=stop,
-                    max_tool_calls=_step_tool_limit(opts),
+                    max_tool_calls=tool_limit,
                     app=app,
                 )
             stop.raise_if_interrupted()
