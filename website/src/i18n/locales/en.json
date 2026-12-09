@@ -5909,6 +5909,16 @@
       }
     },
     "chatPage": {
+      "claude_code_mode": "Code Mode",
+      "claude_first_task": "First task (optional)",
+      "claude_new_chat": "New Claude chat",
+      "claude_no_suggestion": "No suggestion available.",
+      "claude_standard_tools": "Standard tools",
+      "claude_start_chat": "Start chat",
+      "claude_start_failed": "Could not start the chat.",
+      "claude_suggest_mode": "Suggest a mode",
+      "claude_suggestion": "Suggested mode: {{mode}}",
+      "claude_tool_mode": "Tools",
       "agent_list": "Agent list",
       "agent_selector": "Agent selector",
       "chat_messages": "Chat messages",

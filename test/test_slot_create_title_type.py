@@ -19,6 +19,8 @@ from dashboard_owner_helpers import as_owner
 
 from kiro_crew.config.loader import KiroCrewAgentConfig, KiroCrewConfig
 from kiro_crew.dashboard import chat_handlers
+from kiro_crew.dashboard.chat_api import claude_code_mode
+from kiro_crew.dashboard.chat_utils import slot_history_key
 
 
 def _state(tmp_path, monkeypatch) -> Any:
@@ -82,6 +84,49 @@ async def test_a_string_title_is_pinned_as_before(tmp_path, monkeypatch) -> None
     slot = state._slots[data["key"]]
     assert slot.title == "My chat"
     assert slot._title_origin == "user"
+
+
+@pytest.mark.asyncio
+async def test_code_mode_is_a_new_chat_choice(tmp_path, monkeypatch) -> None:
+    state = _state(tmp_path, monkeypatch)
+    status, standard = await _post(state, {})
+    assert status == 200, standard
+    assert standard["claude_code_mode"] == "standard"
+    status, code = await _post(state, {"claude_code_mode": "code"})
+    assert status == 200, code
+    assert code["claude_code_mode"] == "code"
+    history_key = slot_history_key(state._slots[code["key"]])
+    assert state.conversation_log._read_metadata(history_key)["claude_code_mode"] == "code"
+    status, conflict = await _post(state, {"name": standard["key"], "claude_code_mode": "code"})
+    assert status == 400, conflict
+    assert state._slots[standard["key"]].claude_code_mode == "standard"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("endpoint", ["http://127.0.0.1:8790", "https://example.org"])
+async def test_code_mode_advice_only_uses_the_local_decider(monkeypatch, endpoint) -> None:
+    calls = []
+
+    async def decide(point, state, questions, **kwargs):
+        calls.append((point, state, questions))
+        return {"code_mode": SimpleNamespace(value="code")}
+
+    config = KiroCrewConfig()
+    config.decisions.provider.endpoint = endpoint
+    monkeypatch.setattr(claude_code_mode.live, "snapshot", lambda: config)
+    monkeypatch.setattr(claude_code_mode, "decide", decide)
+    app = web.Application()
+    app.router.add_post(
+        "/api/chat/code-mode/suggest", claude_code_mode.api_suggest_claude_code_mode
+    )
+    async with TestClient(TestServer(as_owner(app))) as client:
+        response = await client.post("/api/chat/code-mode/suggest", json={"draft": "Read all logs"})
+        assert response.status == 200
+        local = endpoint.startswith("http://127.0.0.1")
+        assert await response.json() == {"suggestion": "code" if local else None}
+    assert len(calls) == int(local)
+    if local:
+        assert calls[0][:2] == ("chat.code_mode", {"message": "Read all logs"})
 
 
 @pytest.mark.asyncio

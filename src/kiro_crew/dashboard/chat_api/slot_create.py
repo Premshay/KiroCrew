@@ -684,6 +684,26 @@ async def api_chat_slot_create(request: web.Request) -> web.Response:
     # Resolved before the mint decision below: nothing may await between that
     # read and `get_or_create_slot`, and these are the two awaits this path adds.
     cron_creator = await cron_slot_creator(request)
+    code_mode = body.get("claude_code_mode", "standard")
+    if code_mode not in ("standard", "code"):
+        return web.json_response(
+            {"error": "Invalid Claude tool mode.", "code": "invalid_claude_code_mode"}, status=400
+        )
+    if code_mode == "code" and (
+        name
+        or cron_creator
+        or request_app
+        or work_item is not None
+        or "app_launch" in body
+        or not is_owner_dashboard_request(request)
+    ):
+        return web.json_response(
+            {
+                "error": "Code Mode requires a new dashboard chat.",
+                "code": "code_mode_requires_new_chat",
+            },
+            status=400,
+        )
     persisted_cron_slot = False
     persisted_cron_meta: dict[str, Any] = {}
     if cron_creator and name:
@@ -808,6 +828,7 @@ async def api_chat_slot_create(request: web.Request) -> web.Response:
                 model=model,
                 mode=_mode,
                 memory_mode=memory_mode,
+                claude_code_mode=code_mode,
                 ephemeral=body.get("ephemeral"),
                 app=request.get("app", ""),
                 origin=request_slot_origin(request.get("app", ""), cron_creator=cron_creator),
@@ -1366,6 +1387,18 @@ async def api_chat_slot_create(request: web.Request) -> web.Response:
                     },
                     status=503,
                 )
+        if (
+            is_new_slot
+            and code_mode == "code"
+            and not slot.is_restricted
+            and not await _persist_birth_line(state, slot)
+        ):
+            if _retract_failed_newborn(state, slot):
+                await drained_to_thread(restore_agent_selection, assignment_key, selection_change)
+            return web.json_response(
+                {"error": "Could not save the new session.", "code": "code_mode_chat_unpersisted"},
+                status=503,
+            )
         if (unsaved := await launch_resume.seed_launched_resume(request, state, slot)) is not None:
             if is_new_slot and _retract_failed_newborn(state, slot):
                 await drained_to_thread(restore_agent_selection, assignment_key, selection_change)
@@ -1461,7 +1494,12 @@ async def api_chat_slot_create(request: web.Request) -> web.Response:
     # unprewarmed: a local spawn would run on the wrong machine, a remote one would
     # start billed compute for a chat that may never send a message.
     bound_remote = False
-    if slot.executor != "remote" and existing_slot is None and is_owner_dashboard_request(request):
+    if (
+        slot.executor != "remote"
+        and slot.claude_code_mode != "code"
+        and existing_slot is None
+        and is_owner_dashboard_request(request)
+    ):
         from kiro_crew.dashboard.handlers.session_environments import (
             apply_default_environment,
         )

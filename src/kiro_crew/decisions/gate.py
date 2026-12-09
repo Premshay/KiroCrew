@@ -81,6 +81,7 @@ DECISION_POINT_NAMES = (
     "tool.risk",
     "message.steer",
     "model.route",
+    "chat.code_mode",
     "compaction.keep",
     "memory.recall",
     "nudge.wake",

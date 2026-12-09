@@ -552,6 +552,7 @@ class SlotProjection:
             "effective_agent": resolve_effective_agent(slot.agent, slot.project or None),
             "model": slot.model,
             "runtime_agent": getattr(slot, "runtime_agent", ""),
+            "claude_code_mode": getattr(slot, "claude_code_mode", ""),
             # Whether this session's turns ask Jev which model tier to run on
             # (the picker's "Auto (decision model)" entry). Shipped on every slot, not only
             # the routed ones, so the picker branches on a field that is always

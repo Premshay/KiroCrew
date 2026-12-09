@@ -110,7 +110,7 @@ async function startNewChatInCrewMode(slot: ChatSlot, config: NewChatConfig | un
 
 export const createSlot = createAsyncThunk<
   ChatSlot,
-  { agent?: string; agent_kind?: 'member' | 'template'; appAgentOwner?: string; model?: string; mode?: string; memory_mode?: string; folder_id?: string | null; title?: string; color_index?: number | null; color_hex?: string | null; project?: string | null; projectAtCreate?: boolean; activate?: boolean; sessionFolder?: boolean; defaultFolder?: boolean; crewModeDefault?: boolean; startModeDefault?: boolean; previousProject?: boolean; conductor?: boolean; prefill?: string; automatic?: boolean; projectFromSlot?: string; sessionCreateItem?: { app: string; id: string } } | string | undefined,
+  { agent?: string; agent_kind?: 'member' | 'template'; appAgentOwner?: string; model?: string; mode?: string; memory_mode?: string; folder_id?: string | null; title?: string; color_index?: number | null; color_hex?: string | null; project?: string | null; projectAtCreate?: boolean; activate?: boolean; sessionFolder?: boolean; defaultFolder?: boolean; crewModeDefault?: boolean; startModeDefault?: boolean; previousProject?: boolean; conductor?: boolean; prefill?: string; claudeCodeMode?: 'standard' | 'code'; automatic?: boolean; projectFromSlot?: string; sessionCreateItem?: { app: string; id: string } } | string | undefined,
   { fulfilledMeta: Required<OriginMeta> & { activate: boolean; prefillStaged?: boolean; automatic?: boolean; conductorFailed?: boolean } }
 >(
   'chat/createSlot',
@@ -193,7 +193,10 @@ export const createSlot = createAsyncThunk<
     // The Sessions New row this create was dispatched from (`createAppSessionMutation`),
     // sent only when there is one; the server checks it and may ignore it.
     const sessionCreateItem = typeof opts === 'object' ? opts.sessionCreateItem : undefined
-    const tailArgs: [string?, string?, { app: string; id: string }?] = sessionCreateItem ? [projectArgs[0], projectArgs[1], sessionCreateItem] : projectArgs
+    const codeMode = typeof opts === 'object' ? opts.claudeCodeMode : undefined
+    const tailArgs: [string?, string?, { app: string; id: string }?, ('standard' | 'code')?] =
+      codeMode ? [projectArgs[0], projectArgs[1], sessionCreateItem, codeMode]
+        : sessionCreateItem ? [projectArgs[0], projectArgs[1], sessionCreateItem] : projectArgs
     const slot = await api.createChatSlot(undefined, agent, model, mode, memory_mode, title, undefined, folderId || undefined, agentKind, skipSessionFolder, appAgentOwner, useDefaultFolder, typeof opts === 'string' ? undefined : opts?.projectFromSlot, startModeDefault, ...tailArgs)
     // `crewModeDefault` is OPT-IN like `defaultFolder`: only the person's own New
     // chat entry points pass it, so an app's launch or a hand-off never lands on

@@ -525,11 +525,16 @@ async def _spawn(self: AcpClient) -> None:
             _select_claude_code_mode_default,
         )
 
+        chat_code_mode = getattr(self, "_chat_claude_code_mode", "")
+        if chat_code_mode == "standard":
+            extra_env = {**extra_env, _CREW_CODE_MODE_ENV: "0"}
         if extra_env.get(_CREW_CODE_MODE_ENV) == "default":
             agent_env = await asyncio.to_thread(self._agent_env_for_spawn)
             claude_code_mode_default = _select_claude_code_mode_default(self, agent_env)
             if claude_code_mode_default:
                 extra_env = {**extra_env, _CREW_CODE_MODE_ENV: "1"}
+        if chat_code_mode == "code" and not claude_code_mode_default:
+            raise AcpToolGateUnroutable("Code Mode is unavailable for this Claude session.")
         self._claude_code_mode_default = claude_code_mode_default
     launched = await launch(
         self,

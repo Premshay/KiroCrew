@@ -744,6 +744,7 @@ def get_or_create_slot(
     model: str = "",
     mode: str = "",
     memory_mode: str | None = None,
+    claude_code_mode: str = "standard",
     ephemeral: bool | None = None,
     app: str = "",
     linked_session_key: str = "",
@@ -817,6 +818,7 @@ def get_or_create_slot(
         model=model,
         mode=mode,
         memory_mode=memory_mode or "persistent",
+        claude_code_mode=claude_code_mode,
     )
     if requested_name and requested_name != name:
         # The caller asked for a human-readable name (e.g. "Artifact: My

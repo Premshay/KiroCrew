@@ -511,6 +511,12 @@ def _read_agent_kind(r: _Read) -> None:
         r.slot.agent_kind = r.meta["agent_kind"]
 
 
+def _read_claude_code_mode(r: _Read) -> None:
+    mode = r.meta.get("claude_code_mode")
+    if mode in ("standard", "code"):
+        r.slot.claude_code_mode = mode
+
+
 def _read_backend(r: _Read) -> None:
     # The harness the session was created on. Restored as stored and published
     # to the selection's in-memory pick table, so the first turn after a restart
@@ -1580,6 +1586,14 @@ FIELDS: tuple[Field, ...] = (
         why="RESUME hands the queued prompts back too; a transfer import carries none",
     ),
     Field(
+        "claude_code_mode",
+        _ALL,
+        attr="claude_code_mode",
+        line=lambda s, f: getattr(s, "claude_code_mode", "") or OMIT,
+        merge=lambda s, f: getattr(s, "claude_code_mode", "") or OMIT,
+        read=_read_claude_code_mode,
+    ),
+    Field(
         "memory_mode",
         _ALL,
         attr="memory_mode",
@@ -1731,6 +1745,7 @@ LINE_ORDER: tuple[str, ...] = (
     "closed",
     "closed_at",
     "closed_id",
+    "claude_code_mode",
     "memory_mode",
     "title",
     "title_origin",
@@ -1818,6 +1833,7 @@ MERGE_ORDER: tuple[str, ...] = (
     "color_index",
     "color_hex",
     "color_theme",
+    "claude_code_mode",
     "memory_mode",
     "model",
     "queued_prompts",

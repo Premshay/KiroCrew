@@ -315,6 +315,7 @@ class _ChatSlot:
         "theme_consent",
         "theme_consent_sha",
         "memory_mode",
+        "claude_code_mode",
         "_pending_memory_mode",
         "_ephemeral",
         "_pending_context",
@@ -903,6 +904,7 @@ class _ChatSlot:
         model: str = "",
         mode: str = "",
         memory_mode: str = "persistent",
+        claude_code_mode: str = "",
         ephemeral: bool = False,
     ) -> None:
         self.key = key
@@ -926,6 +928,7 @@ class _ChatSlot:
                 f"invalid memory_mode {memory_mode!r}, must be one of {VALID_MEMORY_MODES}"
             )
         self.memory_mode: str = memory_mode
+        self.claude_code_mode = claude_code_mode
         self._ephemeral: bool = ephemeral  # Incognito mode: no memory writes
         # The ``created_at`` of the on-disk metadata line this slot LAST
         # OBSERVED (at restore or at its own save). This is the session file's

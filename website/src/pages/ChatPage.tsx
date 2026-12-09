@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { fetchDashboardConfig } from '../api/dashboardConfigQuery'
 import { usePreferenceAdvisor } from './chat/usePreferenceAdvisor'
+import { ClaudeChatMode } from './chat/ClaudeChatMode'
 import { IMG_EXT } from '../utils/fileTokens'
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { cancelReclickPanelToggle } from '../lib/reclickPanelToggle'
@@ -1368,6 +1369,10 @@ export default function ChatPage({ mode, embedded, embedMode, popout, noUrlSync 
               onPromote={promote} promoting={promoting} onOpenSearch={search.open}
             />
             <ChatDropOverlay active={dragOver} />
+            {!embedded && connected && currentSlot && !currentSlot.app
+              && selectionCapabilitiesQ.data?.models_backend === 'claude' && (
+                <ClaudeChatMode key={currentSlot.key} slot={currentSlot} mode={mode} />
+              )}
             <ChatTranscriptView
               embedded={embedded} popout={popout} steerOnly={!!(currentCrewRoot && currentSlot)} activeSlot={activeSlot} appToolCallIds={appToolCallIds} titleInTopbar={titleInTopbar} workerBreadcrumb={workerBreadcrumb} activityOpen={activityOpen}
               completedTurnCount={completedTurnCount} cursorIsForActiveSlot={cursorIsForActiveSlot} kiroCrewVersion={kiroCrewVersion} loadingOlder={loadingOlder} olderFailed={olderFailed}

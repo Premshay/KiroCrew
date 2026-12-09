@@ -192,7 +192,7 @@ _CREW_CODE_MODE_ENV = "KIROCREW_CLAUDE_CODE_MODE"
 
 
 def _claude_code_mode_requested(client: ClaudeAcpClient) -> bool:
-    return (
+    return getattr(client, "_chat_claude_code_mode", "") != "standard" and (
         getattr(client, "_extra_env", {}).get(_CREW_CODE_MODE_ENV) == "1"
         or getattr(client, "_claude_code_mode_default", False) is True
     )
@@ -209,9 +209,7 @@ def _claude_code_mode_eligible(client: ClaudeAcpClient) -> bool:
     )
 
 
-def _select_claude_code_mode_default(
-    client: ClaudeAcpClient, agent_env: dict[str, str]
-) -> bool:
+def _select_claude_code_mode_default(client: ClaudeAcpClient, agent_env: dict[str, str]) -> bool:
     """Select the default only after the agent's actual tools have been resolved."""
     env = getattr(client, "_extra_env", {})
     return (
@@ -1102,12 +1100,18 @@ def _claude_session_meta(self: ClaudeAcpClient) -> dict[str, Any]:
         flag = dict(options.get("settings") or {})
         flag["env"] = {**dict(flag.get("env") or {}), _CLAUDE_DISABLE_AUTO_MEMORY_ENV: "1"}
         options["settings"] = flag
+    if getattr(self, "_chat_claude_code_mode", "") == "standard":
+        flag = dict(options.get("settings") or {})
+        flag["env"] = {**dict(flag.get("env") or {}), _CLAUDE_CODE_MODE_ENV: "0"}
+        options["settings"] = flag
     if _claude_code_mode_requested(self):
         if (
             not _claude_code_mode_eligible(self)
             or getattr(self, "_spawn_sandbox_tier", "") != "strict"
         ):
-            raise AcpError("Claude Code Mode requires a direct Claude subscription in a strict dashboard session.")
+            raise AcpError(
+                "Claude Code Mode requires a direct Claude subscription in a strict dashboard session."
+            )
         if getattr(self, "_permission_mode", None) not in (None, "", _CLAUDE_PINNED_MODE):
             raise AcpError("Claude Code Mode requires Claude's default permission mode.")
         if getattr(self, "_agent_version_read", False):
@@ -1354,9 +1358,8 @@ async def _pin_claude_starting_mode(self: ClaudeAcpClient, resp: dict) -> str | 
         await self._claude_stop_session()
         raise AcpError("Claude Code Mode did not start in Claude's default permission mode.")
     requested = None if (excludes_local or side) else self._permission_mode
-    acceptable_mode = (
-        isinstance(current, str)
-        and (current not in _CLAUDE_GATE_ESCAPING_MODES or current == requested)
+    acceptable_mode = isinstance(current, str) and (
+        current not in _CLAUDE_GATE_ESCAPING_MODES or current == requested
     )
     if acceptable_mode:
         return None

@@ -79,7 +79,7 @@ def _app_allocation_kwargs(slot: "_ChatSlot") -> dict[str, str]:
 
 
 def _slot_backend_allocation_kwargs(slot: "_ChatSlot") -> dict[str, str]:
-    """``{"backend_override": <runtime id>}`` for a slot created on a harness, else ``{}``.
+    """Pass a slot's pinned harness and Claude tool mode to its allocation.
 
     The pick ``session_create(backend=...)`` stored (``slot.backend``), handed to
     ``get_or_create`` so the one selection gate starts the session on it and the
@@ -96,7 +96,11 @@ def _slot_backend_allocation_kwargs(slot: "_ChatSlot") -> dict[str, str]:
     if grant_of(slot):
         return {"backend_override": ACP_BACKEND_KAS}
     backend = backend_from_stored(getattr(slot, "backend", "") or None)
-    return {"backend_override": backend} if isinstance(backend, str) else {}
+    kwargs = {"backend_override": backend} if isinstance(backend, str) else {}
+    mode = getattr(slot, "claude_code_mode", "")
+    if mode in ("standard", "code"):
+        kwargs["claude_code_mode"] = mode
+    return kwargs
 
 
 def _live_session_off_slot_backend(state: Any, slot: "_ChatSlot") -> bool:

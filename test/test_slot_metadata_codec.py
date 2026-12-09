@@ -63,6 +63,7 @@ _POPULATED: dict = {
     "workspace": "ws",
     "memory_store": "silo",
     "agent_kind": "member",
+    "claude_code_mode": "code",
     "backend": "claude",
     "trigger_skills": ("skill-a", "skill-b"),
     "context_withheld": frozenset({"lessons", "memory"}),
