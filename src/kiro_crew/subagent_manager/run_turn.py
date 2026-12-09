@@ -420,6 +420,8 @@ async def _run_inner_impl(
     if extra_kwargs.get("claude_code_mode") == "read_only_worker" and getattr(
         getattr(client, "client", None), "_claude_code_mode_default", False
     ):
+        parent_policy = ""
+        info._approval_lineage = None
         info.route_reason = f"{info.route_reason} · Code Mode requested (read-only)"
 
     _session.capture_cleanup_identity(self, info, session_key, client, is_cc=is_cc)
