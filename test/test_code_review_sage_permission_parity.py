@@ -16,6 +16,8 @@ as unattended pooled turns, in place of the copy's own runtime and approvals),
 ``=/api/artifacts`` (the report archive created with the app's own token, in place of
 the internal secret), and the two ``gh`` calls its poster session runs (the stale
 pending review it deletes and the one it creates). The copy's own code is unchanged.
+The unattended entry is the owner's to approve: a start, and the baseline a deletion
+would freeze, keep the owner's stored approval and with none stored hold it.
 
 Owning spec: docs/system-specs/modules/app-kit-platform.md, section 18g and "Permission
 parity of the wheel copies".
@@ -235,10 +237,22 @@ def test_the_wheel_copy_declares_the_review_seams_and_the_poster_commands():
 
 def test_a_start_approves_the_seams_and_a_deletion_freezes_them():
     raw = _shipped()
+    # The unattended entry is the owner's to approve: a start with none stored holds
+    # it, and a start keeps the one the owner stored on the app's page.
     approved = builtin_approved_grants(grant_source(raw))
     assert approved["api"] == OWN + HOST
     assert approved["githubCli"] == GITHUB_CLI
-    assert approved["unattended"] == [UNATTENDED_ENTRY]
+    assert approved["unattended"] == []
+    kept = builtin_approved_grants(grant_source(raw), {"unattended": [UNATTENDED_ENTRY]})
+    assert kept["api"] == OWN + HOST
+    assert kept["githubCli"] == GITHUB_CLI
+    assert kept["unattended"] == [UNATTENDED_ENTRY]
+    held = deleted_copy_baseline(freeze_grant_inputs(raw)).approved
+    assert held is not None and held["unattended"] == []
+    stored = deleted_copy_baseline(
+        freeze_grant_inputs(raw), {"unattended": [UNATTENDED_ENTRY]}
+    ).approved
+    assert stored is not None and stored["unattended"] == [UNATTENDED_ENTRY]
     frozen = freeze_grant_inputs(raw)
     assert frozen["grants"]["api"] == OWN + HOST
     assert frozen["grants"]["githubCli"] == GITHUB_CLI

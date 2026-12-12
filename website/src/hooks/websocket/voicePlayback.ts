@@ -24,6 +24,8 @@ import { storeFocusedSlot } from '../../lib/storeFocusedSlot'
 import { getMountedMemberThreadSlot, subscribeMountedMemberThread } from '../../lib/mountedMemberThread'
 import { isCrewmateSpeech } from '../../components/chat/crewmateBubbles'
 import { isHiddenReplyAt } from '../../app-sdk/turnPolicyBlock'
+import { wasDictatedSend } from '../../chat-core/composer/dictationProvenance'
+import { rowSendIds } from '../../utils/rowSendIds'
 
 type VoiceProgress = {
   slot: string
@@ -62,6 +64,24 @@ export function replyOfLastTurn(
     if (opensTurn(m)) return null
   }
   return null
+}
+
+/** Whether the newest turn holds a message this tab sent from dictation: its
+ *  opener (every send a merged queue row stands for) or a steer into it. Walks
+ *  back to the opener like `replyOfLastTurn`, so an earlier turn's dictation
+ *  never counts. A steer of any role stays inside the running turn, and a
+ *  crewmate send counts whether it opened its turn or was steered into one. A
+ *  send still waiting is a `queued` row, which the walk passes; one parked
+ *  behind the running turn with its row already written (`queuedEntryId`) is
+ *  read as the newest turn's opener, so it decides the rest of the running
+ *  reply as well as its own: the live tab sees no turn end between the two. */
+export function turnWasDictated(msgs: readonly ChatMessage[]): boolean {
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i]
+    if (m.role === 'user' && rowSendIds(m.meta).some(wasDictatedSend)) return true
+    if (!m.meta?.steer && opensTurn(m)) return false
+  }
+  return false
 }
 
 function voiceMessageId(message: ChatMessage): string {
@@ -122,6 +142,8 @@ export function useVoicePlayback(dispatch: AppDispatch): VoicePlayback {
   const activeAudioRef = useRef<HTMLAudioElement | null>(null)
   const playAttemptRef = useRef(0)
   const autoSpeakRef = useRef(false)
+  // `voice_reply.auto_speak_after_dictation`: auto-speak only a turn the user dictated.
+  const afterDictationRef = useRef(false)
   const speechRateRef = useRef<string | undefined>(undefined)
   // Speech offsets belong to one concrete message. A segment for another slot
   // must not reset the active message, and a new post-tool segment must start
@@ -472,11 +494,18 @@ export function useVoicePlayback(dispatch: AppDispatch): VoicePlayback {
       resumeClientSpeech()
     }
 
-    // Caches the configured preference without overriding a live hands-free
-    // conversation.
+    // Auto-speak is on for the slot's newest turn. A live hands-free
+    // conversation speaks every reply: its turns are voice-sent but are not
+    // dictated drafts, so "only after dictation" must not mute it.
+    const autoSpeaks = (slot: string) => autoSpeakRef.current
+      && (!afterDictationRef.current
+        || handsFreeAutoSpeakSourcesRef.current.size > 0
+        || turnWasDictated(selectSlotMessages(store.getState(), slot)))
+
     const refreshAutoSpeak = () => {
       api.voiceConfig().then(c => {
         configuredAutoSpeakRef.current = !!c.autoSpeak
+        afterDictationRef.current = !!c.autoSpeakAfterDictation
         speechRateRef.current = c.rate
         updateAutoSpeak()
       }).catch(() => {})
@@ -496,7 +525,7 @@ export function useVoicePlayback(dispatch: AppDispatch): VoicePlayback {
         // flush, after the batched content has landed in the store, so the scan
         // reads the post-dispatch streaming content. A crewmate thread's rows
         // live in its own slot list, not `chat.messages`.
-        if (!autoSpeakRef.current) return
+        if (!autoSpeaks(slot)) return
         const msgs = selectSlotMessages(store.getState(), slot)
         const streaming = [...msgs].reverse().find(m => m.role === 'streaming')
         if (streaming) {
@@ -513,7 +542,7 @@ export function useVoicePlayback(dispatch: AppDispatch): VoicePlayback {
         }
       },
       speakSegmentTail(slot) {
-        if (autoSpeakRef.current && !voiceMutedRef.current && slot === storeFocusedSlot()) {
+        if (autoSpeaks(slot) && !voiceMutedRef.current && slot === storeFocusedSlot()) {
           const streaming = [...selectSlotMessages(store.getState(), slot)].reverse().find(m => m.role === 'streaming')
           if (streaming) flushVoiceTail(slot, streaming)
         }
@@ -521,7 +550,7 @@ export function useVoicePlayback(dispatch: AppDispatch): VoicePlayback {
       speakTurnTail(slot) {
         // Consume the tail while the streaming row still carries the same
         // identity used by sentence-boundary progress tracking.
-        if (autoSpeakRef.current && !voiceMutedRef.current && slot === storeFocusedSlot()) {
+        if (autoSpeaks(slot) && !voiceMutedRef.current && slot === storeFocusedSlot()) {
           const msgs = selectSlotMessages(store.getState(), slot)
           const crewmate = slot === getMountedMemberThreadSlot()
           const last = [...msgs].reverse().find(m => m.role === 'streaming')
@@ -630,6 +659,7 @@ export function useVoicePlayback(dispatch: AppDispatch): VoicePlayback {
           if (typeof detail?.rate === 'string') speechRateRef.current = detail.rate
           if (!detail || !('autoSpeak' in detail)) return
           configuredAutoSpeakRef.current = !!detail.autoSpeak
+          afterDictationRef.current = !!detail.autoSpeakAfterDictation
           updateAutoSpeak()
           // Checked AFTER updateAutoSpeak: hands-free can still hold auto-speak on
           // when the configured setting alone goes off, and stopping then would cut

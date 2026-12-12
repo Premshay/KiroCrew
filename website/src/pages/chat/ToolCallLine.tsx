@@ -52,6 +52,7 @@ import { useSecondClock } from '../../hooks/useSecondClock'
 import { toolReturned } from '../../utils/toolReturned'
 import { stripToolCallLead } from '../../lib/toolRowContract'
 import { ComputerUseSetupLink, computerUseSetupNeeded } from './ComputerUseSetupLink'
+import { registerModuleStateReset } from '../../lib/moduleStateReset'
 
 // Lazy so the rarely-shown answers card stays out of the App chunk. A chunk
 // that fails to load shows one block in the card's place, with Try Again and
@@ -81,6 +82,11 @@ const EMPTY_TOOL_LOG: ToolActivity[] = []
 // (Same philosophy as the `.ft-word` streaming reveal: already-revealed nodes
 // don't re-fire.)
 const revealedToolIds = new Set<string>()
+/** Test seam: no pill has faded in yet, as at load. */
+function __resetRevealedToolIdsForTests(): void {
+  revealedToolIds.clear()
+}
+registerModuleStateReset(__resetRevealedToolIdsForTests)
 
 // The reader's OWN fold state per diff card, by tool_call_id — true folded,
 // false opened, absent means untouched. Held at module scope (same lifetime
@@ -97,6 +103,7 @@ const diffCardFoldChoice = new Map<string, boolean>()
 export function resetOpenedDiffCards(): void {
   diffCardFoldChoice.clear()
 }
+registerModuleStateReset(resetOpenedDiffCards)
 
 // ── Row slide (height easing) ──
 // The transcript is pinned to the bottom, and the virtualizer's pin is

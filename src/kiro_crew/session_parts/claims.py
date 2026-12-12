@@ -148,6 +148,26 @@ def _has_allocation_reservation(self: SessionManager, key: str) -> bool:
     return self._allocation_boundary().has_allocation_reservation(key)
 
 
+def restoring_start_in_flight(self: SessionManager, key: str) -> bool:
+    """Whether a start in flight on *key* may register its saved conversation.
+
+    An allocation holds the key, no session is registered under it yet, and
+    either a resume prefetch is announced for it or the map still holds its
+    ``sid``. The announcement covers a prefetch of a rewind's fork, whose start
+    drops the map's pointer before it loads. A new chat's eager start has
+    neither, so it does not count. Synchronous and in-memory: read inside the
+    registry lock (``discard_conversation``'s ``refuse_if``).
+    """
+    folded = self._fold_key(key)
+    if self.has_session(folded) or not self._has_allocation_reservation(folded):
+        return False
+    # (event, priority, is a resume prefetch, token, task): ``SpeculativeStart``.
+    announced = self._allocation_boundary().state.speculative_starts.get(folded)
+    if announced is not None and announced[2]:
+        return True
+    return self._session_map.has_sid(folded)
+
+
 def _spawn_in_flight(self: SessionManager, key: str) -> str | None:
     """Why a cold start under *key* is a process an ending caller must name, or None.
 

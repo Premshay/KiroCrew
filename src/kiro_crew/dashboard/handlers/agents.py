@@ -1689,27 +1689,12 @@ def _pin_entitlement_backend(
 ) -> str:
     """The harness whose live catalog may judge a crew's model pin.
 
-    A Crew bot's own harness pin decides first and may raise (see
-    ``crewmate_harness.pinned_entitlement_backend``). With no pin, the answer is
-    always the Bot's own route: the resolved ``agent.member_acp_backend``, which
-    is what the Bot's DM slot (``member-<slug>``) runs on and what the editor's
-    Inherited option shows. It is never ``agent.acp_backend`` (a Kiro CLI install
-    runs its Bots on KAS). Returning that route (not ``None``) keeps the evidence
-    on the Bot's own namespace: a provider from an unrelated harness can neither
-    admit nor reject the pin, and when no provider for that route is live the
-    catalog is unknown (fail-open) rather than judged by another harness's ids.
+    One rule, owned by ``crewmate_harness.crew_model_pin_backend``: the Bot's own
+    harness pin (which may raise), else the Bot route ``agent.member_acp_backend``.
     """
-    from kiro_crew.crewmate_harness import pinned_entitlement_backend as pin_backend
+    from kiro_crew.crewmate_harness import crew_model_pin_backend
 
-    if (pinned := pin_backend(cfg, crew, acp_backend, for_workers=for_workers)) is not None:
-        return pinned
-    # The Bot's own route, the harness the editor's Inherited shows
-    # (``crewmate_harness.crewmate_inherited_source``): never the install's
-    # ``agent.acp_backend``, which a Bot does not run on (a Kiro CLI install runs
-    # its Bots on KAS).
-    from kiro_crew.acp_backends import resolve_selected_backend
-
-    return resolve_selected_backend(getattr(cfg.agent, "member_acp_backend", ""))
+    return crew_model_pin_backend(cfg, crew, acp_backend, for_workers=for_workers)
 
 
 async def _revalidate_crew_pin(
@@ -1789,8 +1774,8 @@ def _model_pin_rejected(
     A known wrong-flavour registry spelling is reported before entitlement: a
     live advertised set would otherwise replace the actionable ACP-id mapping
     with a generic "not available" error. All other values delegate to the
-    per-role validator so the crew form, the role pins and the session-init
-    withhold apply one predicate. ``""``/``"auto"`` mean inherit and always
+    per-role validator, with the session start's spelling fold, so the crew form
+    and the session-init withhold agree. ``""``/``"auto"`` mean inherit and always
     pass; an unknown advertised set means entitlement is unknowable, and the
     validator accepts, except a pin on an ``acp``-namespace backend that
     ``lacks_acp_id`` flags.
@@ -1834,12 +1819,18 @@ def _model_pin_rejected(
     from kiro_crew.dashboard.handlers.core import _validate_role_model
 
     if advertised_ids is None:
-        return _validate_role_model(model, request, provider=provider, backend=backend)
+        return _validate_role_model(
+            model, request, provider=provider, backend=backend, wire_folds=True
+        )
 
     reason = _model_rejected_reason(model, backend=backend)
     if reason:
         return reason
-    if model_is_unusable(model, advertised_ids):
+    # A crew pin is applied at session start through the spelling fold, so only a
+    # pin that fold would withhold is refused (see ``_validate_role_model``).
+    if model_is_unusable(model, advertised_ids) and not resolve_pin_spelling_on(
+        model, advertised_ids, backend or ""
+    ):
         usable = ", ".join(advertised_ids[:8]) or "auto"
         return f"{model!r} is not available on this agent; choose one of: {usable}, or 'auto'."
     return None

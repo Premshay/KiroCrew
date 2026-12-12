@@ -44,16 +44,15 @@ from kiro_crew.sandbox_probe import (  # noqa: F401 - preserved facade exports
     _inside_kirocrew_sandbox,
     _inside_macos_sandbox,
     _linux_remedy_guidance,
-    _macos_sandbox_state,
     _probe_sandbox_exec,
     _probe_unshare_once,
+    enclosing_sandbox_tier,
     is_docker_container,
     nested_sandbox_passthrough,
     sandbox_exec_failure_reason,
 )
 from kiro_crew.sandbox_seals import _warn_aliased_strict_leaves
 from kiro_crew.sandbox_tiers import (
-    _IN_SANDBOX_LEVEL_VAR,
     _IN_SANDBOX_MARKER,
     _TIER_ORDINALS,
     _clamp_sandbox_mode_to_floor,
@@ -768,7 +767,8 @@ def wrap_argv(
     # kernel "not sandboxed" therefore vetoes the marker. An *unanswerable* probe
     # does not: that says nothing, and must not invalidate a marker the Linux
     # path honours unconditionally.
-    if nested_sandbox_passthrough():
+    active_level = enclosing_sandbox_tier()
+    if active_level is not None:
         if not getattr(wrap_argv, "_nested_passthrough_logged", False):
             wrap_argv._nested_passthrough_logged = True  # type: ignore[attr-defined]
             logger.info(
@@ -785,9 +785,6 @@ def wrap_argv(
         # predates the level export (or the value is unrecognized); it has no
         # ordinal, so no downgrade can be proven against it.
         requested_level = _mode_to_level(mode)
-        active_level = os.environ.get(_IN_SANDBOX_LEVEL_VAR) or "unknown"
-        if active_level not in _TIER_ORDINALS:
-            active_level = "unknown"
         tier_downgrade = (
             active_level in _TIER_ORDINALS
             and _TIER_ORDINALS[requested_level] > _TIER_ORDINALS[active_level]

@@ -41,6 +41,7 @@ from kiro_crew.cron_service.zone_default_migration import (
     LOCAL_DEFAULT_STORE_VERSION,
     predates_local_default,
 )
+from kiro_crew.lock_deadline_record import try_lock_at_deadline
 from kiro_crew.user_json import MAX_DOCUMENT_NESTING, exceeds_nesting
 
 logger = logging.getLogger("kiro_crew.cron")
@@ -147,6 +148,8 @@ def cron_store_lock(
     with platform_compat.open_lock_file(lock) as lock_fd:
         while not platform_compat.try_acquire_lock(lock_fd, exclusive=True):
             if time.monotonic() >= deadline:
+                if try_lock_at_deadline(lock_fd, lock.name, timeout, logger):
+                    break
                 raise CronStoreBusy(f"Could not acquire cron store lock within {timeout:g}s")
             time.sleep(poll)
         try:
@@ -478,9 +481,11 @@ def _read_job_records(path: Path) -> tuple[list[dict[str, Any]], bool]:
 
     * ``OSError`` — no file at all (every fresh install), permissions, or a
       directory where the file should be.
-    * ``UnicodeError`` — invalid UTF-8 on disk. The explicit encoding matches
-      :func:`~kiro_crew.atomic_write.atomic_write`, not the caller's locale.
-    * ``ValueError`` / ``TypeError`` — unparseable JSON.
+    * ``ValueError`` / ``TypeError`` — unparseable JSON, or bytes that are not
+      JSON text (``UnicodeDecodeError`` is a ``ValueError``). The bytes are
+      parsed as :func:`decode_store` parses them for :meth:`CronService._load`
+      (UTF-8 with or without a byte-order mark, or UTF-16/32, never the
+      caller's locale), so a store the scheduler loads is read here too.
     * ``RecursionError`` — deeply nested JSON; it is a ``RuntimeError``, not a
       ``ValueError``, so a decode-error tuple would miss it.
     * Shape — not an object holding a ``jobs`` list (``[]``, a scalar,
@@ -496,11 +501,11 @@ def _read_job_records(path: Path) -> tuple[list[dict[str, Any]], bool]:
     store still aborts an import or snapshot merge.
     """
     try:
-        raw = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
+        raw = path.read_bytes()
+    except OSError:
         # An ABSENT store is the fresh-install case: nothing to load is not a
         # fault. A path that is PRESENT but unusable — a directory, a broken
-        # symlink, unreadable bytes — is the opposite, since the scheduler
+        # symlink, a permission refusal — is the opposite, since the scheduler
         # loads nothing from it either and only that is worth reporting.
         # ``is_file()`` cannot draw this line: it is False for a directory and
         # for a broken symlink just as it is for a missing file. Use the

@@ -33,8 +33,9 @@ from .chunker import CHUNK_OVERLAP, CHUNK_TOKEN_SIZE, HeadingAwareChunker
 from .dedup import PERSISTENT_SOURCE_TYPES, dedup_document
 from .embedder import embedder_signature, floats_to_bytes
 from .entity_resolution import resolve_entity, resolve_or_add_entity, sqlite_text
-from .extractor import EntityExtractor, _is_harness_refusal, extraction_source
+from .extractor import EntityExtractor, _is_harness_refusal, extraction_failed, extraction_source
 from .ingestion_budget import ImportChunkBudget, _import_chunk_budget
+from .ingestion_jobs import record_failed_extractions
 from .readers import FileReader
 from .store import AUTO_ADDED_PROP, MAX_ENTITY_ALIAS_LEN, MAX_ENTITY_ALIASES, KnowledgeStore
 
@@ -1301,6 +1302,7 @@ class IngestionPipeline:
                         namespace=namespace,
                         tags=item_tags,
                         content_hash=content_hash,
+                        extraction_failed=extraction_failed(extraction),
                     )
                     created_item_ids.append(new_id)
                     self.store.add_source_location(
@@ -1422,6 +1424,7 @@ class IngestionPipeline:
                 "UPDATE ingestion_jobs SET status = ?, items_processed = ?, updated_at = ? WHERE id = ?",
                 (_job_status(processed, total), processed, now, job_id),
             )
+            record_failed_extractions(self.store, job_id, extractions, processed, kept)
             self.store.db.commit()
 
         await run_to_completion(_finalize)
@@ -1650,6 +1653,7 @@ class IngestionPipeline:
                         chunk_index=chunk.get("chunk_index", i),
                         summary=extraction.get("summary"),
                         content_hash=content_hash,
+                        extraction_failed=extraction_failed(extraction),
                     )
                     created_item_ids.append(new_id)
                     self.store.add_source_location(
@@ -1729,6 +1733,7 @@ class IngestionPipeline:
                 "UPDATE ingestion_jobs SET status = ?, items_total = ?, items_processed = ?, updated_at = ? WHERE id = ?",
                 (_job_status(processed, total), total, processed, now, job_id),
             )
+            record_failed_extractions(self.store, job_id, extractions, processed, kept)
             self.store.db.commit()
 
         await run_to_completion(_finalize)
@@ -2008,7 +2013,7 @@ class IngestionPipeline:
 #
 #   ``ingestion_budget`` -- the explicit-import chunk budget and its refusal.
 #   ``ingestion_rebuild`` -- the corpus re-embed sweep and its single-flight job row.
-#   ``ingestion_jobs`` -- the startup sweep of source-ingest job rows a stopped gateway left.
+#   ``ingestion_jobs`` -- source-ingest job rows: the startup sweep, a completed row's error.
 #
 #: Owner modules, lowest layer first: the first holder of a name answers its reads.
 _OWNERS = (
@@ -2031,6 +2036,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         ImportChunkBudgetError,
     )
     from kiro_crew.knowledge.ingestion_jobs import (  # noqa: F401
+        EXTRACTION_INCOMPLETE_PREFIX,
         INTERRUPTED_JOB_ERROR,
         reclaim_interrupted_ingest_jobs,
     )

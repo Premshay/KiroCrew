@@ -1331,23 +1331,19 @@ async def _synthesize_polly(
             try:
                 _, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
             except BaseException as exc:
+                # ``asyncio.wait_for`` cancels ``proc.communicate()`` on
+                # timeout — and a caller cancellation (client disconnect)
+                # arrives here as CancelledError, as do interpreter-exit
+                # signals such as KeyboardInterrupt — but none of them
+                # terminate the child: kill its whole tree explicitly (a
+                # Windows ``aws.cmd`` launcher's CLI child holds the pipes) to
+                # avoid a hung ``aws polly`` process consuming resources after
+                # we exit. Temp-file discard is owned by the ``finally``
+                # invariant below.
                 timed_out = isinstance(exc, asyncio.TimeoutError)
                 if timed_out:
                     logger.error("Polly timed out after 30s; killing subprocess")
-                try:
-                    proc.kill()
-                except OSError:
-                    pass
-                # Reap through communicate(), not wait(): after wait_for has
-                # cancelled the original communication a child blocked on a
-                # full pipe can otherwise remain alive indefinitely.
-                try:
-                    await proc.communicate()
-                except Exception:
-                    logger.debug("polly reap after kill failed", exc_info=True)
-                except BaseException:
-                    if timed_out:
-                        raise
+                await _kill_and_reap(proc, timed_out=timed_out)
                 if not timed_out:
                     raise
                 return None

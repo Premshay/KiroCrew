@@ -15,6 +15,7 @@ from kiro_crew.dashboard.state import (
     REFUSAL_INBAND_RECOVERY_PREFIX,
     build_refusal_steer_notice,
 )
+from kiro_crew.deny_notice import DENY_CAUSE_HOOK_BLOCK, host_reject_kwargs
 from kiro_crew.providers.acp import is_claude_backend
 from kiro_crew.tool_row_prefix import tool_row
 
@@ -55,6 +56,38 @@ def _redacted_hook_block(event: Any, pre_hook_results: Any) -> tuple[str, str]:
     )
 
 
+def _pre_tool_block_hook_name(pre_hook_results: Any) -> str:
+    """The name of the hook whose reason :func:`_pre_tool_block_reason` returns, or ``""``.
+
+    The ``BLOCKED:<hook name>:<reason>`` marker's middle field. ``system`` is the
+    gateway's own marker (a hook set that could not be read), not a hook anyone
+    named, so it answers ``""``. A hook that a deny rule or governance refused to
+    RUN is marked ``system`` too (``turn_spec_hooks``): there the policy is the
+    cause, and its notice keeps the rule id and remediation. Owner text: the
+    caller redacts and caps it.
+    """
+    if isinstance(pre_hook_results, list):
+        for result in pre_hook_results:
+            if isinstance(result, str) and result.startswith("BLOCKED:"):
+                parts = result.split(":", 2)
+                if len(parts) == 3 and parts[2].strip():
+                    name = parts[1].strip()
+                    return "" if name == "system" else name
+    return ""
+
+
+#: Longest hook name a notice quotes. The name is owner text on its way into a
+#: sentence written in Kiro Crew's voice, so it is kept to one short line.
+_HOOK_NAME_MAX = 80
+
+
+def _redacted_hook_name(pre_hook_results: Any) -> str:
+    """The blocking hook's name for the notice: redacted, one line, at most 80 characters."""
+    name = _redact_display_text(_pre_tool_block_hook_name(pre_hook_results))
+    name = " ".join("".join(ch if ch.isprintable() else " " for ch in name).split())
+    return name if len(name) <= _HOOK_NAME_MAX else name[: _HOOK_NAME_MAX - 1] + "…"
+
+
 #: Upper bound on any in-band steer-notice write. The notice is best-effort,
 #: but the AWAIT must not be: every deny path runs reject_tool + a SEL audit
 #: write after :func:`_steer_policy_notice`, and unbounded, a backpressured ACP
@@ -93,6 +126,8 @@ async def _steer_policy_notice(
     state: Any = None,
     *,
     cause: str = DENY_CAUSE_POLICY,
+    hook_name: str = "",
+    reason_sent: bool = False,
 ) -> bool:
     """Hand a deny reason to the model IN-BAND, before the rejection is answered.
 
@@ -120,6 +155,12 @@ async def _steer_policy_notice(
     *cause* picks the notice's cause-specific wording; see
     :func:`build_refusal_steer_notice`. Every deny path that reaches a model runs
     through here, so a new one states its cause rather than inheriting "policy".
+    *hook_name* names the PreToolUse hook that blocked the call (already redacted):
+    the notice then names that hook instead of a Kiro Crew safety policy, and no
+    remediation or credential hint is guessed from the hook's own words.
+    *reason_sent* is True when the reject that follows carries
+    :func:`~kiro_crew.deny_notice.host_reject_kwargs`'s reason (KAS), so the
+    notice does not call that tool result generic.
     """
     if not getattr(client, "supports_refusal_steer", False):
         return False
@@ -127,7 +168,11 @@ async def _steer_policy_notice(
         title,
         reason,
         cause=cause,
-        credential_tool_hint=await _credential_tool_hint_for(reason, cause, title),
+        credential_tool_hint=(
+            "" if hook_name else await _credential_tool_hint_for(reason, cause, title)
+        ),
+        hook_name=hook_name,
+        reason_sent=reason_sent,
     )
     if not notice:
         return False
@@ -195,10 +240,11 @@ async def _reject_attributed(
     the branch it leaves alone). Keyword-only and required, so a new site that
     omits it is a mypy error; test_refusal_inband_notice.py checks the value.
 
-    *reason* is what the person typed with an interactive rejection, passed on
-    only when given, and only by a caller whose event takes one
-    (``AcpEvent.takes_rejection_reason``). Claude's adapter can instead receive
-    the gateway's explanation through *host_reason*.
+    *reason* is what the person typed with an interactive rejection, or Crew's
+    own :func:`~kiro_crew.deny_notice.host_reject_reason` for a host
+    auto-decline, passed on only when given, and only by a caller whose event
+    takes one (``AcpEvent.takes_rejection_reason``). Claude's adapter can instead
+    receive the gateway's explanation through *host_reason*.
     """
     wire_reason = host_reason if host_reason and is_claude_backend(client) else reason
     await client.reject_tool(request_id, **({"reason": wire_reason} if wire_reason else {}))
@@ -207,6 +253,19 @@ async def _reject_attributed(
 def _claude_host_rejection(client: Any, reason: str) -> dict[str, str]:
     """Send the gateway reason only on a Claude permission response."""
     return {"reason": reason} if reason and is_claude_backend(client) else {}
+
+
+def _host_reject_kwargs(
+    client: Any, event: Any, reason: str, *, cause: str = DENY_CAUSE_POLICY, hook_name: str = ""
+) -> dict[str, str]:
+    """``reject_tool`` kwargs for a host refusal: KAS's cause sentence, else Claude's plain reason.
+
+    The two never overlap: KAS is the only harness whose request ``takes_rejection_reason``,
+    and the Claude adapter takes the gateway's reason on its own permission response.
+    """
+    return host_reject_kwargs(event, reason, cause=cause, hook_name=hook_name) or (
+        _claude_host_rejection(client, reason)
+    )
 
 
 async def _reject_hook_blocked(
@@ -219,6 +278,7 @@ async def _reject_hook_blocked(
     refusal_reasons: list[tuple[str, str]],
     refusal_notices: list[str] | None,
     metadata: dict | None = None,
+    refusal_causes: dict[tuple[str, str], str] | None = None,
 ) -> None:
     """Deny a tool a PreToolUse hook blocked, and record WHY for the model.
 
@@ -241,6 +301,7 @@ async def _reject_hook_blocked(
     # ConversationLog, and the sibling reject path (_safe_reject_title) redacts for
     # both that row and the audit.
     title, reason = _redacted_hook_block(event, pre_hook_results)
+    hook_name = _redacted_hook_name(pre_hook_results)
     # Audit FIRST, before any wire I/O for this decision: the steer and the
     # rejection both await the ACP pipe, and a backend that stops reading stdin
     # blocks those awaits until the turn deadline cancels this coroutine — an
@@ -258,9 +319,18 @@ async def _reject_hook_blocked(
     )
     # BEFORE reject_tool: the unanswered permission request is what proves the
     # turn is still in flight, so the steer is queued rather than dropped.
+    reject_kwargs = _host_reject_kwargs(client, event, reason, hook_name=hook_name)
     if refusal_notices is not None:
-        await _steer_policy_notice(client, title, reason, refusal_notices, slot)
-    await client.reject_tool(event.request_id, **_claude_host_rejection(client, reason))
+        await _steer_policy_notice(
+            client,
+            title,
+            reason,
+            refusal_notices,
+            slot,
+            hook_name=hook_name,
+            reason_sent=bool(reject_kwargs),
+        )
+    await client.reject_tool(event.request_id, **reject_kwargs)
     slot.append(
         "tool",
         tool_row("refused", f"{title} (hook blocked)"),
@@ -268,6 +338,10 @@ async def _reject_hook_blocked(
         meta=_tool_meta(event),
     )
     refusal_reasons.append((title, reason))
+    # The recovery continuation, the only channel on a harness without a refusal
+    # steer, names the hook too (``build_refusal_recovery_prompt``).
+    if hook_name and refusal_causes is not None:
+        refusal_causes[(title, reason)] = DENY_CAUSE_HOOK_BLOCK
 
 
 async def _reject_invalid_tool(
@@ -322,6 +396,7 @@ async def _reject_invalid_tool(
     )
     # BEFORE reject_tool: the unanswered permission request is what proves the
     # turn is still in flight, so the steer is queued rather than dropped.
+    reject_kwargs = _host_reject_kwargs(client, event, _reason, cause=DENY_CAUSE_INVALID_NAME)
     if refusal_notices is not None:
         await _steer_policy_notice(
             client,
@@ -331,8 +406,9 @@ async def _reject_invalid_tool(
             slot,
             state,
             cause=DENY_CAUSE_INVALID_NAME,
+            reason_sent=bool(reject_kwargs),
         )
-    await client.reject_tool(event.request_id, **_claude_host_rejection(client, _reason))
+    await client.reject_tool(event.request_id, **reject_kwargs)
     slot.append(
         "tool",
         tool_row("refused", f"{title} (invalid: {error})"),
@@ -390,6 +466,7 @@ async def _reject_hook_error(
         metadata=metadata,
     )
     # BEFORE reject_tool, for the same in-flight-turn reason as the sibling paths.
+    reject_kwargs = _host_reject_kwargs(client, event, _safe_error, cause=DENY_CAUSE_HOOK_ERROR)
     if refusal_notices is not None:
         await _steer_policy_notice(
             client,
@@ -399,8 +476,9 @@ async def _reject_hook_error(
             slot,
             state,
             cause=DENY_CAUSE_HOOK_ERROR,
+            reason_sent=bool(reject_kwargs),
         )
-    await client.reject_tool(event.request_id, **_claude_host_rejection(client, _safe_error))
+    await client.reject_tool(event.request_id, **reject_kwargs)
     slot.append(
         "tool", tool_row("refused", f"{title} (hook error)"), "msg msg-tool", meta=_tool_meta(event)
     )

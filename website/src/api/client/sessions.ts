@@ -8,7 +8,7 @@ import type { ClientTransport } from './transport'
 import type { RestartMaintenance } from '../../types'
 export type { RestartMaintenance } from '../../types'
 import { CONFIRM_IRREVERSIBLE_HEADER } from '../sharedCrewInvites'
-import type { CrewBoardAction, CrewBoardActionResult, WorkBoardResponse } from '../crewBoard'
+import type { CrewBoardAction, CrewBoardActionResult, WorkBoardResponse, WorkerGuidanceState } from '../crewBoard'
 
 export const SEARCH_MIN_CHARS = 2  // backend session search threshold (must match kiro_crew.history.SEARCH_MIN_CHARS)
 
@@ -95,7 +95,7 @@ export interface MessageSearchResponse {
   scan?: { searched: number; total: number }
 }
 
-export function createSessionsEndpoints({ get, post, del, j, jfetch: fetch, sendResponseAuthRecovery, jCrewBoard }: ClientTransport) {
+export function createSessionsEndpoints({ get, post, put, del, j, jfetch: fetch, sendResponseAuthRecovery, jCrewBoard }: ClientTransport) {
   const runtimes = {
     /** Who is blocking a coordinated reset. Read-only: it reports an already-open
      *  barrier and never opens one, so polling this cannot start requiring
@@ -139,6 +139,14 @@ export function createSessionsEndpoints({ get, post, del, j, jfetch: fetch, send
          */
         sharers?: number
         rss_mb: number | null; procs: number | null; mcp: number | null
+        /**
+         * MCP servers the runtime's harness starts from its own config beside the
+         * ones Kiro Crew mounts (Codex's `config.toml`), by name. Optional because
+         * an older gateway does not send it.
+         */
+        config_mcp?: string[]
+        /** How many more such servers the runtime starts than `config_mcp` names. */
+        config_mcp_more?: number
         cpu_cores: number | null; uptime_s: number | null
         credits: number | null; turns: number | null
         /**
@@ -214,7 +222,8 @@ export function createSessionsEndpoints({ get, post, del, j, jfetch: fetch, send
     // `folderId` keeps the sessions filed in exactly that folder, newest close
     // first, for a folder menu's Recently closed submenu.
     sessions: (limit = 30, offset = 0, preview = false, excludeOpen = false, userOnly = false, folderId?: string) => fetch('/api/sessions?limit=' + limit + '&offset=' + offset + (preview ? '&preview=1' : '') + (excludeOpen ? '&exclude_open=1' : '') + (userOnly ? '&user_only=1' : '') + (folderId ? '&folder_id=' + encodeURIComponent(folderId) : '')).then(j),
-    sessionsSearch: (q: string, limit = 50) => fetch('/api/sessions/search?q=' + encodeURIComponent(q) + '&limit=' + limit).then(j),
+    // `folderId` scopes the search to that folder and every folder nested under it.
+    sessionsSearch: (q: string, limit = 50, folderId?: string) => fetch('/api/sessions/search?q=' + encodeURIComponent(q) + '&limit=' + limit + (folderId != null ? '&folder_id=' + encodeURIComponent(folderId) : '')).then(j),
     // Search all chats: every matching message, grouped by chat, with optional
     // bot, speaker and date filters (`GET /api/sessions/search/messages`).
     sessionsSearchMessages: (params: MessageSearchParams, signal?: AbortSignal) => {
@@ -284,6 +293,13 @@ export function createSessionsEndpoints({ get, post, del, j, jfetch: fetch, send
     crewBoardAction: (conductor: string, itemId: string, action: CrewBoardAction, reportId?: string) =>
       post('/api/crew-board/action', { conductor, item_id: itemId, action, ...(reportId ? { report_id: reportId } : {}) })
         .then(j) as Promise<CrewBoardActionResult>,
+    /** One conductor chat's worker guidance files and its allowed list (the
+     *  `conductor_worker_guidance` preview; 404 while it is off). */
+    workerGuidance: (conductor: string) =>
+      get(`/api/crew-board/guidance?conductor=${encodeURIComponent(conductor)}`).then(j) as Promise<WorkerGuidanceState>,
+    /** Replace the chat's allowed list and default. No guidance file is written. */
+    setWorkerGuidance: (conductor: string, allowed: string[], fallback: string) =>
+      put('/api/crew-board/guidance', { conductor, allowed, default: fallback }).then(j) as Promise<WorkerGuidanceState>,
   }
 
   return { runtimes, history, historyDetail, crewBoard }

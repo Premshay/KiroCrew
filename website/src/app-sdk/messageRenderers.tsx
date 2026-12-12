@@ -1052,6 +1052,13 @@ export const defaultMessageRenderers: readonly MessageRenderer[] = [
     roles: ['nudge'],
     render: (m, ctx) => ctx.row(<NudgeCard message={m} disclosureKey={ctx.key} />),
   },
+  {
+    // Claimed so ChatPage does not fall back to the bubble: markers stay hidden
+    // until the off-by-default showSectionMarkers setting can turn them on.
+    id: 'section_marker',
+    roles: ['section_marker'],
+    render: () => null,
+  },
 ]
 
 /**

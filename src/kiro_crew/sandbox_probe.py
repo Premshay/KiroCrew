@@ -22,7 +22,7 @@ import time
 from typing import TYPE_CHECKING
 
 from kiro_crew import platform_compat
-from kiro_crew.sandbox_tiers import _IN_SANDBOX_MARKER
+from kiro_crew.sandbox_tiers import _IN_SANDBOX_LEVEL_VAR, _IN_SANDBOX_MARKER, _TIER_ORDINALS
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -1236,14 +1236,30 @@ def _macos_sandbox_state() -> bool | None:
         return None
 
 
+def enclosing_sandbox_tier() -> str | None:
+    """The tier of the Kiro Crew sandbox a spawn from this process runs in unwrapped.
+
+    ``None`` unless this process already runs inside a Kiro Crew sandbox that a spawn
+    passes through: the marker is set (:func:`_inside_kirocrew_sandbox`) and, on macOS,
+    the kernel does not answer "not sandboxed" (:func:`_macos_sandbox_state`). Then the
+    tier the outer launcher exported in ``_IN_SANDBOX_LEVEL_VAR`` (``standard``, ``cc``
+    or ``strict``), or ``"unknown"`` when it exported none this build knows, which
+    proves no tier. ``wrap_argv``'s nested passthrough, ``credential_mask_applies``,
+    ``applied_sandbox_state`` and the backend SDK's install tier read this one answer.
+    """
+    if not (_inside_kirocrew_sandbox() and _macos_sandbox_state() is not False):
+        return None
+    level = os.environ.get(_IN_SANDBOX_LEVEL_VAR) or "unknown"
+    return level if level in _TIER_ORDINALS else "unknown"
+
+
 def nested_sandbox_passthrough() -> bool:
     """Whether :func:`wrap_argv` passes argv through because this process is nested.
 
-    True inside a Kiro Crew sandbox unless the macOS kernel definitely says this
-    process is not confined (see the marker/kernel note in :func:`wrap_argv`).
+    True exactly when :func:`enclosing_sandbox_tier` names an enclosing sandbox.
     Public so a refusal can name this cause instead of guessing at configuration.
     """
-    return _inside_kirocrew_sandbox() and _macos_sandbox_state() is not False
+    return enclosing_sandbox_tier() is not None
 
 
 def _inside_macos_sandbox() -> bool:

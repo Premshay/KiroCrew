@@ -15,7 +15,7 @@ envelope ``[Worker report]``).
   delivered when the thread's own turn task ends, never on a timer, never twice.
   Pending reports live in memory. A worker turn that ends quietly
   (``nothing_to_do``, and no text written in the turn) reports nothing and
-  wakes nobody.
+  wakes nobody, and neither does a crewmate's cron run that ends that way.
 * **``agent.worker_reports`` picks which turn ends wake** (:func:`worker_reports_mode`):
   every one; only those after a milestone (a ledger entry in
   :data:`MILESTONE_EVENT_KINDS` or a phase change, :func:`note_ledger_milestone`, or
@@ -771,7 +771,12 @@ async def _flush(state: Any, key: str) -> None:
                 or key in _rebind_notices(state)
             )
         ):
-            language, language_read = await asyncio.to_thread(hidden_turn_language), True
+            language, language_read = (
+                await asyncio.to_thread(
+                    hidden_turn_language, "", getattr(current, "reply_language", "")
+                ),
+                True,
+            )
         slot = state.get_slot(key)
         if language_read and (slot is not current or getattr(slot, "is_closing", False)):
             # The same fence as after the report reads below: the thread was closed
@@ -1079,6 +1084,7 @@ async def note_cron_result(
     reply_text: str,
     *,
     mcp_report: dict[str, Any] | None = None,
+    quiet_end: bool = False,
 ) -> bool:
     """Report a crewmate's scheduled turn to its thread, as one of its workers. Never raises.
 
@@ -1087,8 +1093,13 @@ async def note_cron_result(
     names ``job.member_id``, and the turn ran on that crewmate's worker. Then it
     takes the worker path, with *mcp_report* (the cron session's own MCP report
     payload, :func:`provider_mcp_payload`) standing in for the worker slot's.
+    *quiet_end* is the caller's verdict that the run ended on ``nothing_to_do``
+    with no reply text: a quiet run reports nothing and leaves a report already
+    pending as it was, as a worker's quiet turn end does (:func:`note_turn_end`).
     Returns whether a report was recorded.
     """
+    if quiet_end:
+        return False
     try:
         member = getattr(job, "member_id", "") or ""
         if not isinstance(member, str) or not member or not _is_jobs_own_cron_key(job, session_key):

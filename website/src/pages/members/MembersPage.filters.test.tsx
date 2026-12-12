@@ -421,6 +421,8 @@ describe('MembersPage star', () => {
 
 describe('MembersPage lists registered crewmates', () => {
   const NO = { dashboard_created: false, has_dm_message: false }
+  // `oncall` is starred, so it leads the list though its chat is the oldest.
+  // `oncall` is starred, so it leads the list though its chat is the oldest.
   const MIXED = [
     row('kirocrew', { source: 'builtin', ...NO, has_dm_message: true, last_active_ts: 20 }),
     row('radar', { source: 'kirocrew', ...NO, dashboard_created: true, display_name: 'Issue Radar', has_dm_message: true, last_active_ts: 30 }),
@@ -431,7 +433,7 @@ describe('MembersPage lists registered crewmates', () => {
 
   it('lists every registered row; the count matches the complete roster', async () => {
     await renderPage(MIXED)
-    await waitFor(() => expect(names()).toEqual(['radar', 'kirocrew', 'oncall', 'legacy-aim', 'pkg-tool']))
+    await waitFor(() => expect(names()).toEqual(['oncall', 'radar', 'kirocrew', 'legacy-aim', 'pkg-tool']))
     expect(screen.getByTestId('member-count')).toHaveTextContent('5 bots')
     expect(screen.queryByTestId('member-filter-chips')).toBeNull()
     expect(screen.queryByTestId('member-filtered-out')).toBeNull()
@@ -439,17 +441,17 @@ describe('MembersPage lists registered crewmates', () => {
 
   it('search narrows the complete roster without changing its count', async () => {
     await renderPage(MIXED)
-    await waitFor(() => expect(names()).toEqual(['radar', 'kirocrew', 'oncall', 'legacy-aim', 'pkg-tool']))
+    await waitFor(() => expect(names()).toEqual(['oncall', 'radar', 'kirocrew', 'legacy-aim', 'pkg-tool']))
     fireEvent.change(screen.getByTestId('member-search'), { target: { value: 'pkg' } })
     expect(names()).toEqual(['pkg-tool'])
     expect(screen.getByTestId('member-count')).toHaveTextContent('5 bots')
     fireEvent.click(screen.getByTestId('member-search-clear'))
-    expect(names()).toEqual(['radar', 'kirocrew', 'oncall', 'legacy-aim', 'pkg-tool'])
+    expect(names()).toEqual(['oncall', 'radar', 'kirocrew', 'legacy-aim', 'pkg-tool'])
   })
 
   it('filter tallies count the complete roster', async () => {
     await renderPage(MIXED)
-    await waitFor(() => expect(names()).toEqual(['radar', 'kirocrew', 'oncall', 'legacy-aim', 'pkg-tool']))
+    await waitFor(() => expect(names()).toEqual(['oncall', 'radar', 'kirocrew', 'legacy-aim', 'pkg-tool']))
     await openFilters()
     expect(within(screen.getByTestId('member-filter-source-package')).getByText('3')).toBeInTheDocument()
     expect(within(screen.getByTestId('member-filter-source-builtin')).getByText('1')).toBeInTheDocument()

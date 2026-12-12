@@ -559,7 +559,6 @@ class TestConsolidateSession:
         )
         conv_log.append("dashboard:chat-dup", "user", "hello")
 
-        # Simulate already running
         consolidator._running.add("dashboard:chat-dup")
         consolidator.consolidate_session("dashboard:chat-dup")
         # No new tasks created

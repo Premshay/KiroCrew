@@ -237,6 +237,15 @@ export interface ParsedSingleCompletion {
   /** Elapsed seconds, unrounded. Absent means "not reported". Mirrors the
    *  backend `elapsed` meta key. */
   elapsed?: number
+  /** Summed dollar cost, unrounded. Absent means "not reported", not zero.
+   *  Mirrors the backend `costUsd` meta key. */
+  costUsd?: number
+  /** Counts summed over the run's turns, each absent when the harness reports
+   *  none. They mirror the backend meta keys of the same names. */
+  inputTokens?: number
+  outputTokens?: number
+  cachedReadTokens?: number
+  cachedWriteTokens?: number
   /** Everything after the header block — the agent's own output. */
   body: string
 }
@@ -318,6 +327,17 @@ const emittedCredits = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined
 const emittedElapsed = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined
+/** The single-completion count keys, kept under the backend `emit_tokens` rule:
+ *  a whole number above zero. */
+const COUNT_KEYS = ['inputTokens', 'outputTokens', 'cachedReadTokens', 'cachedWriteTokens'] as const
+function emittedCounts(d: Record<string, unknown>): Partial<Record<(typeof COUNT_KEYS)[number], number>> {
+  const counts: Partial<Record<(typeof COUNT_KEYS)[number], number>> = {}
+  for (const key of COUNT_KEYS) {
+    const value = d[key]
+    if (typeof value === 'number' && Number.isInteger(value) && value > 0) counts[key] = value
+  }
+  return counts
+}
 
 /**
  * Reconstruct a parsed completion from the structured `meta.subagentCompletion`
@@ -351,6 +371,7 @@ function fromMeta(content: string, meta: Record<string, unknown> | undefined): P
     const keptNote = note && !REDUNDANT_STATUS_RE.test(note) ? note : ''
     const credits = emittedCredits(d.credits)
     const elapsed = emittedElapsed(d.elapsed)
+    const costUsd = emittedCredits(d.costUsd)
     return {
       kind: 'single',
       agentId: d.agentId,
@@ -361,6 +382,8 @@ function fromMeta(content: string, meta: Record<string, unknown> | undefined): P
       resolvedModel: isStr(d.resolvedModel) ? d.resolvedModel : '',
       ...(credits !== undefined ? { credits } : {}),
       ...(elapsed !== undefined ? { elapsed } : {}),
+      ...(costUsd !== undefined ? { costUsd } : {}),
+      ...emittedCounts(d),
       body: keptNote ? [keptNote, body].filter(Boolean).join('\n\n') : body,
     }
   }

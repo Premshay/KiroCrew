@@ -55,6 +55,9 @@ from kiro_crew.acp._dispatch import (
     parse_message_id,
     steer_discriminant,
 )
+from kiro_crew.acp.client_lifecycle import (  # noqa: F401 - class binding
+    _consult_liveness_model_wait,
+)
 from kiro_crew.acp.client_timeouts import (
     _COMPACTION_FAILED_TURN_BUDGET,
     _EOF_EXIT_GRACE_SECS,
@@ -71,7 +74,7 @@ from kiro_crew.acp.elicitation import is_elicitation_request
 from kiro_crew.acp.end_token import drop_end_token
 from kiro_crew.acp.engine_fallback import is_v2_model_fallback, normalize_kiro_v2
 from kiro_crew.acp.failure_text_hold import hold_failure_text
-from kiro_crew.acp.liveness import EVIDENCE_SAMPLING, VERDICT_WORKING, consult_offloaded
+from kiro_crew.acp.liveness import EVIDENCE_SAMPLING, VERDICT_WORKING
 from kiro_crew.acp.oauth_offline import with_google_offline_access
 from kiro_crew.acp.prompt_blocks import (
     SentImageLedger,
@@ -123,6 +126,7 @@ from kiro_crew.acp.types import (
     TERMINAL_TOOL_STATUSES,
     AcpEvent,
     JsonRpcMessage,
+    claude_steer_runs,
 )
 from kiro_crew.agent_sdk.backends import (
     ACP_BACKEND_FORBIDDEN_MODES,
@@ -132,7 +136,6 @@ from kiro_crew.agent_sdk.backends import (
     ACP_BACKENDS_RELOAD_DISPOSED_SESSION,
     prompt_command_issue,
 )
-from kiro_crew.executors import subprocess_executor
 from kiro_crew.metrics.chat_runtime_share import record_turn_started
 from kiro_crew.platform.context import redact_log_via_context
 from kiro_crew.security import StreamRedactor, redact_credentials, redact_exfiltration_urls
@@ -791,46 +794,6 @@ async def _prompt_loop(
             self._turn_done.set()
 
 
-async def _consult_liveness_model_wait(self: AcpClient) -> tuple[str, str]:
-    """Liveness verdict for the stale-turn gate, offloaded off the loop.
-
-    The oracle walks ``/proc`` for the backend subprocess subtree — a
-    synchronous filesystem walk that can block on a wedged fd — so it runs
-    on ``subprocess_executor()`` under a bounded timeout, the same treatment
-    the runtime's other /proc probes get. Any failure or timeout degrades to
-    a non-WORKING verdict so the caller falls through to ending the turn
-    (fail toward reaping, never toward hanging).
-
-    Scope, mirroring the shared-runtime oracle this converges onto:
-    - Linux-only evidence. On a host without ``/proc`` the verdict is
-      UNKNOWN → the turn is reaped at the cutoff exactly as before this
-      gate existed, so the change is behavior-preserving off Linux and a
-      strict improvement on the gateway's Linux deploy target.
-    - Subtree-aggregate movement. A busy *unrelated* descendant (e.g. an
-      MCP child polling) can read WORKING even if the model turn itself is
-      wedged with a lost completion frame, extending that turn to the
-      ``_DEFAULT_PROMPT_TIMEOUT`` backstop rather than reaping at 90s. This
-      is an inherent property of the shared ``LivenessOracle`` (the kiro
-      path has it too); tighter per-branch attribution belongs in
-      ``liveness.py``, shared by both callers, not here.
-
-    A timed-out await does not stop its executor thread. The one-outstanding-
-    walk bound, the refused-submission-reads-UNKNOWN contract, and exception
-    retrieval all live in the shared :func:`consult_offloaded` guard.
-    ``_prompt_loop`` retires the tracked future at turn start under
-    ``_turn_lock``, so a walk abandoned by one turn never gates the next (at
-    the cost of one abandoned worker per turn, versus one per silent read
-    before this guard existed).
-    """
-    return await consult_offloaded(
-        self,
-        self._liveness_oracle.check_model_wait,
-        (getattr(self, "_pid", None),),
-        executor_factory=subprocess_executor,
-        log_label="liveness consult",
-    )
-
-
 # ── Public API ──
 
 
@@ -1190,6 +1153,7 @@ async def _dispatch_events(
     # turn the agent started do not. Steers accepted into or held for an
     # earlier turn were settled or dropped there.
     self._steers_accepted = []
+    claude_steer_runs(self).reset()
     self._steers_held = []
     self._held_steers_unanswered = set()
     self._held_steers_unsent = set()
@@ -1377,6 +1341,9 @@ async def _dispatch_events(
             session_notice = self._session_notices.accept(msg, self._session_id or "")
             if session_notice is not None:
                 yield session_notice
+            # A cycle result or a running cycle's output of this session's own model
+            # moves the accepted steers on; a child's frame does not (``ClaudeSteerRuns``).
+            claude_steer_runs(self).observe(msg.params, self._session_id or "")
             self._track_usage_update(msg)
             provider_child = self._extract_provider_child_activity(msg)
             self._note_background_launch(msg)
