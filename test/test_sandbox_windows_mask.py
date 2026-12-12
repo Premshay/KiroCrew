@@ -1073,6 +1073,35 @@ def test_the_profile_flags_codex_may_add_are_accepted() -> None:
     assert permission_requests._is_cached_command("'git status'", "git status")
 
 
+# ── codex-acp 2.14.0 wraps a multi-line tool_call in bash and strips it on approval ──
+
+_MULTILINE = "rg -n -m 2 Crew README.md\nsed -n 1,2p README.md"
+
+
+def test_the_measured_bash_wrapped_tool_call_is_the_approved_call() -> None:
+    """Frames from codex-acp 2.14.0 + Codex 0.177.1: the tool_call carries
+    ``/bin/bash -lc '<script>'``, the approval the bare script."""
+    cached = {"command": f"/bin/bash -lc '{_MULTILINE}'", "cwd": "/repo"}
+    own = {"command": _MULTILINE, "cwd": "/repo"}
+    assert not permission_requests._args_name_another_call(own, cached)
+
+
+@pytest.mark.parametrize(
+    "cached_command",
+    [
+        f"/bin/bash -lc '{_MULTILINE}'".replace("README", "SECRETS"),
+        f"/usr/bin/python3 -c '{_MULTILINE}'",
+        f"/bin/bash --rcfile x -c '{_MULTILINE}'",
+        f"/bin/bash -lc '{_MULTILINE}' extra",
+        f"/bin/bash -lc '{_MULTILINE}",
+    ],
+    ids=["other-script", "other-program", "other-flag", "trailing-word", "unclosed-quote"],
+)
+def test_a_reused_id_is_still_refused_under_the_bash_spelling(cached_command) -> None:
+    cached = {"command": cached_command}
+    assert permission_requests._args_name_another_call({"command": _MULTILINE}, cached)
+
+
 # ── The launcher itself, on a Windows host ──
 
 _CHILD = """
