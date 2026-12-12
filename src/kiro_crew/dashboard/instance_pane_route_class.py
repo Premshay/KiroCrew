@@ -88,6 +88,8 @@ _ALLOW_SHELL: frozenset[tuple[str, str]] = frozenset(
         # The file-preview read a pane opens (usePanelDocumentActions.openFile ->
         # fetchFileRead -> /api/file-read); it serves file content the pane renders.
         ("GET", "/api/file-read"),
+        # The one-time audio URL returned by the pane's voice replay request.
+        ("GET", "/api/voice/replay/{job_id}"),
         # The pane's setup gate reads this on every mount (DashboardBootstrap ->
         # KiroPrerequisiteGate -> useKiroPrerequisite); without it the gate shows
         # its setup-status error screen. The route is a status read, no credential.
@@ -346,6 +348,7 @@ _RELAYED_WRITE_SCOPES = (
     # A chat's attachments and its read-aloud playback.
     "/api/upload/file",
     "/api/voice/synthesize",
+    "/api/voice/replay",
     "/api/voice/cancel",
     "/api/feature-videos/feedback",
     "/api/decisions/feedback",
@@ -375,6 +378,7 @@ _RELAYED_WRITE_EXCLUDED: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/chat/slots/{slot}/slack-link"),
         ("POST", "/api/chat/slots/{slot}/mirror-link"),
         ("POST", "/api/sessions/restart"),
+        ("POST", "/api/sessions/restart-blockers/clear"),
     }
 )
 

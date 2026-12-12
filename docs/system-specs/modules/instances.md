@@ -670,6 +670,10 @@ cannot drift.
 | `instances.probe_failure_threshold` | `3` | Consecutive health-probe failures before a non-forwarding tunnel is torn down. Below 1 falls back to the default. |
 | `instances.managed_env_endpoint` | `""` | HTTPS base URL of the Kiro managed-environment service (`kiro_crew.managed_env`); plain `http://` only to a loopback host. Read only while the `crew_client` feature preview is on, so never on an LTS build (`managed_env/settings.read_settings`). Empty or malformed, every call raises `SettingsMissing`, which names the key. The `/api/managed-environments/*` routes (`managed_env/routes.py`) call it, and Remote Crew's launch form and row actions call those routes. The launch form also lists the person's environments another client made (Kiro web, the IDE, another Crew); Add posts `/api/managed-environments/<id>/adopt`, which records the id in the lane's added-ids file beside its ledger (mode 0600, `managed_env/guard.py`) only when a fresh List for the current sign-in shows it, then writes the crew row. An added id takes Stop, Resume and Connect, never Delete; under a different sign-in id it is usable again only after a live List under the current sign-in shows it. |
 
+The pane relay classifies the fork's dashboard routes under the same chat-only
+write policy: arc-board administration and restart-blocker clearing stay denied.
+Read-aloud playback includes the Pocket replay request and its one-time audio URL.
+
 ```bash
 kirocrew config set instances.warm_set_cap 3
 kirocrew config set instances.ssh_compression false

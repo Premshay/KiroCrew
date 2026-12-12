@@ -2491,8 +2491,13 @@ On the call's completed result it refuses the directive with
 `denied` row. The refusals are run-scoped, as the missing-server notes are, so
 a refusal in an earlier `agent_sequence` step survives the next step's reply,
 and they lead the run's result in both paths. Nothing is applied, so a forged
-title buys only a refusal line. Every other directive kind stays unread on a
-cron turn. Covered by `test/test_cron_user_origin_directive_refusal.py` and
+title buys only a refusal line. Other directives are not applied on a cron
+turn; completed names are recorded so a `nothing_to_do` call with an empty
+reply, no early stop or directive refusal, and no refused or unresolved gated
+call ends quietly without waking the Bot's thread. A canonical MCP identity
+must carry adapter-verified provenance.
+Covered by `test/test_cron_quiet_end_report.py`,
+`test/test_cron_user_origin_directive_refusal.py` and
 `test_cron_sequence_member_alias.py::test_a_refusal_in_an_earlier_sequence_step_leads_the_runs_result`.
 The collected text loses each line that only quotes a directive marker
 (`session_directive.strip_quoted_markers`; the model read it in the tool result), so

@@ -856,6 +856,16 @@ class TestSessionManagerPluginProbe:
         monkeypatch.setattr(engine, "_AWS_BIN_DIRS", (str(link_dir),))
         monkeypatch.setattr(github_runner, "strict_provider_bins", lambda: False)
         monkeypatch.setattr(github_runner, "agent_writable_roots", lambda: ())
+        check_component = github_runner.check_provider_path_component
+        fixture_root = tmp_path.resolve()
+
+        def check_fixture_component(path, **kwargs):
+            # Host ancestors can belong to a third account; check the fixture's
+            # real file, link directory and parents without inheriting that state.
+            if path == fixture_root or fixture_root in path.parents:
+                check_component(path, **kwargs)
+
+        monkeypatch.setattr(github_runner, "check_provider_path_component", check_fixture_component)
 
         message = ssm.session_manager_plugin_unavailable_message()
 

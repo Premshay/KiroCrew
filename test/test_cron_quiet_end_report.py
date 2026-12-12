@@ -48,6 +48,7 @@ def _call(call_id: str, *, trusted: bool = True, title: str = "") -> AcpEvent:
             tool_call_id=call_id,
             mcp_server_name="kirocrew-core",
             tool_name="nothing_to_do",
+            mcp_identity_trusted=True,
         )
     return AcpEvent(kind=EVENT_TOOL_CALL, tool_call_id=call_id, wire_title=title)
 
@@ -103,6 +104,20 @@ async def test_a_shell_call_titled_like_nothing_to_do_is_not_one() -> None:
     )
 
     _, directives = await _completed(forged, _done("c1"))
+
+    assert directives == set()
+
+
+@pytest.mark.asyncio
+async def test_an_untrusted_mcp_identity_does_not_end_a_cron_quietly() -> None:
+    claimed = AcpEvent(
+        kind=EVENT_TOOL_CALL,
+        tool_call_id="c1",
+        mcp_server_name="kirocrew-core",
+        tool_name="nothing_to_do",
+    )
+
+    _, directives = await _completed(claimed, _done("c1"))
 
     assert directives == set()
 

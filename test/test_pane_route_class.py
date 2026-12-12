@@ -224,6 +224,7 @@ async def test_dom_and_navigation_urls_are_allowed(tmp_path: Path, monkeypatch: 
             ("GET", "/sandbox-doc/doc123/tok456"),
             ("GET", "/api/artifact-downloads/doc123"),
             ("GET", "/api/file-read"),
+            ("GET", "/api/voice/replay/job123"),
             ("GET", "/api/theme/my-theme/assets/bg.png"),
             ("GET", "/api/theme/my-theme/overlay/1"),
             ("GET", "/api/theme/my-theme/topbar/dark"),
@@ -507,12 +508,14 @@ def test_a_relayed_pane_keeps_only_chat_writes() -> None:
         ("GET", "/api/hooks"),
         ("POST", "/api/chat/mode"),
         ("POST", "/api/chat/slots/{slot}/approve-for-me"),
+        ("POST", "/api/sessions/restart-blockers/clear"),
         ("GET", "/api/chat/slots/{slot}/environment/browse"),
     ):
         assert denied in _DENY_CREDENTIAL, denied
     assert ("POST", "/api/artifact-downloads") in _ALLOW
     assert ("POST", "/api/upload/file") in _ALLOW
     assert ("POST", "/api/voice/synthesize") in _ALLOW
+    assert ("POST", "/api/voice/replay") in _ALLOW
     assert ("POST", "/api/mcp-apps/call") in _ALLOW
     assert ("POST", "/api/mcp-apps/message") in _ALLOW
     assert ("POST", "/api/chat/slots/{slot}/slack-link") in _DENY_CREDENTIAL
