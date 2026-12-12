@@ -34,6 +34,7 @@ from session_helpers import (  # noqa: F401 -- the fixture is requested by name
     cfg_fixture,
 )
 
+from kiro_crew.acp.provider_labels import PROVIDER_LABEL_CLAUDE, PROVIDER_LABEL_DEFAULT
 from kiro_crew.dashboard.chat_handlers import api_chat_slot_reset_conversation
 from kiro_crew.dashboard.state import DashboardState, _ChatSlot
 from kiro_crew.session import SessionManager
@@ -60,20 +61,33 @@ def _saved_session_factory(tmp_path, monkeypatch, gate, entered: list, backend: 
         m.client.resumed = False
         m.client._session_id = SID
         m.client.backend = backend
+        m.session_id = SID
+        m.session_provider_label = (
+            PROVIDER_LABEL_CLAUDE if backend == "claude" else PROVIDER_LABEL_DEFAULT
+        )
+        m.session_resumed = False
+        requested = False
 
         def _set_resume(_resume_sid):
-            m.client.resumed = True  # the load restores the old transcript
+            nonlocal requested
+            assert _resume_sid == SID
+            requested = True
 
         m.client.set_resume_session_id = _set_resume
+        m.set_resume_session_id = _set_resume
 
         def _set_fork(_source_sid, _message_id):
-            m.client.resumed = True  # a fork restores the old transcript too
+            nonlocal requested
+            assert (_source_sid, _message_id) == (SID, "message-1")
+            requested = True
 
         m.client.set_fork_request = _set_fork
 
         async def _start():
             entered.append(m)
             await gate.wait()
+            m.client.resumed = requested
+            m.session_resumed = requested
 
         m.start = _start
         return m

@@ -57,7 +57,10 @@ async def test_the_fork_allocates_on_the_parents_harness(tmp_path, monkeypatch, 
     runtime_id = backend_from_stored(stored)
     assert isinstance(runtime_id, str)
     assert child.backend == stored
-    assert _slot_backend_allocation_kwargs(child) == {"backend_override": runtime_id}
+    assert _slot_backend_allocation_kwargs(child) == {
+        "backend_override": runtime_id,
+        "claude_code_mode": "standard",
+    }
     assert members.session_backend_pick(effective_session_key(child)) == runtime_id
 
 
@@ -86,7 +89,7 @@ async def test_a_parent_with_no_pick_forks_with_none(tmp_path, monkeypatch) -> N
     child = state._slots[await _fork(state)]
 
     assert child.backend == ""
-    assert _slot_backend_allocation_kwargs(child) == {}
+    assert _slot_backend_allocation_kwargs(child) == {"claude_code_mode": "standard"}
     assert members.session_backend_pick(effective_session_key(child)) is None
 
 

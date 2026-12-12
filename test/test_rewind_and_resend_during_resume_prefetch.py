@@ -31,6 +31,7 @@ from session_helpers import (  # noqa: F401 -- the fixture is requested by name
     cfg_fixture,
 )
 
+from kiro_crew.acp.provider_labels import PROVIDER_LABEL_DEFAULT
 from kiro_crew.dashboard.chat_regenerate import api_chat_slot_edit_resend
 from kiro_crew.dashboard.chat_rewind import api_chat_slot_rewind
 from kiro_crew.session import SessionManager
@@ -64,15 +65,24 @@ def _saved_session_factory(tmp_path, monkeypatch, gate: asyncio.Event, entered: 
         m.client.resumed = False
         m.client._session_id = SID
         m.client.backend = ""
+        m.session_id = SID
+        m.session_provider_label = PROVIDER_LABEL_DEFAULT
+        m.session_resumed = False
+        requested = False
 
         def _set_resume(_resume_sid):
-            m.client.resumed = True  # the load restores the old transcript
+            nonlocal requested
+            assert _resume_sid == SID
+            requested = True
 
         m.client.set_resume_session_id = _set_resume
+        m.set_resume_session_id = _set_resume
 
         async def _start():
             entered.append(m)
             await gate.wait()
+            m.client.resumed = requested
+            m.session_resumed = requested
 
         m.start = _start
         return m
