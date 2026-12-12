@@ -819,9 +819,33 @@ def _args_name_another_call(own: object, cached: object) -> bool:
         isinstance(v, str)
         and isinstance(cached.get(k), str)
         and cached[k] != v
-        and not (k == "command" and _is_cached_command(v, cached[k]))
+        and not (
+            k == "command"
+            and (_is_cached_command(v, cached[k]) or _is_wrapped_script(cached[k], v))
+        )
         for k, v in own.items()
     )
+
+
+#: The shells codex-acp strips off an approval's command (``stripShellPrefix``).
+_POSIX_WRAPPER_SHELLS = frozenset({"bash", "zsh", "sh"})
+_POSIX_WRAPPER_FLAG = re.compile(r"-[lc]+\Z")
+
+
+def _is_wrapped_script(cached: str, own: str) -> bool:
+    """Whether the *cached* command is the shell that runs the approval's script *own*.
+
+    The reverse of :func:`_is_cached_command`. codex-acp 2.14.0 with Codex 0.177
+    states a multi-line command on the ``tool_call`` as ``/bin/bash -lc '<script>'``
+    and strips that wrapper off the approval, which then carries the bare script.
+    Only exactly ``<bash|zsh|sh> -<l|c flags> <one word>`` matches, and the word
+    must be *own* itself, so a reused id that names another script is still refused.
+    """
+    words = _shell_words(cached)
+    if words is None or len(words) != 3 or words[2] != own:
+        return False
+    shell = words[0].rsplit("/", 1)[-1]
+    return shell in _POSIX_WRAPPER_SHELLS and bool(_POSIX_WRAPPER_FLAG.match(words[1]))
 
 
 #: The flags codex puts between the PowerShell it starts and ``-Command``.
