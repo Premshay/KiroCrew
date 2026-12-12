@@ -77,6 +77,7 @@ def _capabilities_view(report: McpSessionReport) -> dict:
         is_process_alive=lambda: True,
         process_instance="proc-1",
         session_id=_SID,
+        capability_stamp_session_id=_SID,
         loaded_capability_template="kirocrew",
         capability_projection_gaps=(),
         mcp_session_report=lambda: report,

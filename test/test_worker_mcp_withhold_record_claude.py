@@ -28,6 +28,7 @@ from kiro_crew.acp import session_mcp
 from kiro_crew.acp.client import AcpClient
 from kiro_crew.acp.types import EVENT_MCP_SERVER_INITIALIZED
 from kiro_crew.acp_backends import ACP_BACKEND_CLAUDE
+from kiro_crew.providers.mirrors.base import SessionProjection
 from kiro_crew.providers.mirrors.claude_code import ClaudeCodeMirror
 
 SERVERS = {
@@ -122,19 +123,14 @@ def test_an_ungoverned_settings_file_names_every_server_the_array_would_carry(
 # ── the client records it after begin_session, with no wait for a host frame ──
 
 
-def _client(monkeypatch, tmp_path, withheld, array, *, worker: bool = True) -> AcpClient:
-    projection = SimpleNamespace(
+def _client(
+    monkeypatch, tmp_path, withheld, array, *, worker: bool = True, denied_builtin_tools=None
+) -> AcpClient:
+    projection = SessionProjection(
         params={"mcpServers": array},
-        denied_tools=frozenset(),
         agent_spec={},
-        unhonoured_servers=(),
-        harness_deny_rules=(),
-        zero_tools=False,
-        builtin_tools=None,
-        derived_spec_snapshot=None,
-        restricted_servers=frozenset(),
-        disabled_servers=frozenset(),
         withheld_servers=withheld,
+        denied_builtin_tools=denied_builtin_tools,
     )
     mirror = SimpleNamespace(session_projection=lambda *a, **k: projection)
     monkeypatch.setattr(client_mod, "mirror_for", lambda _backend: mirror)
@@ -142,6 +138,23 @@ def _client(monkeypatch, tmp_path, withheld, array, *, worker: bool = True) -> A
     # A Bot's worker runs with ``strictMcpConfig``, so only the array can start a server.
     monkeypatch.setattr("kiro_crew.members.is_crewmate_worker_session", lambda _key: worker)
     return AcpClient(work_dir=tmp_path, agent="kirocrew", acp_backend=ACP_BACKEND_CLAUDE)
+
+
+def test_a_withhold_keeps_the_workers_native_tool_denials(monkeypatch, tmp_path):
+    client = _client(
+        monkeypatch,
+        tmp_path,
+        (("jira", "registry"),),
+        [],
+        denied_builtin_tools=("Bash", "Write"),
+    )
+    try:
+        client._begin_session_report(client._resolve_session_mcp_servers())
+        assert client._mcp_report.payload()["withheld"] == {"jira": "registry"}
+        options = client._claude_session_meta()["claudeCode"]["options"]
+        assert options["disallowedTools"] == ["Bash", "Write"]
+    finally:
+        client._reset_state()
 
 
 @pytest.mark.parametrize("frame", ["none", "another server", "the same server"])
