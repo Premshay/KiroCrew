@@ -803,8 +803,6 @@ class TestStopDuringSessionPrep:
         # The fork's `_run_chat` registers an ASYNC autonomous-turn handler on the
         # inner client; a bare MagicMock child is not awaitable. Modelled here so
         # this test fails on the stop gate it is about, not on the registration.
-        client.client.set_claude_autonomous_turn_handler = AsyncMock()
-        client.client.set_claude_idle_handler = MagicMock()
 
         async def _stream(msg):
             stream_calls.append(msg)

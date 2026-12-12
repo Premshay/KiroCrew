@@ -44,7 +44,6 @@ def _client(tmp_path: Path) -> AcpClient:
     proc.stdin.drain = AsyncMock()
     client._process = proc
     client._session_id = "sess-1"
-    client._claude_inbox = asyncio.Queue()
     return client
 
 
@@ -58,17 +57,9 @@ def _task(subtype: str, task_id: str = "bg-1", **extra) -> JsonRpcMessage:
     return _sdk({"type": "system", "subtype": subtype, "task_id": task_id, **extra})
 
 
-def _text_frame(text: str) -> JsonRpcMessage:
-    return JsonRpcMessage(
-        method=METHOD_SESSION_UPDATE,
-        params={
-            "sessionId": "sess-1",
-            "update": {
-                "sessionUpdate": "agent_message_chunk",
-                "content": {"type": "text", "text": text},
-            },
-        },
-    )
+def _task_message(subtype: str, task_id: str = "bg-1", **extra) -> dict:
+    """The SDK message ``client_transport`` hands the tracker for a ``_task`` frame."""
+    return _task(subtype, task_id, **extra).params["message"]
 
 
 class TestClientSignals:
@@ -76,56 +67,41 @@ class TestClientSignals:
         """Without the subscription the adapter never forwards these frames."""
         filters = _client(tmp_path)._claude_session_meta()["claudeCode"]["emitRawSDKMessages"]
         subtypes = {f.get("subtype") for f in filters if f.get("type") == "system"}
-        assert subtypes == {"task_started", "task_notification", "task_updated"}
+        assert {"task_started", "task_notification", "task_updated"} <= subtypes
 
-    @pytest.mark.asyncio
-    async def test_a_started_task_is_outstanding_until_notified(self, tmp_path):
+    def test_a_started_task_is_outstanding_until_notified(self, tmp_path):
         client = _client(tmp_path)
 
-        await client._route_claude_frame(_task("task_started"))
+        client._track_claude_background_task(_task_message("task_started"))
         assert client.has_background_work is True
 
-        await client._route_claude_frame(_task("task_notification", status="completed"))
+        client._track_claude_background_task(
+            _task_message("task_notification", status="completed")
+        )
         assert client.has_background_work is False
 
-    @pytest.mark.asyncio
-    async def test_a_terminal_patch_settles_a_task_without_a_notification(self, tmp_path):
+    def test_a_terminal_patch_settles_a_task_without_a_notification(self, tmp_path):
         """The adapter guarantees only the patch per transition."""
         client = _client(tmp_path)
-        await client._route_claude_frame(_task("task_started"))
+        client._track_claude_background_task(_task_message("task_started"))
 
-        await client._route_claude_frame(_task("task_updated", patch={"status": "killed"}))
+        client._track_claude_background_task(
+            _task_message("task_updated", patch={"status": "killed"})
+        )
 
         assert client.has_background_work is False
 
-    @pytest.mark.asyncio
-    async def test_a_running_patch_revives_a_resumed_task(self, tmp_path):
+    def test_a_running_patch_revives_a_resumed_task(self, tmp_path):
         client = _client(tmp_path)
 
-        await client._route_claude_frame(_task("task_updated", patch={"status": "running"}))
+        client._track_claude_background_task(
+            _task_message("task_updated", patch={"status": "running"})
+        )
 
         assert client.has_background_work is True
-
-    @pytest.mark.asyncio
-    async def test_lifecycle_frames_never_reach_the_inbox(self, tmp_path):
-        client = _client(tmp_path)
-
-        await client._route_claude_frame(_task("task_started"))
-
-        assert client._claude_inbox.qsize() == 0
 
 
 class TestClaudeActivityClock:
-    @pytest.mark.asyncio
-    async def test_a_between_turn_frame_stamps_the_session(self, tmp_path):
-        client = _client(tmp_path)
-        before = time.monotonic()
-
-        await client._route_claude_frame(_text_frame("still working"))
-
-        assert client.session_activity_at is not None
-        assert client.session_activity_at >= before
-
     def test_a_client_without_the_reader_reports_nothing(self, tmp_path):
         assert AcpClient(work_dir=tmp_path, acp_backend="deepseek").session_activity_at is None
 

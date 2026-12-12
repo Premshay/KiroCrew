@@ -8,7 +8,7 @@ Each function here whose first parameter is ``self`` is an ``AcpClient`` method:
 class binds it by name, so it reads and writes the session's own state on the instance,
 and a patch of the method on the class or on an instance reaches every caller.
 
-Instance fields written: ``_claude_folded_message_break``, ``_jsonl_pos``, ``_stale_eligible``,
+Instance fields written: ``_jsonl_pos``, ``_stale_eligible``,
 ``_streamed_by_message_id``, ``_tool_call_diff_path``, ``_tool_call_identity_unreadable``,
 ``_tool_call_input_redacted``, ``_tool_call_inputs``, ``_tool_call_is_shell``,
 ``_tool_call_mcp_server``, ``_tool_call_params``, ``_tool_call_tool_name``,
@@ -147,9 +147,6 @@ def _extract_text_chunk(self: AcpClient, msg: JsonRpcMessage) -> tuple[str | Non
         if not is_thinking and isinstance(text, str) and text:
             if self._is_replayed_message(update.get("messageId"), text):
                 return None, False
-            if self._claude_folded_message_break:
-                self._claude_folded_message_break = False
-                text = "\n\n" + text
         # Every reader of model text comes through here, so the batch guard's
         # seen-token set is fed here once (``acp.batch_guard``).
         batch_guard.note_text(getattr(self, "_batch_window", None), text)

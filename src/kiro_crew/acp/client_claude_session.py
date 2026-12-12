@@ -47,7 +47,6 @@ from kiro_crew.acp.client_claude_file_asks import (  # noqa: F401  (facade surfa
     _fit_inline_own_file_asks,
     _own_claude_file_asks,
 )
-from kiro_crew.acp.client_claude_reader import _CLAUDE_AUTONOMOUS_ORIGINS
 from kiro_crew.acp.client_permissions import _scrub_observed
 from kiro_crew.acp.client_timeouts import _INIT_TIMEOUT
 from kiro_crew.acp.harness import claude as claude_mod
@@ -1224,13 +1223,7 @@ def _claude_session_meta(self: ClaudeAcpClient) -> dict[str, Any]:
     claude_code: dict[str, Any] = {"options": options}
     raw_filter = session_meta_filter(self.backend)
     if raw_filter is not None:
-        # MERGE-REVIEW: The autonomous turn collector also needs non-system frames.
-        claude_code["emitRawSDKMessages"] = [
-            *raw_filter,
-            *({"type": "user", "origin": origin} for origin in sorted(_CLAUDE_AUTONOMOUS_ORIGINS)),
-            {"type": "assistant"},
-            {"type": "result"},
-        ]
+        claude_code["emitRawSDKMessages"] = raw_filter
     return {"claudeCode": claude_code}
 
 

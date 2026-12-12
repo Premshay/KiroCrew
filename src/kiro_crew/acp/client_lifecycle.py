@@ -11,9 +11,7 @@ and a patch of the method on the class or on an instance reaches every caller.
 Instance fields written: ``_background_launches``, ``_between_turn_credits``,
 ``_bound_workspace_fd``, ``_buffer``, ``_cancel_grace_secs``, ``_cancel_ts``, ``_cancelled``,
 ``_capability_projection_gaps``, ``_channel_id``, ``_child_pids``,
-``_claude_autonomous_message_id``, ``_claude_autonomous_origin``,
-``_claude_autonomous_session_key``, ``_claude_autonomous_timestamp``, ``_claude_inbox``,
-``_claude_reader_task``, ``_confirmed_capability_session``, ``_consult_future``,
+``_confirmed_capability_session``, ``_consult_future``,
 ``_copilot_mcp_config_path``, ``_crew_bridge_snapshots``, ``_fork_request``, ``_kill_sent``,
 ``_last_activity``, ``_last_stop_reason``, ``_liveness_oracle``, ``_loaded_capability_template``,
 ``_mcp_json_names``, ``_mcp_lag_dropped``, ``_mcp_mount_opened_at``, ``_mcp_mount_servers``,
@@ -33,7 +31,7 @@ Instance fields written: ``_background_launches``, ``_between_turn_credits``,
 ``_spec_zero_tools``, ``_stderr_lines``, ``_stderr_task``, ``_stdin_stalled``,
 ``_unreaped_pids``, ``_windows_cleanup_receipt``, ``_windows_tree_cleanup_failed``.
 
-Instance fields read: ``_acp_backend``, ``_adapter_stderr_label``, ``_claude_autonomous_text``,
+Instance fields read: ``_acp_backend``, ``_adapter_stderr_label``,
 ``_entitlement_probe_inflight``, ``_mcp_gateway_socket``, ``_native_skill_projection``,
 ``_sandbox_hidden_dirs``, ``_sandbox_mode``, ``_sandbox_wrapped_by_crew``,
 ``_start_time``, ``_stub_session_token``, ``_work_dir``, ``last_prompt_stats``, ``memory_mode``.
@@ -67,7 +65,6 @@ from kiro_crew.acp.stale_compaction import clear_stale_compaction_state
 from kiro_crew.acp.transport_errors import (
     AcpDelegateLaunchFailed,
     AcpError,
-    AcpProcessDied,
     AcpSandboxInitFailed,
     delegate_launch_failed,
     is_sandbox_init_failure_output,
@@ -164,7 +161,6 @@ def rekey(
     provider.client.rekey uniformly): this client's dispatch loop carries no
     per-agent watchdog snapshot, so both are accepted and deliberately not
     stored."""
-    self._discard_claude_autonomous_delivery("re-key")
     from kiro_crew.aws_vend import state as aws_state
 
     # A process handed from one chat to another loses its AWS hand-out bearer:
@@ -727,22 +723,6 @@ def _reset_state(self: AcpClient) -> None:
     if getattr(self, "_windows_tree_cleanup_failed", False) is True:
         logger.warning("Retaining Windows client PID %s after incomplete tree cleanup", self._pid)
         return
-    reader_task = getattr(self, "_claude_reader_task", None)
-    if reader_task is not None and not reader_task.done():
-        reader_task.cancel()
-    claude_inbox = getattr(self, "_claude_inbox", None)
-    if claude_inbox is not None:
-        claude_inbox.put_nowait(AcpProcessDied("Claude ACP process reset"))
-    self._claude_reader_task = None
-    self._claude_inbox = None
-    self._claude_autonomous_origin = None
-    autonomous_text = getattr(self, "_claude_autonomous_text", None)
-    if autonomous_text:
-        logger.warning("Discarding partial Claude autonomous output during process reset")
-        autonomous_text.clear()
-    self._claude_autonomous_timestamp = ""
-    self._claude_autonomous_message_id = ""
-    self._claude_autonomous_session_key = ""
     if self._process:
         for pipe in (self._process.stdin, self._process.stdout, self._process.stderr):
             if pipe:

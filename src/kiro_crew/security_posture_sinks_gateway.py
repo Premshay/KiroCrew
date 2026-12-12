@@ -56,12 +56,6 @@ _GATEWAY_SINKS: tuple[tuple[str, str, str], ...] = (
         "Git fetch errors are scrubbed before being raised to the runner caller.",
     ),
     (
-        "Claude background turns",
-        "dashboard/chat_turn/claude_background.py",
-        "Between-turn tool output and autonomous assistant text are scrubbed before "
-        "WebSocket delivery and durable transcript storage.",
-    ),
-    (
         "Restart maintenance outcomes",
         "dashboard/handlers/sessions_parts/maintenance.py",
         "Channel-worker reset errors are scrubbed before maintenance responses and audit output.",

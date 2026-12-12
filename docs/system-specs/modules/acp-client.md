@@ -11,8 +11,10 @@ Shared Claude and DeepSeek harnesses accept the full `session_extras` context
 defined by `HarnessAdapter`. They return empty extras; engine features, session
 directories, SSH forwarding and governance context do not add custom agents.
 
-The direct client follows upstream's owner modules. Claude background and idle
-frames live in `acp/client_claude_reader.py`; native child attribution lives in
+The direct client follows upstream's owner modules. A Claude turn the agent starts
+between prompts is upstream's (`stream_unsolicited`); the fork keeps only the
+background-task set the idle sweep reads, in `acp/client_claude_tasks.py` (every task
+type, where `raw_sdk_tasks` tracks shell and Workflow tasks). Native child attribution lives in
 `acp/client_provider_children.py`. Upstream owns acknowledged steering, initial
 image-capability checks and idempotent consumed-spec confirmation. Live model
 switches still invalidate the negotiated image answer; one explicit image

@@ -9,7 +9,7 @@ class binds it by name, so it reads and writes the session's own state on the in
 and a patch of the method on the class or on an instance reaches every caller.
 
 Instance fields written: ``_active_run_id``, ``_active_tool_calls``, ``_between_turn_credits``,
-``_cancelled``, ``_claude_dispatch_depth``, ``_claude_folded_message_break``,
+``_cancelled``,
 ``_codex_compaction_pending``, ``_compaction_failed_at``, ``_compaction_failed_turn``,
 ``_last_stop_reason``, ``_native_child_redactors``, ``_oauth_emitted_servers``,
 ``_observed_tool_calls``, ``_permission_options``, ``_prompt_capabilities``,
@@ -21,7 +21,7 @@ Instance fields written: ``_active_run_id``, ``_active_tool_calls``, ``_between_
 ``_tool_call_unclassified``, ``_tool_dispatched``, ``_turn_done``, ``last_prompt_stats``.
 
 Instance fields read: ``_agent_accepts_image``, ``_batch_window``, ``_buffer``,
-``_claude_idle_handler``, ``_copilot_ambiguous_mcp_calls``, ``_copilot_unmatched_titles``,
+``_copilot_ambiguous_mcp_calls``, ``_copilot_unmatched_titles``,
 ``_engine_fallback``, ``_last_activity``, ``_model``, ``_permission_gate_events``,
 ``_process``, ``_registered_session``, ``_resolved_model_id``, ``_retryable_stderr_line``,
 ``_sel_settled_tool_calls``, ``_sent_images``, ``_session_id``, ``_session_key``,
@@ -405,10 +405,6 @@ async def _prompt_loop(
     # through _prompt_loop), released in the finally — see the __init__
     # comment for the finalization + coverage caveats.
     await self._turn_lock.acquire()
-    handler = self._claude_idle_handler
-    if handler is not None:
-        await self._flush_claude_idle_text(handler)
-    self._claude_dispatch_depth += 1
     try:
         # Retire the liveness state HERE, under the lock, because this is the
         # one point every prompt path funnels through: send_message (via
@@ -774,8 +770,6 @@ async def _prompt_loop(
             finally:
                 parked_total += max(0.0, time.monotonic() - _parked_since)
     finally:
-        self._claude_dispatch_depth = max(0, self._claude_dispatch_depth - 1)
-        self._claude_folded_message_break = False
         self._turn_lock.release()
         # Nothing reads a steer's answer once this loop is gone, so the turn
         # stops taking steers on every exit.

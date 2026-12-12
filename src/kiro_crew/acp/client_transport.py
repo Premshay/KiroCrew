@@ -8,13 +8,13 @@ Each function here whose first parameter is ``self`` is an ``AcpClient`` method:
 class binds it by name, so it reads and writes the session's own state on the instance,
 and a patch of the method on the class or on an instance reaches every caller.
 
-Instance fields written: ``_activated_model``, ``_available_commands``, ``_claude_dispatch_depth``,
+Instance fields written: ``_activated_model``, ``_available_commands``,
 ``_drain_mode_reports``, ``_last_activity``, ``_last_substitution_model``, ``_mcp_notifications``,
 ``_mcp_report_frame_floor``, ``_mode_frame_superseded``, ``_next_id``, ``_oauth_emitted_servers``,
 ``_pending_oauth_requests``, ``_stale_eligible``, ``_stdin_lock``, ``_stdin_stalled``.
 
 Instance fields read: ``_active_tool_calls``, ``_agent``, ``_buffer``, ``_cancel_grace_secs``, ``_cancel_ts``, ``_cancelled``,
-``_claude_inbox``, ``_kill_sent``, ``_mcp_report``, ``_mode_frame_awaited``,
+``_kill_sent``, ``_mcp_report``, ``_mode_frame_awaited``,
 ``_native_skill_projection``, ``_process``, ``_session_id``, ``_session_notices``,
 ``_turn_done``, ``_stderr_lines``, ``_stderr_task``, ``memory_mode``.
 
@@ -34,7 +34,7 @@ from kiro_crew import kiro_sandbox_conflict
 from kiro_crew.acp import kas_wire, raw_sdk_tasks, transport_framing
 from kiro_crew.acp._dispatch import DRAIN_YIELD_AFTER_S, _loggable_request_id
 from kiro_crew.acp._frame_record import record_frame, record_sent_frame
-from kiro_crew.acp.client_claude_reader import _CLAUDE_SDK_MESSAGE_METHOD
+from kiro_crew.acp.client_claude_tasks import _CLAUDE_SDK_MESSAGE_METHOD
 from kiro_crew.acp.client_spawn_env import _exit_origin
 from kiro_crew.acp.client_timeouts import (
     _DRAIN_DURATION,
@@ -894,16 +894,6 @@ async def _read_message(
     if self._buffer:
         return self._buffer.popleft()
 
-    inbox = self._claude_inbox
-    if inbox is not None:
-        try:
-            item = await asyncio.wait_for(inbox.get(), timeout=timeout)
-        except asyncio.TimeoutError:
-            return None
-        if isinstance(item, BaseException):
-            raise item
-        return item
-
     return await self._read_message_from_stdout(timeout)
 
 
@@ -1043,16 +1033,12 @@ async def _wait_for_response(
     method: str = "",
     expected_mcp: object = None,
 ) -> dict:
-    self._claude_dispatch_depth += 1
-    try:
-        return await self._wait_for_response_inner(
-            req_id,
-            timeout,
-            method=method,
-            expected_mcp=expected_mcp,
-        )
-    finally:
-        self._claude_dispatch_depth = max(0, self._claude_dispatch_depth - 1)
+    return await self._wait_for_response_inner(
+        req_id,
+        timeout,
+        method=method,
+        expected_mcp=expected_mcp,
+    )
 
 
 async def _drain_notifications(

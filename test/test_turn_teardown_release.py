@@ -41,7 +41,6 @@ async def test_drained_queue_ids_repeat_on_successor_status(tmp_path) -> None:
 
     client.stream = _empty
     client.stream_command = _empty
-    client.client.set_claude_autonomous_turn_handler = None
     queue_id = slot.queue_append("run this next")
 
     assert await _start_next_queued_turn(state, slot) is True
@@ -118,7 +117,6 @@ class TestTurnTeardownRelease:
 
         client.stream = _empty
         client.stream_command = _empty
-        client.client.set_claude_autonomous_turn_handler = None
         state.kiro_prerequisite_service = _HungIdentityService()
         monkeypatch.setattr(
             chat_runner, "_IDENTITY_RECONCILE_READ_TIMEOUT_SECS", 0.01

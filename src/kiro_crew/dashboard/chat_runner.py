@@ -54,7 +54,6 @@ from kiro_crew.acp.client import (
     AcpProcessDied,
     AcpPromptBusy,
     AcpProviderStreamInterrupted,
-    ClaudeAutonomousTurn,
     _is_safe_oauth_url,
     advertised_model_ids,
     model_is_unusable,
@@ -685,10 +684,6 @@ _PROJECT_CHANGED_OTHER_TEXT = (
 )
 
 if TYPE_CHECKING:
-    from kiro_crew.dashboard.chat_turn.claude_background import (
-        _persist_claude_autonomous_turn,
-        _render_claude_idle_event,
-    )
     from kiro_crew.dashboard.chat_turn.segment_flush import _schedule_widget_registration
     from kiro_crew.dashboard.chat_turn.session_timeline import (
         _approval_timeline_entry,

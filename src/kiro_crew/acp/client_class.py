@@ -14,11 +14,11 @@ import logging
 import time
 from collections import OrderedDict, deque
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, ClassVar
+from typing import TYPE_CHECKING, Any, Callable, ClassVar
 
 from kiro_crew.acp import batch_guard
 from kiro_crew.acp import client_antigravity as _client_antigravity
-from kiro_crew.acp import client_claude_reader as _client_claude_reader
+from kiro_crew.acp import client_claude_tasks as _client_claude_tasks
 from kiro_crew.acp import client_copilot as _client_copilot
 from kiro_crew.acp import client_elicitation as _client_elicitation
 from kiro_crew.acp import client_lifecycle as _client_lifecycle
@@ -42,7 +42,6 @@ from kiro_crew.acp._dispatch import (
     NativeCompactionStates,
     SessionNoticeState,
 )
-from kiro_crew.acp.client_claude_reader import ClaudeAutonomousTurn
 from kiro_crew.acp.client_model_selection import ACP_EFFORT_CONFIG_IDS, acp_config_option
 from kiro_crew.acp.client_permissions import _scrub_observed
 from kiro_crew.acp.client_start import CLIENT_NAME
@@ -156,25 +155,7 @@ class AcpClient:
         declared = effort_config_option_id(self.backend)
         return (declared, *(item for item in ACP_EFFORT_CONFIG_IDS if item != declared))
 
-    set_claude_autonomous_turn_handler = _client_claude_reader.set_claude_autonomous_turn_handler
-    set_claude_idle_handler = _client_claude_reader.set_claude_idle_handler
-    _claude_autonomous_owner = _client_claude_reader._claude_autonomous_owner
-    _discard_claude_autonomous_delivery = _client_claude_reader._discard_claude_autonomous_delivery
-    _start_claude_reader = _client_claude_reader._start_claude_reader
-    _claude_reader_loop = _client_claude_reader._claude_reader_loop
-    _route_claude_frame = _client_claude_reader._route_claude_frame
-    _emit_claude_idle_frame = _client_claude_reader._emit_claude_idle_frame
-    _flush_claude_idle_text = _client_claude_reader._flush_claude_idle_text
-    _handle_claude_sdk_message = _client_claude_reader._handle_claude_sdk_message
-    _track_claude_background_task = _client_claude_reader._track_claude_background_task
-    _collect_claude_autonomous_frame = _client_claude_reader._collect_claude_autonomous_frame
-    _deliver_claude_autonomous_turn = _client_claude_reader._deliver_claude_autonomous_turn
-    _flush_pending_claude_autonomous_turns = (
-        _client_claude_reader._flush_pending_claude_autonomous_turns
-    )
-    _queue_pending_claude_autonomous_turn = (
-        _client_claude_reader._queue_pending_claude_autonomous_turn
-    )
+    _track_claude_background_task = _client_claude_tasks._track_claude_background_task
     _provider_child_label = staticmethod(_client_provider_children._provider_child_label)
     _provider_child_id = staticmethod(_client_provider_children._provider_child_id)
     _extract_provider_child_activity = _client_provider_children._extract_provider_child_activity
@@ -582,30 +563,7 @@ class AcpClient:
         self._next_id = 1
         self._buffer: deque[JsonRpcMessage] = deque(maxlen=100)
         self._mcp_notifications: list[JsonRpcMessage] = []
-        # Claude needs one permanent stdout owner so work arriving between
-        # prompts is routed immediately instead of being attached to the next turn.
-        self._claude_reader_task: asyncio.Task[None] | None = None
-        self._claude_inbox: asyncio.Queue[JsonRpcMessage | BaseException] | None = None
-        self._claude_autonomous_origin: str | None = None
-        self._claude_autonomous_text: list[str] = []
-        self._claude_autonomous_timestamp = ""
-        self._claude_autonomous_message_id = ""
-        self._claude_autonomous_session_key = ""
-        self._claude_autonomous_handler: (
-            Callable[[ClaudeAutonomousTurn], Awaitable[None]] | None
-        ) = None
-        self._claude_autonomous_handler_owner = ""
-        self._pending_claude_autonomous_turns: deque[ClaudeAutonomousTurn] = deque()
-        self._claude_dispatch_depth = 0
-        # Set when Claude folds an autonomous message into the live turn; the
-        # next reply text then opens a new paragraph instead of continuing the
-        # sentence the previous message ended on.
-        self._claude_folded_message_break = False
-        self._claude_idle_handler: Callable[[AcpEvent], Awaitable[None]] | None = None
-        self._claude_idle_text: list[str] = []
-        # The native id of the message the idle text belongs to; an edit rewind
-        # forks the native session at it.
-        self._claude_idle_message_id = ""
+        # Claude Code background task ids still running (``client_claude_tasks``).
         self._claude_live_background_tasks: set[str] = set()
         self._session_activity_at: float | None = None
         # What THIS session's MCP servers reported at init. The frames arrive

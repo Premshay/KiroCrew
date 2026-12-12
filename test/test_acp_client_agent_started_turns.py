@@ -107,7 +107,6 @@ async def test_background_task_metadata_uses_the_single_stdout_reader(backend: s
         else:
             assert msg.params == frame["params"]
         assert client.has_background_work is (expected and backend == ACP_BACKEND_CLAUDE)
-        assert client._claude_reader_task is None
 
 
 def _feed(reader: asyncio.StreamReader, *frames: dict) -> None:
