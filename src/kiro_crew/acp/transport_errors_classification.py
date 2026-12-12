@@ -84,7 +84,10 @@ _RE_5XX_NAMED = re.compile(
     rf"\b(internal{_5XX_SEP}server{_5XX_SEP}error|internal{_5XX_SEP}failure"
     rf"|service{_5XX_SEP}unavailable(?:{_5XX_SEP}exception)?"
     rf"|dispatch{_5XX_SEP}failure|connection{_5XX_SEP}reset(?:{_5XX_SEP}error)?"
-    rf"|overloaded{_5XX_SEP}errors?)\b",
+    rf"|overloaded{_5XX_SEP}errors?"
+    # The Nexus fleet router's busy answer: every lane of the model is taken, a
+    # momentary condition a retry clears.
+    rf"|no{_5XX_SEP}available{_5XX_SEP}lane)\b",
     re.IGNORECASE,
 )
 # "API Error:" is the claude-agent-acp seam's status prefix: Anthropic's overload

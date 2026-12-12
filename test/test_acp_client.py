@@ -1498,6 +1498,8 @@ class TestLocalLaneAdmission503:
             _is_transient_raw_error({"data": 'API Error: 503 {"error":"no available lane"}'})
             is True
         )
+        # The router's bare phrase, with no status code to lean on.
+        assert _is_transient_raw_error({"message": "no available lane"}) is True
 
     def test_usage_limit_still_beats_admission_wording(self):
         from kiro_crew.acp.client import _is_transient_raw_error
