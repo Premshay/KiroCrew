@@ -18,6 +18,7 @@ import pytest
 from config_loader_helpers import _load_from_dict
 
 from kiro_crew import update_overnight
+from kiro_crew.dashboard.handlers.updates_apply import GatewayRestartResult
 from kiro_crew.testing.wait import await_until
 
 UTC = timezone.utc
@@ -493,7 +494,7 @@ def night(monkeypatch, tokyo_clock, tmp_path):
         busy=[""],
         refusal=None,
         target_refusal=None,
-        restart=AsyncMock(return_value=True),
+        restart=AsyncMock(return_value=GatewayRestartResult(True)),
     )
     monkeypatch.setattr("kiro_crew.update_boot_apply.hosted_by_desktop", lambda: knobs.desktop)
     monkeypatch.setattr(update_overnight, "overnight_enabled", lambda: knobs.enabled)
@@ -589,7 +590,7 @@ class TestRunNight:
         )
         disarmed = []
         monkeypatch.setattr(update_next_start, "disarm", lambda at: disarmed.append(at))
-        night.restart.return_value = False
+        night.restart.return_value = GatewayRestartResult(False)
         night.waiting = ""
         night.relaunch_first = "9.9.9"
         assert _run() == "refused"
@@ -719,13 +720,23 @@ class TestRunNight:
         assert tokyo_clock.now - start == 2 * update_overnight._GRACE_POLL_SECS
 
     def test_a_refused_restart_spends_the_night_and_leaves_nothing_to_settle(self, night):
-        night.restart.return_value = False
+        night.restart.return_value = GatewayRestartResult(False)
         assert _run() == "refused"
         record = json.loads(night.record.read_text())
         assert record["night"] == "2026-12-09" and "to" not in record
         night.restart.reset_mock()
         assert _run() == "done_tonight"
         night.restart.assert_not_awaited()
+
+    def test_a_maintenance_blocked_restart_is_refused_not_restarted(self, night):
+        # The forced restart can still be blocked after the update (a reset turned
+        # unsafe). That result is a truthy dataclass: only ``.restarted`` says no.
+        night.restart.return_value = GatewayRestartResult(
+            False, maintenance={"code": "reset_unsafe"}
+        )
+        assert _run() == "refused"
+        night.restart.assert_awaited_once()
+        assert night.restart.await_args.kwargs["force"] is True
 
     def test_a_restart_refusal_ends_the_night(self, night):
         night.refusal = "the interpreter is gone"
@@ -772,7 +783,7 @@ class TestRunNight:
 
         async def restart(state, **kw):
             seen.update(json.loads(night.record.read_text()))
-            return True
+            return GatewayRestartResult(True)
 
         night.restart.side_effect = restart
         assert _run() == "restarted"
@@ -1243,7 +1254,7 @@ class TestTheNightsArm:
         from kiro_crew import update_next_start
 
         mine = update_next_start.arm("9.9.9")
-        relaunch.restart.return_value = False
+        relaunch.restart.return_value = GatewayRestartResult(False)
         assert _run() == "refused"
         state = update_next_start.read()
         assert state.armed and state.armed_at == mine.armed_at
