@@ -22,8 +22,7 @@ Instance fields written: ``_active_run_id``, ``_active_tool_calls``, ``_between_
 
 Instance fields read: ``_agent_accepts_image``, ``_batch_window``, ``_buffer``,
 ``_claude_idle_handler``, ``_copilot_ambiguous_mcp_calls``, ``_copilot_unmatched_titles``,
-``_engine_fallback``,
-``_last_activity``, ``_liveness_oracle``, ``_model``, ``_permission_gate_events``, ``_pid``,
+``_engine_fallback``, ``_last_activity``, ``_model``, ``_permission_gate_events``,
 ``_process``, ``_registered_session``, ``_resolved_model_id``, ``_retryable_stderr_line``,
 ``_sel_settled_tool_calls``, ``_sent_images``, ``_session_id``, ``_session_key``,
 ``_session_notices``, ``_steer_turn``, ``_turn_clock``, ``_turn_lock``.
@@ -54,9 +53,6 @@ from kiro_crew.acp._dispatch import (
     error_is_refusal_terminal,
     parse_message_id,
     steer_discriminant,
-)
-from kiro_crew.acp.client_lifecycle import (  # noqa: F401 - class binding
-    _consult_liveness_model_wait,
 )
 from kiro_crew.acp.client_timeouts import (
     _COMPACTION_FAILED_TURN_BUDGET,

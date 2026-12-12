@@ -649,7 +649,7 @@ _REPLACEMENT_SITES = [
         "src/kiro_crew/session_lifecycle_parts/turn_stop.py",
         # Fork delegates hard-stop respawn to teardown.reset(stop_shared_children=True),
         # which runs self._respawn_as(key, allocation_identity(owner, key, session)).
-        "await owner.reset(key, stop_shared_children=True)",
+        "await owner.reset(key, expect_session=session, stop_shared_children=True)",
     ),
     (
         "src/kiro_crew/session_allocation_parts/get_or_create.py",

@@ -1645,7 +1645,7 @@ class AcpClient:
     _process_message = _client_turn._process_message
     _defer_mimocode_shell_permission = _client_turn._defer_mimocode_shell_permission
     _prompt_loop = _client_turn._prompt_loop
-    _consult_liveness_model_wait = _client_turn._consult_liveness_model_wait
+    _consult_liveness_model_wait = _client_lifecycle._consult_liveness_model_wait
     send_message = _client_turn.send_message
     send_message_stream = _client_turn.send_message_stream
     stream_events = _client_turn.stream_events

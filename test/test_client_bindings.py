@@ -96,7 +96,7 @@ _MEMBERS: dict[str, tuple[str, object, str, str]] = {
     "_codex_compaction_event": ("function", False, "e64128661dfa", "client_usage"),
     "_confirm_copilot_mcp_identity": ("function", False, "87459833bc5c", "client_copilot"),
     "_confirm_member_projection": ("function", False, "0e165137f085", "client_class"),
-    "_consult_liveness_model_wait": ("function", True, "0329a680bb66", "client_turn"),
+    "_consult_liveness_model_wait": ("function", True, "0329a680bb66", "client_lifecycle"),
     "_copilot_session_mcp_servers": ("function", False, "f5423acdeebc", "client_mcp_array"),
     "_decline_elicitation": ("function", True, "87459833bc5c", "client_elicitation"),
     "_defer_mimocode_shell_permission": ("function", True, "7c70a056d5ef", "client_turn"),
@@ -498,6 +498,7 @@ _CLAUDE_MEMBERS: dict[str, tuple[str, object, str, str]] = {
     "_adopted_substitute_model": ("annotation", False, "", ""),
     "_apply_claude_requested_mode": ("function", True, "4d0ed6879afd", "client_claude_mode"),
     "_claim_pathname_if_ours": ("staticmethod", False, "af30c5c7e262", "client_claude"),
+    "_claude_carried_hooks": ("annotation", False, "", ""),
     "_claims_native_compaction": ("function", False, "c19e582b2edc", "client_claude_turn"),
     "_claude_adapter_argv": ("annotation", False, "", ""),
     "_claude_adapter_below_setting_sources_floor": (
