@@ -284,9 +284,8 @@ def listing_row(
         return ListingRow("link", None, False, None, None, True)
     meta: dict = {
         "key": key,
-        # A size estimate, not a count: a row holding tool output runs far past 200
-        # bytes. ``size_bytes`` is what a listing prints.
-        "messages": max(1, int(stat.st_size / 200)),
+        # No ``messages`` estimate: size / 200 is not a count (a tool-output row runs
+        # far past 200 bytes), and a reader took it for one. ``size_bytes`` is the fact.
         "size_bytes": stat.st_size,
         "modified": stat.st_mtime,
         "created": datetime.fromtimestamp(stat.st_mtime).isoformat(),
