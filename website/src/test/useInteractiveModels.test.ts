@@ -140,6 +140,7 @@ describe('interactive model visibility', () => {
     const models = [
       { name: 'gpt-6-astra[medium]', description: 'Frontier reasoning', rateMultiplier: 1.5 },
       { name: 'gpt-6-astra[high]', description: 'Frontier reasoning', rateMultiplier: 2 },
+      { name: 'gpt-6-astra[persistent]', description: 'Frontier reasoning' },
       { name: 'gpt-6-sol[low]', description: 'Fast responses' },
       { name: 'gpt-6-sol[high]', description: 'Deep reasoning' },
     ]
@@ -179,6 +180,7 @@ describe('interactive model visibility', () => {
 
   it('preserves a legacy Codex pair level only until separate effort is set', () => {
     expect(legacyCodexEffort('gpt-6-sol[max]', '', true)).toBe('max')
+    expect(legacyCodexEffort('gpt-6.3-astra[persistent]', '', true)).toBe('persistent')
     expect(legacyCodexEffort('gpt-6-sol[max]', 'high', true)).toBe('')
     expect(legacyCodexEffort('gpt-6-sol[max]', '', false)).toBe('')
     expect(legacyCodexEffort('claude-opus-4.8[1m]', '', true)).toBe('')

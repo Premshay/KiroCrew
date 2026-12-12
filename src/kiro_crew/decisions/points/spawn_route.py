@@ -277,6 +277,8 @@ DROPPED_FAMILIES: dict[str, tuple[str, ...]] = {"antigravity": ("argon", "flash"
 
 
 def _dropped(vendor: str, model_id: str) -> bool:
+    if vendor == "codex" and model_id.lower().endswith("[persistent]"):
+        return True
     fams = DROPPED_FAMILIES.get(vendor)
     return fams is not None and _family_rank(model_id, fams) is not None
 
@@ -382,7 +384,7 @@ TIER_EFFORT = {"top": "high", "large": "high", "small": "medium", "mini": "mediu
 #: A vendor's own tier effort where it differs: Antigravity's mini is Hydrogen low.
 VENDOR_TIER_EFFORT: dict[str, dict[str, str]] = {"antigravity": {"mini": "low"}}
 
-_EFFORT_SUFFIX = re.compile(r"\[(low|medium|high|xhigh|max|ultra)\]$")
+_EFFORT_SUFFIX = re.compile(r"\[(low|medium|high|xhigh|max|ultra|persistent)\]$")
 _DASH_EFFORT_SUFFIX = re.compile(r"-(low|medium|high|xhigh|max)$")
 _EXCLUDE = re.compile(r"vision|exp\b|-exp|preview|orchestrator", re.I)
 

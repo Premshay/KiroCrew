@@ -282,7 +282,12 @@ def derive_tier_models(
     seen: set[str] = set()
     for raw in advertised:
         name = str(raw or "").strip()
-        if not name or name.lower() == AUTO_MODEL or name in seen:
+        if (
+            not name
+            or name.lower() == AUTO_MODEL
+            or name in seen
+            or model_registry.split_effort_suffix(name.lower())[1] == "persistent"
+        ):
             continue
         seen.add(name)
         rate = _price(lookup, name)
@@ -539,10 +544,11 @@ def resolve_model(tier: str, mapping: Mapping[str, str], advertised: Sequence[st
     own list (``llm_helpers.provider_advertised_ids``).
 
     An EMPTY advertised list means "not known" (a cold read after restart) and
-    permits the pin; a wrong id still fails loudly at the switch.
+    permits the pin; a wrong id still fails loudly at the switch. Persistent
+    effort is reserved for explicit model picks.
     """
     wanted = str(mapping.get(tier, "") or "").strip()
-    if not wanted:
+    if not wanted or model_registry.split_effort_suffix(wanted.lower())[1] == "persistent":
         return ""
     known = [str(name or "").strip() for name in advertised]
     known = [name for name in known if name]

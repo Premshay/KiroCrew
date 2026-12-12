@@ -805,8 +805,9 @@ execution plan to dedicated and preserves the per-spawn model field, so
 continuations retain the distinction between an explicit pin and routing.
 The decision can select an advertised Max variant of a Codex model when
 neither the rung nor the effective reasoning effort is pinned. The regular
-rung choice remains available for each model. A
-`backend` inherited from the parent is a fallback for a fresh helper. The
+rung choice remains available for each model. Persistent is reserved for an
+explicit per-spawn model pick and is excluded from decision candidates.
+A `backend` inherited from the parent is a fallback for a fresh helper. The
 decider can choose a compatible seat across vendors. An explicit spawn backend
 or seat limits candidates to that transport. An explicitly named vendor
 template keeps its vendor. Generic templates and a member's own template

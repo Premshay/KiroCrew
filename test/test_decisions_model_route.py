@@ -319,6 +319,14 @@ class TestResolvingTheModel:
         on a cold read would make the feature silently inert after a restart."""
         assert mr.resolve_model("complex", {"complex": "opus-5"}, []) == "opus-5"
 
+    def test_persistent_is_never_an_auto_turn_target(self):
+        persistent = "gpt-6.3-astra[persistent]"
+        ordinary = "gpt-6.3-astra[high]"
+        advertised = [persistent, ordinary]
+        rates = {persistent: 8.0, ordinary: 4.0}
+        assert mr.resolve_model("complex", {"complex": persistent}, advertised) == ""
+        assert mr.derive_tier_models(advertised, rate_of=rates.get)["complex"] == ordinary
+
     @pytest.mark.parametrize("advertised", ["MODEL-B", " model-b "])
     def test_a_spelling_variant_of_the_same_model_matches(self, advertised):
         """The picker and the config can spell one model two ways; refusing on the

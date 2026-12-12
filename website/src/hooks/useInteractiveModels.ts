@@ -4,7 +4,7 @@ import { fetchDashboardConfig } from '../api/dashboardConfigQuery'
 import { normalizeModelKey } from '../lib/model'
 import type { ModelInfo } from '../providers/types'
 
-const EFFORT_SUFFIX = /^(.*)\[(low|medium|high|xhigh|max)\]$/
+const EFFORT_SUFFIX = /^(.*)\[(low|medium|high|xhigh|max|persistent)\]$/
 
 /** Codex advertises each model/effort pair as a model ID. Keep the base model
  *  visible while effort is selected through the slider embedded in the model
