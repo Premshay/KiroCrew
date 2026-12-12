@@ -17,6 +17,8 @@ from kiro_crew.platform.tool_names import _ALL_BUILTINS_REFS, canonical_kiro_cli
 
 __all__ = [
     "CLAUDE_WORKER_BUILTINS_BY_KIRO_TOOL",
+    "CLAUDE_WORKER_KEPT_BUILTINS",
+    "claude_agent_builtin_tools",
     "claude_agent_denied_builtin_tools",
     "claude_mcp_server_rule",
     "claude_worker_denied_builtin_tools",
@@ -46,6 +48,10 @@ CLAUDE_WORKER_BUILTINS_BY_KIRO_TOOL: dict[str, tuple[str, ...]] = {
     "fs_write": ("Write", "Edit", "MultiEdit", "NotebookEdit"),
     "execute_bash": ("Bash", "Monitor", "PowerShell", "TaskStop"),
 }
+
+#: Built-ins an allowlisted session keeps whatever its spec grants: ``ToolSearch``
+#: loads the MCP tools claude defers. Read only by :func:`claude_agent_builtin_tools`.
+CLAUDE_WORKER_KEPT_BUILTINS: tuple[str, ...] = ("ToolSearch",)
 
 
 def excluded_builtin_rows(ref: str) -> tuple[str, ...]:
@@ -103,3 +109,34 @@ def claude_agent_denied_builtin_tools(tools: object) -> tuple[str, ...] | None:
         if tool not in kept
     )
     return tuple(dict.fromkeys(denied)) or None
+
+
+def claude_agent_builtin_tools(tools: object) -> tuple[str, ...] | None:
+    """The claude built-ins a named agent whose spec ``tools`` is *tools* keeps, or ``None``.
+
+    Upstream's allowlist form. The fork sends Claude a deny list
+    (:func:`claude_agent_denied_builtin_tools`); this form is used only where an
+    allowlist is required: a run that requires ``tools_allowlist``
+    (``client_claude_session._bound_required_run_tools``) and the check of its
+    envelope (``required_harness.check_claude_session``).
+
+    ``None`` when the value limits no built-in: a missing or non-list value, ``[]``
+    (the zero-tool session, which keeps none), a list with no string entry, one
+    with an entry that grants every built-in (``*``, ``@builtin``, ``@builtin/``,
+    ``@builtin/*``), or one that grants every row. Otherwise every listed built-in
+    of the rows the list grants, then :data:`CLAUDE_WORKER_KEPT_BUILTINS`. An entry
+    no row covers (``@server``, ``use_aws``) grants no built-in.
+    """
+    entries = [t.strip() for t in tools if isinstance(t, str)] if isinstance(tools, list) else []
+    if not entries or any(t == "*" or t in _ALL_BUILTINS_REFS for t in entries):
+        return None
+    granted = {row for entry in entries for row in excluded_builtin_rows(entry)}
+    if granted >= CLAUDE_WORKER_BUILTINS_BY_KIRO_TOOL.keys():
+        return None
+    kept = (
+        tool
+        for row, row_tools in CLAUDE_WORKER_BUILTINS_BY_KIRO_TOOL.items()
+        if row in granted
+        for tool in (*row_tools, *_AGENT_GRANT_EXTRAS.get(row, ()))
+    )
+    return tuple(dict.fromkeys((*kept, *CLAUDE_WORKER_KEPT_BUILTINS)))

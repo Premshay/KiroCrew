@@ -212,6 +212,22 @@ class TestTheEnvelopeSeam:
         meta = ccs._harness_session_meta(client, [{"name": "probe"}])
         assert meta["claudeCode"]["options"] == STRICT
 
+    def test_the_fork_deny_list_envelope_gets_the_allowlist_a_required_run_needs(self):
+        """The fork sends ``disallowedTools``; a required run's envelope also lists its
+        built-ins in ``tools``, so the claim can pass (``_bound_required_run_tools``)."""
+        rh.note_session_pick(KEY, PICK)
+        deny_only = {"strictMcpConfig": True, "disallowedTools": ["Bash", "Write"]}
+        spec = {**BOUNDED, "tools": ["@probe", "fs_read"]}
+        meta = ccs._harness_session_meta(_client(options=deny_only, spec=spec), [{"name": "probe"}])
+        options = meta["claudeCode"]["options"]
+        assert options["tools"] == ["Read", "Glob", "ToolSearch"]
+        assert options["disallowedTools"] == ["Bash", "Write"]
+
+    def test_an_unmarked_session_keeps_the_deny_list_alone(self):
+        deny_only = {"disallowedTools": ["Bash"]}
+        meta = ccs._harness_session_meta(_client(options=deny_only), [{"name": "probe"}])
+        assert meta["claudeCode"]["options"] == deny_only
+
     def test_a_marked_session_without_strict_mcp_config_is_stopped_before_session_new(self):
         rh.note_session_pick(KEY, PICK)
         client = _client(options={"tools": ["ToolSearch"]})

@@ -1538,6 +1538,9 @@ def _harness_session_meta(self: ClaudeAcpClient, mcp_servers: Any) -> dict[str, 
     if mcp_servers and _claude_read_only_code_worker(self) and _claude_code_mode_requested(self):
         raise AcpError("Claude Code Mode workers cannot mount MCP tools.")
     meta = self._claude_session_meta()
+    _bound_required_run_tools(
+        getattr(self, "_session_key", "") or "", getattr(self, "_session_agent_spec", None), meta
+    )
     if getattr(self, "_agent_version_read", False):
         version = getattr(self, "_agent_version", "") or ""
     else:
@@ -1551,6 +1554,33 @@ def _harness_session_meta(self: ClaudeAcpClient, mcp_servers: Any) -> dict[str, 
         getattr(self, "_claude_code_pinned", "") or "",
     )
     return meta
+
+
+def _bound_required_run_tools(session_key: str, spec: Any, meta: dict[str, Any]) -> None:
+    """Give a run that requires ``tools_allowlist`` its built-ins as an allowlist.
+
+    The fork limits Claude's built-ins with ``disallowedTools`` and leaves Claude Code
+    the rest of its preset. A required run's claim is that the envelope lists the
+    built-ins it may use (``required_harness.check_claude_session``), so only that
+    session's ``tools`` option is set to the spec's allowlist
+    (``claude_agent_builtin_tools``). An envelope that already sets ``tools`` (a
+    zero-tool or Side Chat session) is left as built; a spec that limits nothing is
+    left for the check to refuse.
+    """
+    from kiro_crew import required_harness
+    from kiro_crew.agent_sdk.claude_worker_tools import claude_agent_builtin_tools
+
+    pick = required_harness.session_pick(session_key)
+    if pick is None or "tools_allowlist" not in pick.require or not isinstance(spec, dict):
+        return
+    claude_code = meta.get("claudeCode")
+    options = claude_code.get("options") if isinstance(claude_code, dict) else None
+    if not isinstance(options, dict) or "tools" in options:
+        return
+    tools = spec.get("tools")
+    kept = () if tools == [] else claude_agent_builtin_tools(tools)
+    if kept is not None:
+        options["tools"] = list(kept)
 
 
 def _check_claude_required_run(
