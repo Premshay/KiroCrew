@@ -35,7 +35,6 @@ import dashboardReducer from '../store/dashboardSlice'
 import chatReducer from '../store/chatSlice'
 import notificationsReducer from '../store/notificationsSlice'
 import type { CapabilityRow, CapabilityView, CapabilityPreview } from '../api/crewCapabilities'
-import { i18nT } from '../i18n/t'
 import { ApiError } from '../api/apiError'
 
 /* Render framer-motion elements as plain DOM (same rationale as the sibling
