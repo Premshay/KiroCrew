@@ -352,6 +352,18 @@ class TestAdvertisedTiers:
         ]
         assert self._tiers("deepseek") == {"top": pro, "large": pro, "small": flash, "mini": flash}
 
+    def test_codex_persistent_is_excluded_even_without_another_effort(self):
+        tiers = REAL_ADVERTISED_TIERS(
+            "codex",
+            [
+                "gpt-6.3-astra[persistent]",
+                "gpt-6.3-astra[high]",
+                "gpt-6.2-astra[persistent]",
+                "gpt-6-astra[medium]",
+            ],
+        )
+        assert tiers["top"] == ["gpt-6.3-astra[high]", "gpt-6-astra[medium]"]
+
     def test_a_vendor_without_families_has_none(self):
         assert self._tiers("local") == {}
 

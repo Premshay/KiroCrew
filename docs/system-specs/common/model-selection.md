@@ -1074,6 +1074,8 @@ its own once the cache refreshes with a list that carries it.
   chooses an override. Picking a model stores the base ID; the backend's existing
   effort reapply path keeps a slot override in force. Other backends' model IDs,
   including Claude window suffixes such as `[1m]`, remain intact.
+  Codex Persistent is an explicit effort choice on models that advertise it.
+  The automatic turn router skips tier mappings that name `[persistent]`.
 - `dashboard.model_picker_hidden_models` is a presentation preference over that
   advertised set. It filters only the interactive ChatPage and ChatPane pickers;
   `auto` and each slot's active model remain visible. Settings defaults, role and
