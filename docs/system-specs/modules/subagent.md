@@ -6458,8 +6458,8 @@ The mechanism is one extra window plus one env value, applied at three seams:
   logs a warning naming the resolved index path and the session starts, as a resume
   did before the index existed (except the cache-refused case above, whose owner row
   must land); after a gateway restart the key may rejoin its own earlier
-  tree, never another key's. A resume
-  (`resume_sid` set, persistent memory only) reads the binding with `agent_scratch_trees.recorded_tree` and
+  tree, never another key's. A resume or a native rewind fork
+  (persistent memory only) reads the binding with `agent_scratch_trees.recorded_tree` and
   passes it as `shared_scratch` only after an ownership check
   (`session_allocation_parts.scratch_ownership._recorded_tree_of_own_session_tree`); the
   in-process cache is optional for restart durability. The check places every key bound to

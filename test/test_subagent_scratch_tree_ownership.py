@@ -82,6 +82,33 @@ class TestAResumeNeverRemountsAnotherTreesDirectory:
             await mgr.close_all()
         assert factory.call_args.kwargs["shared_scratch"] == tree
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("same_tree", [True, False])
+    async def test_native_fork_uses_the_same_ownership_check_as_a_resume(
+        self, scratch_root: Path, monkeypatch, same_tree: bool
+    ) -> None:
+        from kiro_crew.acp import chat_runtime_sharing
+
+        key, other = "dashboard:fork", "dashboard:other"
+        monkeypatch.setattr(
+            chat_runtime_sharing,
+            "_tree_placement_reader",
+            lambda owner: (key if same_tree else owner, True),
+        )
+        scratch_root.mkdir(parents=True)
+        tree = scratch_root / "dashboard-fork-abcdef01"
+        tree.mkdir()
+        for owner in (key, other):
+            assert trees.record_tree(owner, tree)
+        trees._TREE_INDEX_LIVE.clear()
+        mgr, factory = self._manager("", None)
+        mgr._session_map.get_native_fork.return_value = ("source-sid", "message-id")
+        try:
+            await mgr.get_or_create(key, agent="kirocrew")
+        finally:
+            await mgr.close_all()
+        assert factory.call_args.kwargs.get("shared_scratch") == (tree if same_tree else None)
+
     def _real_reader(
         self, monkeypatch, slots: dict[str, str], saved: dict[str, str] | None = None
     ) -> None:

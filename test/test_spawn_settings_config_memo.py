@@ -304,12 +304,12 @@ def test_a_replaced_loader_is_asked_on_every_call(data_home, monkeypatch):
 
 def test_a_load_that_raises_keeps_each_fallback_on_every_call(data_home, monkeypatch):
     _warm(data_home)
+    manager, info = _placement()
 
     def broken(cls):
         raise RuntimeError("made-up unreadable config")
 
     monkeypatch.setattr("kiro_crew.config.loader.KiroCrewConfig.load", classmethod(broken))
-    manager, info = _placement()
     for _ in range(2):
         assert _shares(manager, info) == (False, "config unreadable")
         assert _subagent_default_model() == ""

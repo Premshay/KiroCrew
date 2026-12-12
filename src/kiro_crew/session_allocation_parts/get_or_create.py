@@ -843,14 +843,14 @@ async def _get_or_create_impl(
 
     from kiro_crew.session_capabilities import prepare_runtime
 
-    # MERGE-REVIEW: Keep native-fork lookup on the common scratch index.
+    # A native fork rejoins scratch only under the same ownership rule as a resume.
     if (
         memory_mode == "persistent"
         and not resume_sid
         and native_fork
         and extra_factory_kwargs.get("shared_scratch") is None
     ):
-        tree = await asyncio.to_thread(agent_scratch_trees.recorded_tree, key)
+        tree = await _recorded_tree_of_own_session_tree(key, self._deps.logger)
         if tree is not None:
             extra_factory_kwargs["shared_scratch"] = tree
 

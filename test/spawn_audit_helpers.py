@@ -11,11 +11,6 @@ from __future__ import annotations
 
 BENIGN_PACKAGE_SPAWNS: frozenset[str] = frozenset(
     {
-        # Typed acceptance handlers build read-only `gh pr checks/view` argv.
-        # The work item supplies a numeric PR and repository, never a binary,
-        # shell body or cwd. gh needs the operator's existing forge login.
-        "work_acceptance.py::_run",
-        "work_acceptance.py::_pr_is_draft",
         # boxd lifecycle: resolved operator CLI, fixed machine verbs, validated
         # generated names, saved snapshot/CPU and retention duration; no shell or
         # agent cwd, stdin DEVNULL. Needs the host login.

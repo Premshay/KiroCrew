@@ -228,6 +228,9 @@ _PREEXEC_TOKENS = (
 # ``BENIGN_SPAWNS``.
 PREEXEC_EXEMPT: frozenset[str] = frozenset(
     {
+        # The operator's configured agy executable gets only the fixed `models`
+        # probe; it does not run an agent-supplied command or repository.
+        "decisions/points/spawn_route.py::_run_agy_models",
         # Applies the SAME limits post-exec instead of post-fork. This spawn
         # already prepends the immutable process-group supervisor
         # (`python -I -c <supervisor>`), so it hands the resolved rlimits to that

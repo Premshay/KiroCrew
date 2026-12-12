@@ -3710,8 +3710,10 @@ runtime notices, is an assistant row carrying one, rewind leaves a `native_fork`
 request (`{sid, message_id}`) on the session-map entry. The next cold start sends
 `session/fork` for the discarded sid cut at that message and restores the fork
 like any resume, so the retained history keeps its tool calls and results instead
-of being rebuilt as text. The discarded suffix stays excluded, because the fork
-copies nothing after the fork point, and the source session is left untouched.
+of being rebuilt as text. Its recorded scratch directory is rejoined only after
+the same session-tree ownership check used for a resume. The discarded suffix
+stays excluded, because the fork copies nothing after the fork point, and the
+source session is left untouched.
 Any write or clear of the entry's `sid` drops a pending request, so a reset
 issued before the cold start wins. A backend outside
 `ACP_BACKENDS_FORK_AT_MESSAGE`, an adapter below

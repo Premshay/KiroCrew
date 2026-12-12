@@ -161,6 +161,8 @@ class TestAResumedKeyRejoinsItsTree:
         mgr._session_map.get = MagicMock(return_value=resume_sid or None)
         mgr._session_map.get_cwd = MagicMock(return_value="")
         mgr._session_map.get_provider = MagicMock(return_value="acp")
+        mgr._session_map.consume_seat_switch.return_value = False
+        mgr._session_map.get_native_fork.return_value = None
         return mgr, factory
 
     @pytest.mark.asyncio
@@ -349,11 +351,11 @@ class TestAResumedKeyRejoinsItsTree:
             await mgr.close_all()
         joined = [p for kw, p in made if kw.get("shared_scratch") == tree]
         assert joined and joined[-1].cwd == str(work)
-        joined[-1].client.set_resume_session_id.assert_called_once_with("sid-1")
+        joined[-1].set_resume_session_id.assert_called_once_with("sid-1")
         last_kwargs, last = made[-1]
         assert last_kwargs.get("shared_scratch") is None
         assert last_kwargs["cwd"] is None
-        last.client.set_resume_session_id.assert_not_called()
+        last.set_resume_session_id.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_a_recorded_tree_gone_on_reread_does_not_load_a_cwd_bound_session_elsewhere(
