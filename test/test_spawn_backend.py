@@ -918,6 +918,42 @@ class TestRun:
         assert decide.await_args.kwargs["start_vendor"] == "codex"
         assert "backend_override" not in captured
 
+    def test_pinned_local_agent_skips_spawn_route(self, monkeypatch):
+        from kiro_crew.decisions.points import spawn_route
+
+        decide = AsyncMock(
+            return_value={"refused": "no route: local: window too small (agent, subagent)"}
+        )
+        monkeypatch.setattr(spawn_route, "routed_spawn", decide)
+        captured, _ = _run(
+            "claude",
+            delegation={spawn_route.INHERITED_BACKEND: "true"},
+            agent="crew-local-qwen4",
+        )
+        decide.assert_not_awaited()
+        assert "backend_override" not in captured
+        assert "model" not in captured
+
+    def test_generic_agent_mapped_to_local_still_routes_cross_vendor(self, monkeypatch):
+        from kiro_crew.decisions.points import spawn_route
+
+        monkeypatch.setattr(
+            spawn_route, "vendor_of_seat", lambda name, model="": "local" if name == "kirocrew-lite" else ""
+        )
+        decide = AsyncMock(
+            return_value={
+                "backend": "codex",
+                "native_backend": "codex",
+                "vendor": "codex",
+                "model": "gpt-test",
+            }
+        )
+        monkeypatch.setattr(spawn_route, "routed_spawn", decide)
+        captured, _ = _run(None, agent="kirocrew-lite")
+        assert decide.await_args.kwargs["cross_vendor"] is True
+        assert decide.await_args.kwargs["start_vendor"] == "local"
+        assert captured["backend_override"] == "codex"
+
     def test_missing_fallback_cannot_start_the_gateway_default(self, monkeypatch):
         from kiro_crew.decisions.points import spawn_route
 

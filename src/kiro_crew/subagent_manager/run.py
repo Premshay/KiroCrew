@@ -274,6 +274,9 @@ class RunEventCoordinator(ManagerComponent):
             elif info.agent:
                 start_vendor = await asyncio.to_thread(_spawn_route.vendor_of_seat, agent)
                 start_vendor = start_vendor or None
+                if start_vendor == "local" and not cross_vendor:
+                    # The caller picked a managed local role. Its seat selects the model.
+                    return None
             elif info.crew:
                 start_vendor = await asyncio.to_thread(_spawn_route.vendor_of_seat, info.crew)
                 start_vendor = start_vendor or None
