@@ -397,9 +397,40 @@ async def run_bg_oneliner(
         return strip_steering_markers(text)
 
     async def _run(model_to_use: str | None) -> str:
-        if timeout is not None:
+        if timeout is None:
+            return await _drive(model_to_use)
+        cancel_owned_turn = getattr(type(session), "cancel_owned_turn", None)
+        if not callable(cancel_owned_turn):
             return await asyncio.wait_for(_drive(model_to_use), timeout)
-        return await _drive(model_to_use)
+
+        # Keep the provider reader alive for the native cancel. Once the reader
+        # unwinds, the direct ACP client can no longer see its prompt as active.
+        turn = asyncio.create_task(_drive(model_to_use))
+        try:
+            await asyncio.wait((turn,), timeout=timeout)
+            if turn.done():
+                return turn.result()
+            try:
+                async with asyncio.timeout(2.0):
+                    outcome = await cancel_owned_turn(session, turn)
+            except Exception:
+                logger.warning(
+                    "Background deadline could not cancel the provider turn: %s",
+                    sel_source,
+                    exc_info=True,
+                )
+            else:
+                if outcome in ("timeout", "error"):
+                    logger.warning(
+                        "Background deadline cancel was not acknowledged: %s (%s)",
+                        sel_source,
+                        outcome,
+                    )
+            raise TimeoutError
+        finally:
+            if not turn.done():
+                turn.cancel()
+            await asyncio.gather(turn, return_exceptions=True)
 
     # Set when this turn (or its one fallback retry) was refused as too long for
     # the model's window; the recycle in the teardown below then forces a fresh

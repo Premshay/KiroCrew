@@ -301,6 +301,7 @@ class _ProviderBgSession:
     def __init__(self, sess: _BackgroundSessionEntry) -> None:
         self._sess = sess
         self._sem_held = False
+        self._turn_owner: asyncio.Task[Any] | None = None
         #: The provider's billing stats as this handle's latest turn found them on
         #: taking the permit, as a 1-tuple; empty while that turn still waits. The
         #: caller's own snapshot can predate another caller's turn run in between.
@@ -328,8 +329,15 @@ class _ProviderBgSession:
 
     def _release(self) -> None:
         if self._sem_held:
+            self._turn_owner = None
             self._sem_held = False
             self._sess.semaphore.release()
+
+    async def cancel_owned_turn(self, owner: asyncio.Task[Any]) -> str | None:
+        """Cancel a deadline's exact turn while its provider reader is still live."""
+        if self._turn_owner is not owner:
+            return None
+        return await self._sess.provider.cancel(wait_ack_timeout=1.0)
 
     async def prompt(
         self,
@@ -346,8 +354,9 @@ class _ProviderBgSession:
         self.stats_at_permit = ()
         await self._sess.semaphore.acquire()
         self._sem_held = True
-        self.stats_at_permit = (_billing_stats(self),)
+        self._turn_owner = asyncio.current_task()
         try:
+            self.stats_at_permit = (_billing_stats(self),)
             # A handle can outlive a tightening, so each turn checks once it holds the permit.
             if self.looser_than_configured():
                 raise RuntimeError(

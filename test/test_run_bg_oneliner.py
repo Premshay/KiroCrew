@@ -27,6 +27,8 @@ from kiro_crew.acp.types import (
 )
 from kiro_crew.image_refs import strip_image_refs
 from kiro_crew.llm_helpers import run_bg_oneliner
+from kiro_crew.llm_helpers_parts import background_turns
+from kiro_crew.session_background import _ProviderBgSession
 
 #: These tests start background helper turns, which are skipped while the host's
 #: memory posture is critical (see ``ample_host_free_memory``).
@@ -718,6 +720,56 @@ class _CutSession(_FakeSession):
         if self._open:
             self._open = False
             self.last_prompt_stats.credits += self._late_credits
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("waiting_for_permit", [False, True])
+async def test_provider_backed_deadline_cancels_only_its_active_turn(waiting_for_permit):
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+    permit = asyncio.BoundedSemaphore(1)
+    cancellations = []
+
+    class Provider:
+        async def stream(self, _prompt, *, allow_image):
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                stopped.set()
+            yield  # pragma: no cover - the backend stays silent
+
+        async def cancel(self, *, wait_ack_timeout):
+            cancellations.append((permit.locked(), stopped.is_set()))
+            return "acked"
+
+    class Deadline:
+        # Trigger the deadline from the send signal, without a wall-clock race.
+        def __getattr__(self, name):
+            return getattr(asyncio, name)
+
+        async def wait(self, tasks, *, timeout):
+            if not waiting_for_permit:
+                await started.wait()
+            return set(), set(tasks)
+
+        async def wait_for(self, awaitable, timeout):
+            task = asyncio.create_task(awaitable)
+            await self.wait((task,), timeout=timeout)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            raise TimeoutError
+
+    if waiting_for_permit:
+        await permit.acquire()
+    session = _ProviderBgSession(SimpleNamespace(provider=Provider(), semaphore=permit))
+    with patch.object(background_turns, "asyncio", Deadline()):
+        with pytest.raises(TimeoutError):
+            await run_bg_oneliner(_FakeSessions(session), "summary", timeout=60)
+
+    assert permit.locked() is waiting_for_permit
+    assert started.is_set() is not waiting_for_permit
+    assert cancellations == ([] if waiting_for_permit else [(True, False)])
 
 
 @pytest.mark.asyncio

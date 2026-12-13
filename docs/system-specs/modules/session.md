@@ -3419,7 +3419,11 @@ and never the harness.
   message and its provider-identity check re-acquires the key; the worker calls it
   in `reset()` before a reuse and cold-starts when it returns True.
 - **The background helpers.** The provider-backed `_bg` session takes its permit
-  directly, so `recycle_background` claims it with `refuse_looser_tier=False` and
+  directly. A one-liner that reaches its deadline asks the provider to cancel
+  while the turn's reader is still running. It checks that the exact timed-out
+  task holds the permit before sending the cancel. It then unwinds the reader
+  and releases the permit, even if the bounded cancel attempt fails.
+  `recycle_background` claims the session with `refuse_looser_tier=False` and
   replaces it in place, a looser spawn tier being its first recycle reason.
   `_provider_backed_bg_session` runs that recycle before it hands out a handle on
   a looser entry, so a running turn finishes on the old process and the next one
