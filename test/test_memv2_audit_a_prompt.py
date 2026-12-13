@@ -25,17 +25,8 @@ env = _essential_env
 
 
 def _inner_client():
-    """Inner AcpClient mock that matches the handlers ``_run_chat`` registers.
-
-    ``set_claude_autonomous_turn_handler`` is ``async def`` on the fork's
-    ``AcpClient`` and ``_run_chat`` awaits it; awaiting a bare ``Mock`` child
-    raises before the prompt is ever sent. ``set_claude_idle_handler`` is sync.
-    """
-    return Mock(
-        pop_pending_oauth_requests=Mock(return_value=[]),
-        set_claude_autonomous_turn_handler=AsyncMock(),
-        set_claude_idle_handler=Mock(),
-    )
+    """Inner AcpClient mock with the one method ``_run_chat`` reads off it."""
+    return Mock(pop_pending_oauth_requests=Mock(return_value=[]))
 
 
 def builder(tmp_path, log=None):

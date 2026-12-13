@@ -14,17 +14,18 @@ import logging
 import time
 from collections import OrderedDict, deque
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, ClassVar
+from typing import TYPE_CHECKING, Any, Callable, ClassVar
 
 from kiro_crew.acp import batch_guard
 from kiro_crew.acp import client_antigravity as _client_antigravity
-from kiro_crew.acp import client_claude_reader as _client_claude_reader
+from kiro_crew.acp import client_claude_tasks as _client_claude_tasks
 from kiro_crew.acp import client_copilot as _client_copilot
 from kiro_crew.acp import client_elicitation as _client_elicitation
 from kiro_crew.acp import client_lifecycle as _client_lifecycle
 from kiro_crew.acp import client_mcp_array as _client_mcp_array
 from kiro_crew.acp import client_model_selection as _client_model_selection
 from kiro_crew.acp import client_native_children as _client_native_children
+from kiro_crew.acp import client_new_conversation_base as _client_new_conversation_base
 from kiro_crew.acp import client_permissions as _client_permissions
 from kiro_crew.acp import client_provider_children as _client_provider_children
 from kiro_crew.acp import client_spawn_env as _client_spawn_env
@@ -41,7 +42,6 @@ from kiro_crew.acp._dispatch import (
     NativeCompactionStates,
     SessionNoticeState,
 )
-from kiro_crew.acp.client_claude_reader import ClaudeAutonomousTurn
 from kiro_crew.acp.client_model_selection import ACP_EFFORT_CONFIG_IDS, acp_config_option
 from kiro_crew.acp.client_permissions import _scrub_observed
 from kiro_crew.acp.client_start import CLIENT_NAME
@@ -85,7 +85,6 @@ from kiro_crew.acp.types import (
     model_registry_namespace,
 )
 from kiro_crew.agent import DerivedSpecSnapshot
-from kiro_crew.agent_sdk.backends import POLICY_ID_BY_BACKEND
 from kiro_crew.agent_sdk.capabilities import capabilities_for
 from kiro_crew.config.paths import KEYLESS_WORK_DIR_NAME, config_dir
 from kiro_crew.mcp_gateway.claim import mint_stub_session_token
@@ -156,25 +155,7 @@ class AcpClient:
         declared = effort_config_option_id(self.backend)
         return (declared, *(item for item in ACP_EFFORT_CONFIG_IDS if item != declared))
 
-    set_claude_autonomous_turn_handler = _client_claude_reader.set_claude_autonomous_turn_handler
-    set_claude_idle_handler = _client_claude_reader.set_claude_idle_handler
-    _claude_autonomous_owner = _client_claude_reader._claude_autonomous_owner
-    _discard_claude_autonomous_delivery = _client_claude_reader._discard_claude_autonomous_delivery
-    _start_claude_reader = _client_claude_reader._start_claude_reader
-    _claude_reader_loop = _client_claude_reader._claude_reader_loop
-    _route_claude_frame = _client_claude_reader._route_claude_frame
-    _emit_claude_idle_frame = _client_claude_reader._emit_claude_idle_frame
-    _flush_claude_idle_text = _client_claude_reader._flush_claude_idle_text
-    _handle_claude_sdk_message = _client_claude_reader._handle_claude_sdk_message
-    _track_claude_background_task = _client_claude_reader._track_claude_background_task
-    _collect_claude_autonomous_frame = _client_claude_reader._collect_claude_autonomous_frame
-    _deliver_claude_autonomous_turn = _client_claude_reader._deliver_claude_autonomous_turn
-    _flush_pending_claude_autonomous_turns = (
-        _client_claude_reader._flush_pending_claude_autonomous_turns
-    )
-    _queue_pending_claude_autonomous_turn = (
-        _client_claude_reader._queue_pending_claude_autonomous_turn
-    )
+    _track_claude_background_task = _client_claude_tasks._track_claude_background_task
     _provider_child_label = staticmethod(_client_provider_children._provider_child_label)
     _provider_child_id = staticmethod(_client_provider_children._provider_child_id)
     _extract_provider_child_activity = _client_provider_children._extract_provider_child_activity
@@ -204,6 +185,7 @@ class AcpClient:
     _session_mcp_excludes_local: bool
     _session_mcp_inline_settings: dict[str, Any] | None
     _stdin_lock: asyncio.Lock
+    _steering_request_text_map: dict[int, tuple[int, str]]
     _steering_waiter_map: dict[int, asyncio.Future[Any]]
     _unanswered_steering_id_set: set[int]
     _windows_tree_cleanup_failed: bool
@@ -431,6 +413,12 @@ class AcpClient:
         # their per-tool rule in force (``SessionProjection.unhonoured_servers``). No
         # member mount may re-add one, whatever the backend's PerToolDeny says.
         self._session_mcp_unhonoured: frozenset[str] = frozenset()
+        # ``(server, reason code)`` for each spec server the array leaves out, recorded
+        # on the MCP report by ``_begin_session_report``. Cleared on reset with the array.
+        self._mcp_withheld: tuple[tuple[str, str], ...] = ()
+        # The servers of an array withheld whole because the worker's settings lag its
+        # spec, recorded as failed by ``_begin_session_report``. Cleared with the array.
+        self._mcp_lag_dropped: tuple[PrunedServer, ...] = ()
         # Tool ids the projection asks the harness itself to deny
         # (``SessionProjection.harness_deny_rules``), seeded by the opencode routing.
         self._session_harness_deny_rules: tuple[str, ...] = ()
@@ -575,30 +563,7 @@ class AcpClient:
         self._next_id = 1
         self._buffer: deque[JsonRpcMessage] = deque(maxlen=100)
         self._mcp_notifications: list[JsonRpcMessage] = []
-        # Claude needs one permanent stdout owner so work arriving between
-        # prompts is routed immediately instead of being attached to the next turn.
-        self._claude_reader_task: asyncio.Task[None] | None = None
-        self._claude_inbox: asyncio.Queue[JsonRpcMessage | BaseException] | None = None
-        self._claude_autonomous_origin: str | None = None
-        self._claude_autonomous_text: list[str] = []
-        self._claude_autonomous_timestamp = ""
-        self._claude_autonomous_message_id = ""
-        self._claude_autonomous_session_key = ""
-        self._claude_autonomous_handler: (
-            Callable[[ClaudeAutonomousTurn], Awaitable[None]] | None
-        ) = None
-        self._claude_autonomous_handler_owner = ""
-        self._pending_claude_autonomous_turns: deque[ClaudeAutonomousTurn] = deque()
-        self._claude_dispatch_depth = 0
-        # Set when Claude folds an autonomous message into the live turn; the
-        # next reply text then opens a new paragraph instead of continuing the
-        # sentence the previous message ended on.
-        self._claude_folded_message_break = False
-        self._claude_idle_handler: Callable[[AcpEvent], Awaitable[None]] | None = None
-        self._claude_idle_text: list[str] = []
-        # The native id of the message the idle text belongs to; an edit rewind
-        # forks the native session at it.
-        self._claude_idle_message_id = ""
+        # Claude Code background task ids still running (``client_claude_tasks``).
         self._claude_live_background_tasks: set[str] = set()
         self._session_activity_at: float | None = None
         # What THIS session's MCP servers reported at init. The frames arrive
@@ -1353,15 +1318,6 @@ class AcpClient:
         class forks nothing, so the caller starts a fresh session."""
         return None
 
-    async def new_conversation(self) -> None:
-        """Replace this session with a fresh one on the same process. This class has
-        no such reset: its sessions are reset by kill and respawn."""
-        backend = POLICY_ID_BY_BACKEND.get(self.backend, self.backend)
-        raise NotImplementedError(
-            f"the {backend!r} backend has no fresh-conversation reset on its live "
-            "process; it is reset by kill and respawn"
-        )
-
     async def confirm_member_projection(self) -> None:
         """Confirm the projection this session consumed. Blocking.
 
@@ -1641,11 +1597,13 @@ class AcpClient:
     ensure_ready = _client_start.ensure_ready
     _harness_read_back = _client_start._harness_read_back
     _adapter_session_mcp_servers = _client_start._adapter_session_mcp_servers
+    # A fresh conversation on the live process: ``kiro_crew.acp.client_new_conversation_base``.
+    new_conversation = _client_new_conversation_base.new_conversation
     # Run an ``AcpClient`` prompt turn and dispatch the frames it reads: ``kiro_crew.acp.client_turn``.
     _process_message = _client_turn._process_message
     _defer_mimocode_shell_permission = _client_turn._defer_mimocode_shell_permission
     _prompt_loop = _client_turn._prompt_loop
-    _consult_liveness_model_wait = _client_turn._consult_liveness_model_wait
+    _consult_liveness_model_wait = _client_lifecycle._consult_liveness_model_wait
     send_message = _client_turn.send_message
     send_message_stream = _client_turn.send_message_stream
     stream_events = _client_turn.stream_events
@@ -1683,6 +1641,7 @@ class AcpClient:
     steer = _client_turn_control.steer
     _steering_request_ready = _client_turn_control._steering_request_ready
     _steering_waiters = _client_turn_control._steering_waiters
+    _steering_request_texts = _client_turn_control._steering_request_texts
     _unanswered_steering_ids = _client_turn_control._unanswered_steering_ids
     _settle_steering_answer = _client_turn_control._settle_steering_answer
     _steer_via_steering_request = _client_turn_control._steer_via_steering_request
@@ -1825,9 +1784,11 @@ class AcpClient:
         A ``_session/steering`` steer (``ACP_BACKENDS_STEERING_REQUEST``) and a
         concurrent-prompt steer (``ACP_BACKENDS_STEER_CONCURRENT_PROMPT``) are
         reported consumed only when their turn ends cleanly, so a cancelled or
-        failed turn leaves them for the caller to queue. goose discards a steer
-        still queued when its run ends, so its accepted steer is reported
-        consumed only on goose's echo, and the caller requeues it otherwise.
+        failed turn leaves them for the caller to queue; a stopped claude turn
+        still reports the steers a model cycle had started on, which claude
+        keeps. goose discards a steer still queued when its run ends, so its
+        accepted steer is reported consumed only on goose's echo, and the caller
+        requeues it otherwise.
         Only the dashboard composer keeps such an entry; kiro-cli's
         ``_session/steer`` keeps every steer delivered into the turn.
         """

@@ -71,6 +71,7 @@ if TYPE_CHECKING:
         _spawning_agents,
         _validate_agent,
         _vet_spawn_governance,
+        acp_error_is_throttle,
         acp_error_is_transient,
         advance_fallback_after_activity,
         advance_fallback_candidate,
@@ -565,7 +566,10 @@ async def _run_inner_impl(
     # Off the loop: the display path resolves the run directory, a realpath that
     # opens every path part on Windows.
     _run_dir = await asyncio.to_thread(agent_dir_for_display, info.id)
-    info.result_path = str(_run_dir / "result.txt")
+    # Only a persistent run writes result.txt, so only it names one: every
+    # reader (the completion, a wave's line, spawn_status) then points at a
+    # file that exists or at none.
+    info.result_path = str(_run_dir / "result.txt") if info.memory_mode == "persistent" else ""
     # This attempt's first text chunk starts the live partial and
     # result.txt afresh, so they hold this attempt's text alone, never
     # glued to an earlier attempt's: until then that partial stays
@@ -799,10 +803,15 @@ async def _run_inner_impl(
         # capacity or throttle error after it moves to the next fallback).
         # TRANSIENT_RETRIES applies only while zero activity was observed
         # (replaying the bare prompt is side-effect-free by definition).
+        # A continue a throttle or capacity error refused before this session got
+        # any event of it is not that ONE attempt when no fallback takes the error:
+        # it is sent again after a wait on the scope (below), as the dashboard's
+        # continue turn refused before its first token is sent again.
         # PARITY NOTE: this ladder and chat_runner's are two copies with
         # intentionally identical semantics — a fix to either's activity
         # predicate or budget rules must be mirrored in the other.
         post_activity_attempts = 0
+        _refused_continue_waits = 0
         # Throttle-exhaustion fallback chain (agent.fallback_model):
         # engaged only once the zero-activity budget above is spent, same
         # trigger as stream_and_collect's Case 2.75 and the dashboard's
@@ -837,6 +846,15 @@ async def _run_inner_impl(
         msg = full_message
         # Whether a native sub-agent of this session reported in: it may have acted.
         _child_activity = False
+
+        async def _counted(events: Any, seen: list[int]) -> Any:
+            # Counted ahead of ``drop_echo``, which holds a chunk that may be the
+            # placeholder and drops it when the stream raises.
+            async for _ev in events:
+                if not _ev.runtime_global:
+                    seen[0] += 1
+                yield _ev
+
         while True:
             usage.begin(client)
             # A new prompt starts with nothing in flight. A call the last
@@ -846,6 +864,7 @@ async def _run_inner_impl(
             _refused_call.clear()
             _person_rejected[0] = False
             _refusal_answered[0] = False
+            _prompt_events = [0]  # events this prompt's stream sent this session
             try:
                 if not use_session_sharing:
                     # Publish the live dedicated PID before every prompt,
@@ -893,9 +912,14 @@ async def _run_inner_impl(
                 _prompt_text_start = len(result_text)
                 # Each prompt's opening alternation placeholder is dropped (``drop_echo``).
                 stream = drop_echo(
-                    client.stream(_prompt)
-                    if prompt_timeout is None
-                    else client.stream(_prompt, timeout=prompt_timeout)
+                    _counted(
+                        (
+                            client.stream(_prompt)
+                            if prompt_timeout is None
+                            else client.stream(_prompt, timeout=prompt_timeout)
+                        ),
+                        _prompt_events,
+                    )
                 )
                 async for _ev in stream:
                     if not _ev.runtime_global:
@@ -1091,13 +1115,29 @@ async def _run_inner_impl(
                 # below (event, audit record), never the coordinator: this error's scope
                 # is the primary's, which the session has just left.
                 _swapped = _had_activity and post_activity_attempts >= 1
+                _rewait = False
                 if _swapped:
-                    if not await advance_fallback_after_activity(
+                    if await advance_fallback_after_activity(
                         client, _fb_state, exc, surface="subagent", log_suffix=f", id={info.id}"
                     ):
+                        post_activity_attempts = 0
+                        await _record_fallback_model()
+                    # A continue a throttle or capacity error refused before it delivered
+                    # any event, with no fallback taking the error: on the primary it waits
+                    # on the scope and is sent again, at most TRANSIENT_RETRIES times.
+                    elif (
+                        msg == _TRANSIENT_CONTINUE_MSG
+                        and _prompt_events[0] == 0
+                        and not _fb_state.walked
+                        and _refused_continue_waits < TRANSIENT_RETRIES
+                        and (
+                            acp_error_is_throttle(exc)
+                            or getattr(exc, "model_unavailable", False) is True
+                        )
+                    ):
+                        _rewait = True
+                    else:
                         raise
-                    post_activity_attempts = 0
-                    await _record_fallback_model()
                 # A failure an adapter recognises as a DEPENDENCY condition
                 # (provider throttle, 5xx, connection loss: taskq.dependency)
                 # is not retried here: the run reports it to the per-scope
@@ -1109,18 +1149,34 @@ async def _run_inner_impl(
                 # durable queue, and for a coordinator that cannot hold the
                 # run (``None``). A row another owner holds, a row that ended,
                 # or a store that cannot say stops the run (``False``).
-                _signal = classify_exception(exc) if _dep_coordinator and not _swapped else None
+                _signal = (
+                    classify_exception(exc)
+                    if _dep_coordinator and (_rewait or not _swapped)
+                    else None
+                )
                 if _signal is not None and not _signal.terminal:
                     _parked = await self._manager._yield_for_dependency(info, _signal)
                     if _parked is False:
                         raise
                     if _parked:
+                        if _rewait:
+                            _refused_continue_waits += 1
+                            logger.info(
+                                "Subagent %s: sending again a continue a throttle or capacity "
+                                "error refused before any event (%d/%d)",
+                                info.id,
+                                _refused_continue_waits,
+                                TRANSIENT_RETRIES,
+                            )
                         if _had_activity:
                             post_activity_attempts += 1
                             msg = _TRANSIENT_CONTINUE_MSG
                         else:
                             msg = full_message
                         continue
+                if _rewait:
+                    # Nothing held the run, so the continue it already spent stands.
+                    raise
                 if _had_activity:
                     post_activity_attempts += 1
                 elif attempts >= TRANSIENT_RETRIES:
@@ -1221,6 +1277,7 @@ async def _run_inner_impl(
     )
 
     _refused_text = ""  # what a refusal hop dropped, until a model answers after it
+    _served_read = False  # the first text chunk's read of the served model is done
 
     # The harness the run is on: opencode names a Crew tool only in its title.
     _harness = getattr(getattr(client, "client", None), "backend", None)
@@ -1337,15 +1394,20 @@ async def _run_inner_impl(
             await _send_text(_text.release_at_boundary())
         if event.kind == EVENT_TEXT_CHUNK:
             # The CC/raw provider only learns its served model once the
-            # backend answers the first turn — by the first text chunk that
-            # has happened, so refresh here. Runs once (guarded on a still-
-            # empty value) and stays cheap: covers every downstream exit
-            # path (normal, turn_limit, child-escalation, cancel) without
-            # threading the live client through each. Never overwrites a good
-            # spawn-time read with "".
-            if not info.resolved_model:
-                _live_model = _resolved_model_of(client)
-                if _live_model:
+            # backend answers the first turn, and a KAS start that went on
+            # before its pin was answered reads the engine default at spawn
+            # until the late answer lands (``kas_start_pin``). By the first
+            # text chunk the backend has answered, so the spawn-time read is
+            # checked once here, and again on each chunk while it is still
+            # unknown: covers every downstream exit path (normal,
+            # turn_limit, child-escalation, cancel) without threading the
+            # live client through each. An engine move is left to its own
+            # notice below: the session's field still names the pin after a
+            # turn-scoped hop. Never overwrites a good spawn-time read with "".
+            if not _served_read or not info.resolved_model:
+                _served_read = True
+                _live_model = "" if engine_served_model(client) else _resolved_model_of(client)
+                if _live_model and _live_model != info.resolved_model:
                     info.resolved_model = _live_model
                     # Persist the CC-path refinement so a restart after the
                     # first turn still recovers the served model. Off-loop
@@ -1434,6 +1496,9 @@ async def _run_inner_impl(
                 # backend may surface it ONLY as this request), so the
                 # final segment starts again after it.
                 _final_segment = ""
+                from kiro_crew.subagent_manager.limit_bail import warn_near_turn_limit
+
+                await warn_near_turn_limit(client, turns, turn_limit, log=logger, run_id=info.id)
             else:
                 # Child escalation: counted toward its own volume bound
                 # here; side-effect activity (tool_count) is counted at

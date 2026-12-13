@@ -9,7 +9,7 @@ class binds it by name, so it reads and writes the session's own state on the in
 and a patch of the method on the class or on an instance reaches every caller.
 
 Instance fields written: ``_active_run_id``, ``_active_tool_calls``, ``_between_turn_credits``,
-``_cancelled``, ``_claude_dispatch_depth``, ``_claude_folded_message_break``,
+``_cancelled``,
 ``_codex_compaction_pending``, ``_compaction_failed_at``, ``_compaction_failed_turn``,
 ``_last_stop_reason``, ``_native_child_redactors``, ``_oauth_emitted_servers``,
 ``_observed_tool_calls``, ``_permission_options``, ``_prompt_capabilities``,
@@ -21,9 +21,8 @@ Instance fields written: ``_active_run_id``, ``_active_tool_calls``, ``_between_
 ``_tool_call_unclassified``, ``_tool_dispatched``, ``_turn_done``, ``last_prompt_stats``.
 
 Instance fields read: ``_agent_accepts_image``, ``_batch_window``, ``_buffer``,
-``_claude_idle_handler``, ``_copilot_ambiguous_mcp_calls``, ``_copilot_unmatched_titles``,
-``_engine_fallback``,
-``_last_activity``, ``_liveness_oracle``, ``_model``, ``_permission_gate_events``, ``_pid``,
+``_copilot_ambiguous_mcp_calls``, ``_copilot_unmatched_titles``,
+``_engine_fallback``, ``_last_activity``, ``_model``, ``_permission_gate_events``,
 ``_process``, ``_registered_session``, ``_resolved_model_id``, ``_retryable_stderr_line``,
 ``_sel_settled_tool_calls``, ``_sent_images``, ``_session_id``, ``_session_key``,
 ``_session_notices``, ``_steer_turn``, ``_turn_clock``, ``_turn_lock``.
@@ -71,7 +70,7 @@ from kiro_crew.acp.elicitation import is_elicitation_request
 from kiro_crew.acp.end_token import drop_end_token
 from kiro_crew.acp.engine_fallback import is_v2_model_fallback, normalize_kiro_v2
 from kiro_crew.acp.failure_text_hold import hold_failure_text
-from kiro_crew.acp.liveness import EVIDENCE_SAMPLING, VERDICT_WORKING, consult_offloaded
+from kiro_crew.acp.liveness import EVIDENCE_SAMPLING, VERDICT_WORKING
 from kiro_crew.acp.oauth_offline import with_google_offline_access
 from kiro_crew.acp.prompt_blocks import (
     SentImageLedger,
@@ -123,6 +122,7 @@ from kiro_crew.acp.types import (
     TERMINAL_TOOL_STATUSES,
     AcpEvent,
     JsonRpcMessage,
+    claude_steer_runs,
 )
 from kiro_crew.agent_sdk.backends import (
     ACP_BACKEND_FORBIDDEN_MODES,
@@ -132,7 +132,6 @@ from kiro_crew.agent_sdk.backends import (
     ACP_BACKENDS_RELOAD_DISPOSED_SESSION,
     prompt_command_issue,
 )
-from kiro_crew.executors import subprocess_executor
 from kiro_crew.metrics.chat_runtime_share import record_turn_started
 from kiro_crew.platform.context import redact_log_via_context
 from kiro_crew.security import StreamRedactor, redact_credentials, redact_exfiltration_urls
@@ -406,10 +405,6 @@ async def _prompt_loop(
     # through _prompt_loop), released in the finally — see the __init__
     # comment for the finalization + coverage caveats.
     await self._turn_lock.acquire()
-    handler = self._claude_idle_handler
-    if handler is not None:
-        await self._flush_claude_idle_text(handler)
-    self._claude_dispatch_depth += 1
     try:
         # Retire the liveness state HERE, under the lock, because this is the
         # one point every prompt path funnels through: send_message (via
@@ -775,8 +770,6 @@ async def _prompt_loop(
             finally:
                 parked_total += max(0.0, time.monotonic() - _parked_since)
     finally:
-        self._claude_dispatch_depth = max(0, self._claude_dispatch_depth - 1)
-        self._claude_folded_message_break = False
         self._turn_lock.release()
         # Nothing reads a steer's answer once this loop is gone, so the turn
         # stops taking steers on every exit.
@@ -789,46 +782,6 @@ async def _prompt_loop(
         # escalates to hard kill, the correct outcome for a dead turn.
         if not self._turn_done.is_set():
             self._turn_done.set()
-
-
-async def _consult_liveness_model_wait(self: AcpClient) -> tuple[str, str]:
-    """Liveness verdict for the stale-turn gate, offloaded off the loop.
-
-    The oracle walks ``/proc`` for the backend subprocess subtree — a
-    synchronous filesystem walk that can block on a wedged fd — so it runs
-    on ``subprocess_executor()`` under a bounded timeout, the same treatment
-    the runtime's other /proc probes get. Any failure or timeout degrades to
-    a non-WORKING verdict so the caller falls through to ending the turn
-    (fail toward reaping, never toward hanging).
-
-    Scope, mirroring the shared-runtime oracle this converges onto:
-    - Linux-only evidence. On a host without ``/proc`` the verdict is
-      UNKNOWN → the turn is reaped at the cutoff exactly as before this
-      gate existed, so the change is behavior-preserving off Linux and a
-      strict improvement on the gateway's Linux deploy target.
-    - Subtree-aggregate movement. A busy *unrelated* descendant (e.g. an
-      MCP child polling) can read WORKING even if the model turn itself is
-      wedged with a lost completion frame, extending that turn to the
-      ``_DEFAULT_PROMPT_TIMEOUT`` backstop rather than reaping at 90s. This
-      is an inherent property of the shared ``LivenessOracle`` (the kiro
-      path has it too); tighter per-branch attribution belongs in
-      ``liveness.py``, shared by both callers, not here.
-
-    A timed-out await does not stop its executor thread. The one-outstanding-
-    walk bound, the refused-submission-reads-UNKNOWN contract, and exception
-    retrieval all live in the shared :func:`consult_offloaded` guard.
-    ``_prompt_loop`` retires the tracked future at turn start under
-    ``_turn_lock``, so a walk abandoned by one turn never gates the next (at
-    the cost of one abandoned worker per turn, versus one per silent read
-    before this guard existed).
-    """
-    return await consult_offloaded(
-        self,
-        self._liveness_oracle.check_model_wait,
-        (getattr(self, "_pid", None),),
-        executor_factory=subprocess_executor,
-        log_label="liveness consult",
-    )
 
 
 # ── Public API ──
@@ -1190,6 +1143,7 @@ async def _dispatch_events(
     # turn the agent started do not. Steers accepted into or held for an
     # earlier turn were settled or dropped there.
     self._steers_accepted = []
+    claude_steer_runs(self).reset()
     self._steers_held = []
     self._held_steers_unanswered = set()
     self._held_steers_unsent = set()
@@ -1377,6 +1331,9 @@ async def _dispatch_events(
             session_notice = self._session_notices.accept(msg, self._session_id or "")
             if session_notice is not None:
                 yield session_notice
+            # A cycle result or a running cycle's output of this session's own model
+            # moves the accepted steers on; a child's frame does not (``ClaudeSteerRuns``).
+            claude_steer_runs(self).observe(msg.params, self._session_id or "")
             self._track_usage_update(msg)
             provider_child = self._extract_provider_child_activity(msg)
             self._note_background_launch(msg)

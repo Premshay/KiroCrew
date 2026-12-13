@@ -9,7 +9,7 @@ import asyncio
 import functools
 from typing import TYPE_CHECKING, Any
 
-from kiro_crew.agent_files import is_kirocrew_default_agent
+from kiro_crew.agent_files import is_kirocrew_default_agent, is_owned_agent_name
 from kiro_crew.agent_sdk.backends import ACP_BACKENDS_CREW_ENFORCES_SPEC_TOOLS_SETTINGS
 from kiro_crew.agent_sdk.kas_engine import (
     discards_mcp_oauth,
@@ -977,12 +977,14 @@ async def _notice_unread_steering(
 
     Only a custom agent. Crew can deliver resources through steering, member
     essentials, or a seat's absolute resource paths. The notice excludes files
-    delivered through those paths. An unreadable spec produces no notice.
+    delivered through those paths. An agent Crew writes itself (the team lead, the
+    conductors) is not custom either: its spec is regenerated on every boot, so the
+    person reading the row could not act on it. An unreadable spec produces no notice.
     """
     if not spec_steering_read_nowhere(client):
         return
     agent = session_agent(client, agent)
-    if not agent or is_kirocrew_default_agent(agent):
+    if not agent or is_kirocrew_default_agent(agent) or is_owned_agent_name(agent):
         return
     project = spec_project_dir(client)
     try:
@@ -1247,8 +1249,11 @@ async def _fire(
                 # A policy refused the hook, so it never ran: a gate with no
                 # verdict, which blocks, a spec hook's as much as a Hooks-page
                 # hook's. Log the refusal itself, so it does not read like a hook
-                # that asked to block.
-                injected.append(f"BLOCKED:{r.hook_name}:{r.failure_detail}")
+                # that asked to block. A PreToolUse marker names the gateway (``system``):
+                # the policy is the cause, so the notice names the rule and keeps its
+                # remediation (``_pre_tool_block_hook_name``). Other events keep the name.
+                who = "system" if event == HOOK_EVENT_PRE_TOOL_USE else r.hook_name
+                injected.append(f"BLOCKED:{who}:{r.failure_detail}")
                 logger.warning(
                     "Hook %s refused by policy: %s",
                     r.hook_name,

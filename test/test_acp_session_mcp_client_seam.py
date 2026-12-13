@@ -43,23 +43,14 @@ from kiro_crew.providers.mirrors import registry as mirrors_registry
 from kiro_crew.providers.mirrors.claude_code import ClaudeCodeMirror
 from kiro_crew.template_mcp_additions import INSTALLER_MERGED_TEMPLATES
 
-#: What a claude session asks for beside its options (``acp.raw_sdk_tasks``).
-_RAW_SDK_FILTER = [
-    *RAW_SDK_MESSAGE_FILTER,
-    {"type": "user", "origin": "coordinator"},
-    {"type": "user", "origin": "observer"},
-    {"type": "user", "origin": "observer-activity"},
-    {"type": "user", "origin": "peer"},
-    {"type": "user", "origin": "task-notification"},
-    {"type": "assistant"},
-    {"type": "result"},
-]
+#: Agent-started turns use session updates; raw SDK messages report tasks and retries.
+_RAW_SDK_FILTER = list(RAW_SDK_MESSAGE_FILTER)
 #: The ask rules every Crew seed carries for Claude Code's own scheduler tools.
 _SCHEDULER_ASKS = ("CronCreate", "CronDelete", "ScheduleWakeup")
 #: The options of an ordinary claude session envelope: the scheduler ask rules alone.
 _SCHEDULER_ONLY_OPTIONS = {
     "settingsDelivery": "argv",
-    "settings": {"permissions": {"ask": list(_SCHEDULER_ASKS)}},
+    "settings": {"permissions": {"ask": list(_SCHEDULER_ASKS)}, "idleCompaction": False},
 }
 
 

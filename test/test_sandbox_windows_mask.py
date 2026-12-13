@@ -1073,7 +1073,8 @@ def test_the_profile_flags_codex_may_add_are_accepted() -> None:
     assert permission_requests._is_cached_command("'git status'", "git status")
 
 
-# ── codex-acp 2.14.0 wraps a multi-line tool_call in bash and strips it on approval ──
+# ── codex-acp 2.14.0 wraps a multi-line tool_call in bash and strips it on approval
+#    (accepted by upstream's _posix_wrapped_script; these pin the measured frames) ──
 
 _MULTILINE = "rg -n -m 2 Crew README.md\nsed -n 1,2p README.md"
 

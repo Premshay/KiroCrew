@@ -12,7 +12,9 @@ from __future__ import annotations
 BENIGN_APP_SPAWNS: frozenset[str] = frozenset(
     {
         # Test-only Git fixture setup in pytest temporary repositories.
+        "apps/builtins/auto_improvement/tests/test_ai_backend_routes_coverage.py::git",
         "apps/builtins/auto_improvement/tests/test_clone_setup_idempotent.py::git",
+        "apps/builtins/auto_improvement/tests/test_repository_survey.py::_git",
         "apps/builtins/auto_improvement/tests/test_managed_runner.py::_git",
         "apps/builtins/auto_improvement/tests/test_managed_runner.py::upstream",
         "apps/builtins/auto_improvement/tests/test_environment.py::repository_runner",
@@ -78,6 +80,9 @@ BENIGN_APP_SPAWNS: frozenset[str] = frozenset(
         "apps/builtins/auto_improvement/profiles/gitlab_repo/glab_cli.py::glab_prefers_ssh",
         "apps/builtins/auto_improvement/backend/clone_setup.py::_run",
         "apps/builtins/auto_improvement/backend/clone_setup.py::list_clone_branches",
+        # Fixed ls-remote against the validated, operator-selected remote, with
+        # the same safe Git config and authenticated transport as clone setup.
+        "apps/builtins/auto_improvement/backend/clone_setup.py::_live_remote_branches",
         # The git-clone spawn's argv is built from validated owner/repo
         # components, never raw user text, so it is benign.
         "apps/builtins/auto_improvement/backend/clone_setup.py::_setup_safe_clone",
@@ -93,6 +98,8 @@ BENIGN_APP_SPAWNS: frozenset[str] = frozenset(
         "::test_audit_failure_denies_instead_of_approving",
         # Offline clone-setup regressions use only fixed Git argv against pytest
         # tmp_path repositories; no agent/model input reaches command or cwd.
+        "apps/builtins/auto_improvement/tests/test_clone_setup_idempotent.py"
+        "::test_branch_list_follows_the_live_remote_not_frozen_origin_refs",
         "apps/builtins/auto_improvement/tests/test_clone_setup_idempotent.py::_seeded_bare",
         "apps/builtins/auto_improvement/tests/test_clone_setup_idempotent.py"
         "::test_extra_origin_value_refuses_reuse",
@@ -102,6 +109,9 @@ BENIGN_APP_SPAWNS: frozenset[str] = frozenset(
         "::test_a_clone_made_before_identities_were_recorded_is_adopted",
         "apps/builtins/auto_improvement/tests/test_clone_setup_idempotent.py"
         "::test_a_local_branch_named_origin_main_does_not_rename_the_offered_branches",
+        # Node executes test-owned probes against fixed fixture inputs and scripts.
+        "apps/builtins/design_critique/tests/test_capture_site_resolver_rule.py::_rules",
+        "apps/builtins/design_critique/tests/test_ssrf_guard_fail_closed.py::_run_node",
         # A FIXED argv of `[sys.executable, "-c", <literal>]` — the interpreter running the
         # test plus a constant source string with no interpolation, so neither the command
         # nor its args are agent-influenced. The child only imports a module and prints

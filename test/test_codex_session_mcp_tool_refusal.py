@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import codex_session_mcp_helpers
 import pytest
@@ -461,14 +461,13 @@ class TestSpecDisabledToolRefusal:
         assert ("my tool", "x") not in projection.denied_tools
 
     def test_every_site_that_answers_a_permission_request_runs_the_refusal(self):
-        """Structural: every Codex permission path enforces ``disabledTools``.
+        """Structural: the refusal is paired with EVERY ``_build_permission_event``.
 
-        The event-yielding dispatch loop and the auto-approve paths through
-        ``_handle_permission`` are the two Codex paths.  A Claude-only autonomous
-        reader also builds permission events, but rejects every request outright;
-        it cannot use the Codex-specific refusal.  The distinction was introduced
-        by 0b3f3c17 and must stay explicit rather than turning a count into a
-        misleading cross-backend invariant.
+        Three sites answer a ``session/request_permission`` -- the event-yielding
+        dispatch loop and the two auto-approve paths through ``_handle_permission``
+        -- and a restriction that holds on two of them is not a restriction. Pinned
+        on the source in this file's neighbour's idiom, because the sites have no
+        unit-level seam of their own.
         """
         import inspect
 
@@ -480,31 +479,16 @@ class TestSpecDisabledToolRefusal:
         )
         builds = source.count("self._build_permission_event(")
         # One per answering site; `_build_permission_event` is defined once more.
-        assert builds == 3, "a site that answers a permission request was added or removed"
+        assert builds == 2, "a site that answers a permission request was added or removed"
         for site in ("_dispatch_events", "_handle_permission"):
             body = inspect.getsource(getattr(client_mod.AcpClient, site))
-            assert "_build_permission_event(" in body and "_deny_spec_disabled_tool(" in body, site
-        claude_body = inspect.getsource(client_mod.AcpClient._collect_claude_autonomous_frame)
-        assert "await self.reject_tool(permission.request_id)" in claude_body
-        # The two other foreground loops answer only through _handle_permission.
+            assert (
+                "_build_permission_event(" in body
+                and "_deny_spec_disabled_tool(" in body
+                and "_deny_zero_tools(" in body
+            ), site
+        # And the two other loops answer ONLY through _handle_permission.
         assert source.count("await self._handle_permission(msg)") == 2
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("disabled", [False, True])
-    async def test_autonomous_claude_rejects_permissions_regardless_of_the_deny_set(
-        self, tmp_path, disabled
-    ):
-        client = AcpClient(work_dir=tmp_path, acp_backend=ACP_BACKEND_CLAUDE)
-        client._spec_denied_tools = (
-            frozenset({("kirocrew-core", "spawn_run")}) if disabled else frozenset()
-        )
-        client.reject_tool = AsyncMock()
-        client.approve_tool = AsyncMock()
-
-        await client._collect_claude_autonomous_frame(_codex_mcp_approval(7, "autonomous"))
-
-        client.reject_tool.assert_awaited_once_with(7)
-        client.approve_tool.assert_not_awaited()
 
 
 class TestTheRuntimeApprovalPathHonoursTheDenySet:

@@ -8,13 +8,13 @@ Each function here whose first parameter is ``self`` is an ``AcpClient`` method:
 class binds it by name, so it reads and writes the session's own state on the instance,
 and a patch of the method on the class or on an instance reaches every caller.
 
-Instance fields written: ``_activated_model``, ``_available_commands``, ``_claude_dispatch_depth``,
+Instance fields written: ``_activated_model``, ``_available_commands``,
 ``_drain_mode_reports``, ``_last_activity``, ``_last_substitution_model``, ``_mcp_notifications``,
 ``_mcp_report_frame_floor``, ``_mode_frame_superseded``, ``_next_id``, ``_oauth_emitted_servers``,
 ``_pending_oauth_requests``, ``_stale_eligible``, ``_stdin_lock``, ``_stdin_stalled``.
 
 Instance fields read: ``_active_tool_calls``, ``_agent``, ``_buffer``, ``_cancel_grace_secs``, ``_cancel_ts``, ``_cancelled``,
-``_claude_inbox``, ``_kill_sent``, ``_mcp_report``, ``_mode_frame_awaited``,
+``_kill_sent``, ``_mcp_report``, ``_mode_frame_awaited``,
 ``_native_skill_projection``, ``_process``, ``_session_id``, ``_session_notices``,
 ``_turn_done``, ``_stderr_lines``, ``_stderr_task``, ``memory_mode``.
 
@@ -34,7 +34,7 @@ from kiro_crew import kiro_sandbox_conflict
 from kiro_crew.acp import kas_wire, raw_sdk_tasks, transport_framing
 from kiro_crew.acp._dispatch import DRAIN_YIELD_AFTER_S, _loggable_request_id
 from kiro_crew.acp._frame_record import record_frame, record_sent_frame
-from kiro_crew.acp.client_claude_reader import _CLAUDE_SDK_MESSAGE_METHOD
+from kiro_crew.acp.client_claude_tasks import _CLAUDE_SDK_MESSAGE_METHOD
 from kiro_crew.acp.client_spawn_env import _exit_origin
 from kiro_crew.acp.client_timeouts import (
     _DRAIN_DURATION,
@@ -63,6 +63,7 @@ from kiro_crew.acp.transport_framing import (
 from kiro_crew.acp.types import (
     METHOD_AGENT_SWITCHED,
     METHOD_MCP_OAUTH_REQUEST,
+    METHOD_SESSION_CLOSE,
     METHOD_SESSION_FORK,
     METHOD_SESSION_LOAD,
     METHOD_SESSION_NEW,
@@ -134,6 +135,11 @@ def _jsonrpc_error_code(error: object) -> int | None:
 # The request id an agent-started turn reads under. This client's ids start at 1
 # and only grow, so no response can match it.
 _AGENT_STARTED_REQUEST_ID = -1
+# A wait for one of these closes or replaces the session it reads for (a
+# fresh-conversation reset), so between turns its claim starts no hold of its own.
+_SESSION_REPLACING_METHODS = frozenset(
+    {METHOD_SESSION_CLOSE, METHOD_SESSION_NEW, METHOD_SESSION_LOAD, METHOD_SESSION_RESUME}
+)
 # `_meta["_claude/origin"].kind` values claude-agent-acp puts on the closing
 # usage_update of a cycle Claude Code ran on its own (its AUTONOMOUS_RESULT_ORIGINS).
 # A user turn's closing usage_update carries {"kind": "human"}, outside this set.
@@ -301,8 +307,10 @@ async def _send_request(
         from kiro_crew.acp.client_claude_session import _claude_code_mode_requested
 
         if _claude_code_mode_requested(self):
-            mode = params.get("modeId") if method == "session/set_mode" else (
-                params.get("value") if params.get("configId") == "mode" else "default"
+            mode = (
+                params.get("modeId")
+                if method == "session/set_mode"
+                else (params.get("value") if params.get("configId") == "mode" else "default")
             )
             if mode != "default":
                 raise AcpError("Claude Code Mode requires Claude's default permission mode.")
@@ -571,7 +579,13 @@ def _install_idle_reader(self: AcpClient) -> None:
             or msg is None
             or not (
                 _starts_agent_turn(msg, self.backend)
-                or (msg.method is not None and _ends_agent_started_turn(msg))
+                or (
+                    msg.method is not None
+                    and _ends_agent_started_turn(msg)
+                    # A hold with no hand-off yet starts at the turn's first
+                    # frame: an end marker before it closes nothing.
+                    and (bool(held) or self._agent_turn_pending())
+                )
             )
             or len(held) + len(self._buffer) >= (self._buffer.maxlen or 0)
         ):
@@ -650,15 +664,32 @@ def _claiming_stdout(
     On a pending hand-off the claim also keeps the turn's frames for it: what
     *read* reads of them is held, and goes back to the front of ``_buffer`` in
     arrival order when *read* returns, so the turn still starts on its first
-    frame and the hand-off stands.
+    frame and the hand-off stands. A claim that stops the idle reader between
+    turns of a live session takes its place the same way, so a turn the agent
+    starts while *read* reads is handed off by the restarted reader. Between
+    turns, a wait that closes or replaces the session starts no hold of its own.
     """
 
     @functools.wraps(read)
     async def claimed(*args: Any, **kwargs: Any) -> _R:
+        # Nested claims and a session's own start never stop a running reader.
+        idle_reader = self._idle_reader
+        stops_idle_reader = idle_reader is not None and not idle_reader.done()
         await self._claim_stdout()
         held: list[JsonRpcMessage] | None = None
         hold_end: asyncio.Event | None = None
-        if self._agent_turn_held is None and self._agent_turn_pending():
+        # Not inside a prompt, whose turn reads those frames as its own, nor in a
+        # wait that closes or replaces the session. A running reader means no
+        # hand-off is pending (_maybe_start_idle_reader).
+        between_turns = (
+            stops_idle_reader
+            and kwargs.get("method") not in _SESSION_REPLACING_METHODS
+            and self.on_agent_turn is not None
+            and bool(self._session_id)
+            and not self._prompts_in_flight
+            and self._turn_done.is_set()
+        )
+        if self._agent_turn_held is None and (self._agent_turn_pending() or between_turns):
             held = self._agent_turn_held = []
             hold_end = self._agent_turn_hold_end = asyncio.Event()
         try:
@@ -863,16 +894,6 @@ async def _read_message(
     if self._buffer:
         return self._buffer.popleft()
 
-    inbox = self._claude_inbox
-    if inbox is not None:
-        try:
-            item = await asyncio.wait_for(inbox.get(), timeout=timeout)
-        except asyncio.TimeoutError:
-            return None
-        if isinstance(item, BaseException):
-            raise item
-        return item
-
     return await self._read_message_from_stdout(timeout)
 
 
@@ -1012,16 +1033,12 @@ async def _wait_for_response(
     method: str = "",
     expected_mcp: object = None,
 ) -> dict:
-    self._claude_dispatch_depth += 1
-    try:
-        return await self._wait_for_response_inner(
-            req_id,
-            timeout,
-            method=method,
-            expected_mcp=expected_mcp,
-        )
-    finally:
-        self._claude_dispatch_depth = max(0, self._claude_dispatch_depth - 1)
+    return await self._wait_for_response_inner(
+        req_id,
+        timeout,
+        method=method,
+        expected_mcp=expected_mcp,
+    )
 
 
 async def _drain_notifications(
@@ -1158,7 +1175,9 @@ async def _drain_notifications(
         if remaining <= 0:
             break
         if until_declared:
-            if not self._mcp_report.still_starting(until_declared):
+            if self._mcp_report.governance_off or not self._mcp_report.still_starting(
+                until_declared
+            ):
                 break
             # No idle exit: a slow server is quiet while it boots.
             idle_remaining = remaining

@@ -58,7 +58,6 @@ from chat_runner_coverage_helpers import (  # noqa: F401
 )
 from redaction_structured_cases import link_token
 
-from kiro_crew.acp.client import ClaudeAutonomousTurn
 from kiro_crew.acp.types import (
     EVENT_TOOL_CALL,
 )
@@ -1464,95 +1463,3 @@ class TestSegmentFlushRecords:
         assert slot.segment_raw_text == ""
 
 
-class TestPersistClaudeAutonomousTurn:
-    @pytest.mark.asyncio
-    async def test_persists_a_separate_idempotent_assistant_row(self, tmp_path):
-        state, slot = _state(tmp_path), _slot()
-        turn = ClaudeAutonomousTurn(
-            text="Routine complete.",
-            origin="task-notification",
-            timestamp="2026-08-28T00:00:00Z",
-            message_id="msg-routine",
-        )
-
-        with patch.object(chat_runner, "save_slot_off_loop", new_callable=AsyncMock) as save:
-            await chat_runner._persist_claude_autonomous_turn(state, slot, turn)
-            await chat_runner._persist_claude_autonomous_turn(state, slot, turn)
-
-        assert [message["content"] for message in slot.messages] == ["Routine complete."]
-        assert slot.messages[0]["meta"]["mid"] == "m-claude-msg-routine"
-        assert save.await_count == 2
-
-    @pytest.mark.asyncio
-    async def test_accepts_the_namespaced_owner_key_for_its_own_slot(self, tmp_path):
-        """The turn carries the ACP session key; the slot key is the bare name.
-
-        Comparing them raw makes a session's own background delivery look like
-        another slot's, so the reply was dropped and its tab kept waiting.
-        """
-        state, slot = _state(tmp_path), _slot()
-        turn = ClaudeAutonomousTurn(
-            text="Background reply.",
-            origin="task-notification",
-            timestamp="2026-08-28T00:00:00Z",
-            message_id="msg-owned",
-            session_key=f"dashboard:{slot.key}",
-        )
-
-        with patch.object(chat_runner, "save_slot_off_loop", new_callable=AsyncMock):
-            await chat_runner._persist_claude_autonomous_turn(state, slot, turn)
-
-        assert [message["content"] for message in slot.messages] == ["Background reply."]
-
-    @pytest.mark.asyncio
-    async def test_still_rejects_a_turn_owned_by_another_slot(self, tmp_path):
-        state, slot = _state(tmp_path), _slot()
-        turn = ClaudeAutonomousTurn(
-            text="Another tab's reply.",
-            origin="task-notification",
-            timestamp="2026-08-28T00:00:00Z",
-            message_id="msg-other",
-            session_key="dashboard:chat-some-other-slot",
-        )
-
-        with patch.object(chat_runner, "save_slot_off_loop", new_callable=AsyncMock):
-            await chat_runner._persist_claude_autonomous_turn(state, slot, turn)
-
-        assert slot.messages == []
-
-    @pytest.mark.asyncio
-    async def test_redacts_autonomous_text_before_persisting(self, tmp_path):
-        state, slot = _state(tmp_path), _slot()
-        turn = ClaudeAutonomousTurn(
-            text="secret AKIAIOSFODNN7EXAMPLE",
-            origin="task-notification",
-            timestamp="2026-08-28T00:00:00Z",
-            message_id="msg-secret",
-        )
-
-        with patch.object(chat_runner, "save_slot_off_loop", new_callable=AsyncMock):
-            await chat_runner._persist_claude_autonomous_turn(state, slot, turn)
-
-        assert "AKIAIOSFODNN7EXAMPLE" not in slot.messages[0]["content"]
-
-    @pytest.mark.asyncio
-    async def test_save_retry_reuses_the_existing_autonomous_row(self, tmp_path):
-        state, slot = _state(tmp_path), _slot()
-        turn = ClaudeAutonomousTurn(
-            text="Routine complete.",
-            origin="task-notification",
-            timestamp="2026-08-28T00:00:00Z",
-            message_id="msg-retry",
-        )
-
-        with patch.object(
-            chat_runner,
-            "save_slot_off_loop",
-            new_callable=AsyncMock,
-            side_effect=[OSError("disk full"), None],
-        ):
-            with pytest.raises(OSError, match="disk full"):
-                await chat_runner._persist_claude_autonomous_turn(state, slot, turn)
-            await chat_runner._persist_claude_autonomous_turn(state, slot, turn)
-
-        assert [message["content"] for message in slot.messages] == ["Routine complete."]

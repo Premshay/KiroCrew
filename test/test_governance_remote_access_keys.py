@@ -18,6 +18,7 @@ import pytest
 
 from kiro_crew.computer_use import enable_state
 from kiro_crew.dashboard import tailnet, urls
+from kiro_crew.dashboard.handlers.updates_apply import GatewayRestartResult
 from kiro_crew.platform import governance_profiles
 from kiro_crew.platform.governance import SCOPE_CATALOG, compose_tier_ladder, parse_policy
 from kiro_crew.platform.governance_parts.tiers import TIER_CENTRAL, TIER_HOME
@@ -645,7 +646,7 @@ class TestBindRefresh:
 
         async def _restart(state, **_kw):
             seen.restarts.append(state)
-            return True
+            return GatewayRestartResult(True)
 
         async def _target(*_a):
             return seen.target
@@ -835,7 +836,7 @@ class TestBindRefresh:
                 asyncio.get_running_loop().call_soon(
                     setattr, state, "_gateway_restart_in_progress", False
                 )
-            return False
+            return GatewayRestartResult(False)
 
         monkeypatch.setattr(updates, "_restart_gateway", _lets_go_once)
         install_policy({})
@@ -885,7 +886,7 @@ class TestBindRefresh:
             assert not kw.get("force")
             calls.append(list(gateway.delays))
             if case == "declines_once" and len(calls) == 1:
-                return False
+                return GatewayRestartResult(False)
             return await restart(state, **kw)
 
         monkeypatch.setattr(updates, "_restart_gateway", _counted)

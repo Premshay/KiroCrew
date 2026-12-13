@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, Link2, MoreHorizontal, Pause, Settings } from 'lucide-react'
+import { ChevronDown, Link2, MoreHorizontal, Pause } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../../api/client'
@@ -8,10 +8,9 @@ import { useAppSelector } from '../../store'
 import { slotRowByKey } from '../../store/slotIndex'
 import { ChannelBrandIcon } from '../../components/ChannelBrandIcon'
 import { useLabelTip } from '../../components/InstantTip'
-import { useAskingNavigate } from '../../components/NavigationLeaveGuard'
 import LinkedSurfacesSection from '../../components/LinkedSurfacesSection'
 import { SessionAccountSubmenu, useSessionAccountQuery } from '../../components/SessionAccountMenu'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from '../../components/ui/dropdown-menu'
 import SearchMenuRow from '../../components/chatHistorySearch/SearchMenuRow'
 import HeaderControl from './HeaderControl'
 
@@ -19,8 +18,17 @@ import HeaderControl from './HeaderControl'
  * The Bot thread's session menu shares the dashboard's channel and Claude
  * account controls. A Claude account keeps the menu available without a channel.
  *
- * Connect offers keep the menu available after Unlink. With no account or
- * channel options, the desktop chip links to channel settings.
+ * The chip stays while the Bot chat has a link OR a channel it can connect to:
+ * the rows' Connect offers are how an unlinked chat links again, so hiding the
+ * chip with the last link would make an Unlink a one-way door. A Claude
+ * account keeps the chip too. With no link, no account and nothing configured
+ * to connect to there is nothing to offer, so the header shows the Search
+ * button in the chip's place. The header names no channel settings: setting a channel up is not about this Bot, and
+ * Settings → Messaging Channels is where it is done. A failed read of what
+ * can be connected keeps the chip, whose menu says so.
+ *
+ * shortcut: the chip names the first link only; a Bot linked to two channels
+ * still gets every row in the menu. Name them all if that becomes common.
  */
 export default function BotLinkedChannels({ slotKey, inBar, onOpenSearch, searchFallback = null }: {
   /** The CONFIRMED slot, or null while there is none: the rows write, so no
@@ -61,52 +69,22 @@ export default function BotLinkedChannels({ slotKey, inBar, onOpenSearch, search
   const targetsFailed = errorUpdatedAt > dataUpdatedAt
   const showChannels = !!slotKey && (!!link || targets.length > 0 || targetsFailed)
   const visible = showChannels || showAccount
-  // Only once the read has answered "nothing": before it does, a settings link
-  // would flash on a crew that has a channel.
-  const setUp = !showChannels && data !== undefined
   const label = showAccount
     ? t('pages.chatPage.session_options')
     : link
       ? t(link.paused ? 'pages.membersPage.linked_to_paused' : 'pages.membersPage.linked_to', { label: link.label })
-      : t(showChannels ? 'pages.membersPage.connect_channel' : 'pages.membersPage.open_messaging_channels')
+      : t('pages.membersPage.connect_channel')
   const tip = useLabelTip(label)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   // The tip names the chip; once its menu is open the rows say it, and a tip
   // left up would paint over the first row.
   const [open, setOpen] = useState(false)
-  // Asks the page's leave guard first, so an unsaved draft on the Bots page
-  // (a schedule in the docked Profile) is not dropped without a prompt.
-  const navigate = useAskingNavigate()
   if (!visible) {
     // A row that keeps its menu open on select (Unlink does) never closes the
     // menu when the chip goes: drop the open state with the chip, or the menu
     // would pop open by itself when the chip comes back.
     if (open) setOpen(false)
-    // The phone bar has no room for it beside the centred identity pill.
-    if (!setUp || inBar) return <>{searchFallback}</>
-    // The set-up link takes the chip's place, and the header holds two
-    // controls (`max-two-buttons-per-row`): Search stays on the panel's
-    // + menu and ⌘F / Ctrl+F.
-    return (
-      <>
-      <HeaderControl
-        inBar={false}
-        chipClassName="glass-hover flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-full min-w-0 max-w-full text-[12.5px] text-text cursor-pointer"
-        barClassName=""
-        data-testid="member-set-up-channel"
-        onClick={() => navigate('/settings/channels')}
-        {...tip.handlers}
-      >
-        <Settings size={14} className="shrink-0 text-muted" aria-hidden />
-        {/* Visible text, not a tooltip: this is the one control on the page
-            that says where a channel is set up. It shrinks with its header
-            cell and truncates rather than run over the identity pill; the
-            tip shows the same label on every hover and keyboard focus. */}
-        <span className="truncate">{label}</span>
-        {tip.bubble}
-      </HeaderControl>
-      </>
-    )
+    return <>{searchFallback}</>
   }
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -158,12 +136,6 @@ export default function BotLinkedChannels({ slotKey, inBar, onOpenSearch, search
         )}
         {showAccount && slotKey && <SessionAccountSubmenu key={slotKey} slotKey={slotKey} variant="dropdown" />}
         {showChannels && slotKey && <LinkedSurfacesSection slotKey={slotKey} variant="dropdown" withoutSessionMenu />}
-        {setUp && !inBar && (
-          <DropdownMenuItem onSelect={() => navigate('/settings/channels')}>
-            <Settings size={14} className="shrink-0 text-muted" aria-hidden />
-            {t('pages.membersPage.open_messaging_channels')}
-          </DropdownMenuItem>
-        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

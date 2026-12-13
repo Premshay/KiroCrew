@@ -11,13 +11,11 @@ and a patch of the method on the class or on an instance reaches every caller.
 Instance fields written: ``_background_launches``, ``_between_turn_credits``,
 ``_bound_workspace_fd``, ``_buffer``, ``_cancel_grace_secs``, ``_cancel_ts``, ``_cancelled``,
 ``_capability_projection_gaps``, ``_channel_id``, ``_child_pids``,
-``_claude_autonomous_message_id``, ``_claude_autonomous_origin``,
-``_claude_autonomous_session_key``, ``_claude_autonomous_timestamp``, ``_claude_inbox``,
-``_claude_reader_task``, ``_confirmed_capability_session``, ``_consult_future``,
+``_confirmed_capability_session``, ``_consult_future``,
 ``_copilot_mcp_config_path``, ``_crew_bridge_snapshots``, ``_fork_request``, ``_kill_sent``,
 ``_last_activity``, ``_last_stop_reason``, ``_liveness_oracle``, ``_loaded_capability_template``,
-``_mcp_json_names``, ``_mcp_mount_opened_at``, ``_mcp_mount_servers``,
-``_mcp_ref_spec``, ``_mcp_report``, ``_mcp_report_frame_floor``, ``_mcp_spec_dropped``,
+``_mcp_json_names``, ``_mcp_lag_dropped``, ``_mcp_mount_opened_at``, ``_mcp_mount_servers``,
+``_mcp_ref_spec``, ``_mcp_report``, ``_mcp_report_frame_floor``, ``_mcp_spec_dropped``, ``_mcp_withheld``,
 ``_member_stub_allowlist``, ``_mimocode_governed_stop``, ``_oauth_emitted_servers``,
 ``_pending_oauth_requests``, ``_pi_mcp_handoff``,
 ``_pi_mcp_server_names``, ``_pi_worker_stub_names``, ``_pid``, ``_process``,
@@ -33,7 +31,7 @@ Instance fields written: ``_background_launches``, ``_between_turn_credits``,
 ``_spec_zero_tools``, ``_stderr_lines``, ``_stderr_task``, ``_stdin_stalled``,
 ``_unreaped_pids``, ``_windows_cleanup_receipt``, ``_windows_tree_cleanup_failed``.
 
-Instance fields read: ``_acp_backend``, ``_adapter_stderr_label``, ``_claude_autonomous_text``,
+Instance fields read: ``_acp_backend``, ``_adapter_stderr_label``,
 ``_entitlement_probe_inflight``, ``_mcp_gateway_socket``, ``_native_skill_projection``,
 ``_sandbox_hidden_dirs``, ``_sandbox_mode``, ``_sandbox_wrapped_by_crew``,
 ``_start_time``, ``_stub_session_token``, ``_work_dir``, ``last_prompt_stats``, ``memory_mode``.
@@ -59,7 +57,7 @@ from kiro_crew.acp.client_timeouts import (
     _SUPPRESSED_STDERR_SUMMARY_INTERVAL_SECS,
 )
 from kiro_crew.acp.delegate_launch_signatures import delegate_launch_failure_message
-from kiro_crew.acp.liveness import LivenessOracle, _consume_future_exception
+from kiro_crew.acp.liveness import LivenessOracle, _consume_future_exception, consult_offloaded
 from kiro_crew.acp.mcp_session_report import McpSessionReport
 from kiro_crew.acp.runtime_process_tree import ChildRecord
 from kiro_crew.acp.runtime_tree_kill import kill_ending_session_leftovers
@@ -67,7 +65,6 @@ from kiro_crew.acp.stale_compaction import clear_stale_compaction_state
 from kiro_crew.acp.transport_errors import (
     AcpDelegateLaunchFailed,
     AcpError,
-    AcpProcessDied,
     AcpSandboxInitFailed,
     delegate_launch_failed,
     is_sandbox_init_failure_output,
@@ -164,7 +161,6 @@ def rekey(
     provider.client.rekey uniformly): this client's dispatch loop carries no
     per-agent watchdog snapshot, so both are accepted and deliberately not
     stored."""
-    self._discard_claude_autonomous_delivery("re-key")
     from kiro_crew.aws_vend import state as aws_state
 
     # A process handed from one chat to another loses its AWS hand-out bearer:
@@ -239,6 +235,46 @@ def reclaim(self: AcpClient) -> None:
 
 
 # ── Process Management ──
+
+
+async def _consult_liveness_model_wait(self: AcpClient) -> tuple[str, str]:
+    """Liveness verdict for the stale-turn gate, offloaded off the loop.
+
+    The oracle walks ``/proc`` for the backend subprocess subtree — a
+    synchronous filesystem walk that can block on a wedged fd — so it runs
+    on ``subprocess_executor()`` under a bounded timeout, the same treatment
+    the runtime's other /proc probes get. Any failure or timeout degrades to
+    a non-WORKING verdict so the caller falls through to ending the turn
+    (fail toward reaping, never toward hanging).
+
+    Scope, mirroring the shared-runtime oracle this converges onto:
+    - Linux-only evidence. On a host without ``/proc`` the verdict is
+      UNKNOWN → the turn is reaped at the cutoff exactly as before this
+      gate existed, so the change is behavior-preserving off Linux and a
+      strict improvement on the gateway's Linux deploy target.
+    - Subtree-aggregate movement. A busy *unrelated* descendant (e.g. an
+      MCP child polling) can read WORKING even if the model turn itself is
+      wedged with a lost completion frame, extending that turn to the
+      ``_DEFAULT_PROMPT_TIMEOUT`` backstop rather than reaping at 90s. This
+      is an inherent property of the shared ``LivenessOracle`` (the kiro
+      path has it too); tighter per-branch attribution belongs in
+      ``liveness.py``, shared by both callers, not here.
+
+    A timed-out await does not stop its executor thread. The one-outstanding-
+    walk bound, the refused-submission-reads-UNKNOWN contract, and exception
+    retrieval all live in the shared :func:`consult_offloaded` guard.
+    ``_prompt_loop`` retires the tracked future at turn start under
+    ``_turn_lock``, so a walk abandoned by one turn never gates the next (at
+    the cost of one abandoned worker per turn, versus one per silent read
+    before this guard existed).
+    """
+    return await consult_offloaded(
+        self,
+        self._liveness_oracle.check_model_wait,
+        (getattr(self, "_pid", None),),
+        executor_factory=subprocess_executor,
+        log_label="liveness consult",
+    )
 
 
 def _discard_sandbox_cleanup(self: AcpClient) -> None:
@@ -687,22 +723,6 @@ def _reset_state(self: AcpClient) -> None:
     if getattr(self, "_windows_tree_cleanup_failed", False) is True:
         logger.warning("Retaining Windows client PID %s after incomplete tree cleanup", self._pid)
         return
-    reader_task = getattr(self, "_claude_reader_task", None)
-    if reader_task is not None and not reader_task.done():
-        reader_task.cancel()
-    claude_inbox = getattr(self, "_claude_inbox", None)
-    if claude_inbox is not None:
-        claude_inbox.put_nowait(AcpProcessDied("Claude ACP process reset"))
-    self._claude_reader_task = None
-    self._claude_inbox = None
-    self._claude_autonomous_origin = None
-    autonomous_text = getattr(self, "_claude_autonomous_text", None)
-    if autonomous_text:
-        logger.warning("Discarding partial Claude autonomous output during process reset")
-        autonomous_text.clear()
-    self._claude_autonomous_timestamp = ""
-    self._claude_autonomous_message_id = ""
-    self._claude_autonomous_session_key = ""
     if self._process:
         for pipe in (self._process.stdin, self._process.stdout, self._process.stderr):
             if pipe:
@@ -779,6 +799,8 @@ def _reset_state(self: AcpClient) -> None:
     self._prompt_capability_stale = False
     self._mcp_json_names = ()
     self._mcp_spec_dropped = ()
+    self._mcp_withheld = ()
+    self._mcp_lag_dropped = ()
     self._spec_denied_tools = frozenset()
     self._spec_shell_allowlist = None
     self._spec_write_allowlist = None

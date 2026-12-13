@@ -17,11 +17,12 @@ Instance fields written: ``_claude_held_asks``, ``_claude_held_mcp``,
 ``_resolved_model_id``, ``_session_mcp_cache``, ``claude_mode_pinned_notice``.
 
 Instance fields read: ``_agent``, ``_agent_version``, ``_agent_version_read``,
-``_allowed_tools``, ``_restricted_setting_sources``, ``_claude_credential_asks``, ``_claude_write_asks``, ``_include_memory``,
-``_launch_mcp_servers``, ``_mcp_mount_servers``, ``_permission_mode``, ``_session_id``,
-``_session_key``, ``_session_mcp_excludes_local``, ``_session_mcp_inline_settings``,
-``_side_read_only``, ``_spec_shell_allowlist``, ``_spec_write_allowlist``,
-``_spec_zero_tools``, ``_work_dir``, ``memory_mode``.
+``_allowed_tools``, ``_restricted_setting_sources``, ``_claude_code_pinned``, ``_claude_credential_asks``, ``_claude_write_asks``, ``_include_memory``,
+``_launch_mcp_servers``, ``_mcp_mount_servers``, ``_permission_mode``,
+``_session_agent_spec``, ``_session_id``, ``_session_key``,
+``_session_mcp_excludes_local``, ``_session_mcp_inline_settings``, ``_side_read_only``,
+``_spec_shell_allowlist``, ``_spec_write_allowlist``, ``_spec_zero_tools``, ``_work_dir``,
+``memory_mode``.
 """
 
 from __future__ import annotations
@@ -46,7 +47,6 @@ from kiro_crew.acp.client_claude_file_asks import (  # noqa: F401  (facade surfa
     _fit_inline_own_file_asks,
     _own_claude_file_asks,
 )
-from kiro_crew.acp.client_claude_reader import _CLAUDE_AUTONOMOUS_ORIGINS
 from kiro_crew.acp.client_permissions import _scrub_observed
 from kiro_crew.acp.client_timeouts import _INIT_TIMEOUT
 from kiro_crew.acp.harness import claude as claude_mod
@@ -150,6 +150,12 @@ _CLAUDE_WITHHELD_PROJECT_FILE = (
 #: later fire in another Claude Code session in that project); ``CronDelete``
 #: removes such work. ``CronList`` only reads Claude's own job list, so it is left out.
 _CLAUDE_SCHEDULER_ASK_RULES: tuple[str, ...] = ("CronCreate", "CronDelete", "ScheduleWakeup")
+
+#: claude-agent-acp's own switch for its idle ``/compact`` timer, which every claude
+#: session envelope turns off in its flag tier (``_claude_session_meta``). Crew owns
+#: idle compaction (``session.idle_compaction``), and a ``/compact`` the adapter starts
+#: by itself runs with no Crew prompt behind it.
+_CLAUDE_ADAPTER_IDLE_COMPACTION_KEY = "idleCompaction"
 
 #: The file tools whose calls on a host credential path ask
 #: (:func:`_claude_credential_ask_rules`). Claude Code applies a ``Read`` rule to
@@ -882,8 +888,8 @@ def _claude_session_meta(self: ClaudeAcpClient) -> dict[str, Any]:
     not govern it, as far as they fit the command line
     (:data:`_CLAUDE_CREDENTIAL_ASK_ARGV_BUDGET`), the write-protected ones left out first.
 
-    Otherwise only the settings' delivery (``claude_mod.name_settings_delivery``),
-    unless this session leaves a project-owned ``settings.local.json`` out: then
+    Otherwise only the settings' delivery (``claude_mod.name_settings_delivery``) and
+    the idle compaction switch (below), unless this session leaves a project-owned ``settings.local.json`` out: then
     ``settingSources`` is ``user`` alone, Crew's payload rides ``settings``, and
     ``allowDangerouslySkipPermissions`` is off so no settings file can start the
     session in ``bypassPermissions``. The exclusion is read from the
@@ -926,6 +932,10 @@ def _claude_session_meta(self: ClaudeAcpClient) -> dict[str, Any]:
     sets there is lost; ``settings.env`` is the flag tier, which Claude Code
     applies after the user, project and local tiers' ``env``, so none of those
     can set the switch back.
+
+    Every session's ``settings`` turn the adapter's own idle compaction off
+    (:data:`_CLAUDE_ADAPTER_IDLE_COMPACTION_KEY`): Crew's ``session.idle_compaction``
+    is the one idle compaction a claude chat runs.
 
     Beside ``options``, a backend in ``ACP_BACKENDS_RAW_SDK_TASKS`` asks for the raw SDK
     messages of its background tasks and API retries, ``emitRawSDKMessages``
@@ -1187,6 +1197,14 @@ def _claude_session_meta(self: ClaudeAcpClient) -> dict[str, Any]:
         flag["env"] = {**dict(flag.get("env") or {}), _CLAUDE_CODE_MODE_ENV: "1"}
         options["settings"] = flag
         options["allowDangerouslySkipPermissions"] = False
+
+    # The adapter's idle timer fires ``/compact`` on its own, whatever
+    # ``session.idle_compaction`` says, as a turn Crew never started. The flag tier
+    # outranks every settings file, so no file can turn it back on.
+    options["settings"] = {
+        **dict(options.get("settings") or {}),
+        _CLAUDE_ADAPTER_IDLE_COMPACTION_KEY: False,
+    }
     claude_mod.name_settings_delivery(options)
     # What this envelope ships, recorded as it is built: the session freezes
     # these deny and ask rules at creation, and a later re-seed (``_reseed_after_capture``)
@@ -1205,13 +1223,7 @@ def _claude_session_meta(self: ClaudeAcpClient) -> dict[str, Any]:
     claude_code: dict[str, Any] = {"options": options}
     raw_filter = session_meta_filter(self.backend)
     if raw_filter is not None:
-        # MERGE-REVIEW: The autonomous turn collector also needs non-system frames.
-        claude_code["emitRawSDKMessages"] = [
-            *raw_filter,
-            *({"type": "user", "origin": origin} for origin in sorted(_CLAUDE_AUTONOMOUS_ORIGINS)),
-            {"type": "assistant"},
-            {"type": "result"},
-        ]
+        claude_code["emitRawSDKMessages"] = raw_filter
     return {"claudeCode": claude_code}
 
 
@@ -1518,12 +1530,98 @@ def _harness_session_meta(self: ClaudeAcpClient, mcp_servers: Any) -> dict[str, 
 
     Built AFTER the array it travels with: the envelope carries the setting sources
     that array was authorized under, and a zero-tool session whose array mounts a
-    server is refused here (:func:`refuse_claude_zero_tool_mounts`).
+    server is refused here (:func:`refuse_claude_zero_tool_mounts`). A required run's
+    session is checked here too (:func:`_check_claude_required_run`), before the
+    request that would create it is sent.
     """
     refuse_claude_zero_tool_mounts(getattr(self, "_spec_zero_tools", False), mcp_servers)
     if mcp_servers and _claude_read_only_code_worker(self) and _claude_code_mode_requested(self):
         raise AcpError("Claude Code Mode workers cannot mount MCP tools.")
-    return self._claude_session_meta()
+    meta = self._claude_session_meta()
+    _bound_required_run_tools(
+        getattr(self, "_session_key", "") or "", getattr(self, "_session_agent_spec", None), meta
+    )
+    if getattr(self, "_agent_version_read", False):
+        version = getattr(self, "_agent_version", "") or ""
+    else:
+        version = getattr(self, "_claude_adapter_disk_version", "") or ""
+    _check_claude_required_run(
+        getattr(self, "_session_key", "") or "",
+        version,
+        getattr(self, "_session_agent_spec", None),
+        meta,
+        mcp_servers,
+        getattr(self, "_claude_code_pinned", "") or "",
+    )
+    return meta
+
+
+def _bound_required_run_tools(session_key: str, spec: Any, meta: dict[str, Any]) -> None:
+    """Give a run that requires ``tools_allowlist`` its built-ins as an allowlist.
+
+    The fork limits Claude's built-ins with ``disallowedTools`` and leaves Claude Code
+    the rest of its preset. A required run's claim is that the envelope lists the
+    built-ins it may use (``required_harness.check_claude_session``), so only that
+    session's ``tools`` option is set to the spec's allowlist
+    (``claude_agent_builtin_tools``). An envelope that already sets ``tools`` (a
+    zero-tool or Side Chat session) is left as built; a spec that limits nothing is
+    left for the check to refuse.
+    """
+    from kiro_crew import required_harness
+    from kiro_crew.agent_sdk.claude_worker_tools import claude_agent_builtin_tools
+
+    pick = required_harness.session_pick(session_key)
+    if pick is None or "tools_allowlist" not in pick.require or not isinstance(spec, dict):
+        return
+    claude_code = meta.get("claudeCode")
+    options = claude_code.get("options") if isinstance(claude_code, dict) else None
+    if not isinstance(options, dict) or "tools" in options:
+        return
+    tools = spec.get("tools")
+    kept = () if tools == [] else claude_agent_builtin_tools(tools)
+    if kept is not None:
+        options["tools"] = list(kept)
+
+
+def _check_claude_required_run(
+    session_key: str,
+    version: str,
+    spec: Any,
+    meta: Any,
+    mcp_servers: Any,
+    pinned_build: str = "",
+) -> None:
+    """Stop a required run's session whose envelope or adapter does not hold its claim.
+
+    Only a session ``required_harness.note_session_pick`` marked. ``version`` is the
+    handshake's ``agentInfo.version`` once read, else the one the launch read
+    (``_claude_adapter_disk_version``), as the setting-sources floor check reads it.
+    ``spec`` is the one the client projected the array from; none is not bounded.
+    ``pinned_build`` is the adapter's own Claude Code build the launch named for the
+    process (``ClaudeLaunch`` records it as ``_claude_code_pinned``); a session on a
+    process no launch pinned, such as the shared runtime's, has none and is refused.
+    Raises :class:`AcpRuntimeError` leading with the refusal code.
+    """
+    from kiro_crew import required_harness
+    from kiro_crew.acp.session_handle import AcpRuntimeError
+
+    pick = required_harness.session_pick(session_key)
+    if pick is None:
+        return
+    claude_code = (meta or {}).get("claudeCode") if isinstance(meta, dict) else None
+    options = (claude_code or {}).get("options") if isinstance(claude_code, dict) else None
+    names = [str(e.get("name")) for e in mcp_servers or () if isinstance(e, dict) and e.get("name")]
+    try:
+        required_harness.check_claude_session(
+            pick,
+            agent_version=version,
+            options=options if isinstance(options, dict) else {},
+            mcp_server_names=names,
+            spec=spec,
+            claude_code=pinned_build,
+        )
+    except required_harness.RequiredHarnessUnavailable as exc:
+        raise AcpRuntimeError(str(exc)) from None
 
 
 async def _retry_after_model_substitution(

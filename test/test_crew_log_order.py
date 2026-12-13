@@ -73,8 +73,6 @@ def _state_and_slot(tmp_path: Path, events, *, raises: BaseException | None = No
     # inner one has to carry the id too, or every `message/sent` is a silent no-op
     # and the ordering assertions below are vacuous.
     client.client._session_id = SESSION
-    client.client.set_claude_autonomous_turn_handler = AsyncMock()
-    client.client.set_claude_idle_handler = MagicMock()
     client.shutdown = AsyncMock()
 
     async def _stream(*_a, **_kw):

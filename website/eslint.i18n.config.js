@@ -101,6 +101,16 @@ export default [
       // copy-free -- the module has no imports and no render path, and its
       // consumer `InstancesViewport.tsx` stays fully covered.
       'src/utils/panePortProbe.ts',
+      // The "How approvals work" drawing: isometric geometry that returns SVG
+      // markup (path data, class and data-* hooks). Every word engraved on the
+      // figure is passed in by its caller, `SecurityPanelApprovalFlow.tsx`, from
+      // the catalog; the only fixed strings left are identifiers the figure
+      // shows as written -- the `request_permission` protocol method and the
+      // rule effects (none, evaluate, allow, ask, deny) a permission file uses.
+      // Stated as a false-negative class: copy added here would not be
+      // reported. Its consumer and the section around it stay fully covered.
+      'src/pages/settings/approvalFlow/isoKit.ts',
+      'src/pages/settings/approvalFlow/machine.ts',
       // Pierre's shared render configuration: injected stylesheet text
       // (`unsafeCSS` templates of selectors, lengths and `var(--…)` references),
       // theme ids the library matches on, and an extension→grammar map. None of
@@ -143,6 +153,13 @@ export default [
       // Stated as a false-negative class, per this file's convention: any copy
       // added to this module will not be reported. Keep it effect-only.
       'src/components/ui/liquid-glass.tsx',
+      // The opaque-origin stand-ins of a relayed remote pane: every string is a
+      // Web API name it installs (`'Worker'`, `'BroadcastChannel'`), a worker
+      // loader's JavaScript source, or a DOMException message a caller's own
+      // error path handles, never copy put on screen. Stated as a false-negative
+      // class, per this file's convention: copy added here will not be reported,
+      // so keep the module effect-only.
+      'src/lib/opaqueOriginShim.ts',
       // Synthesizes the `diff --git` / `---` / `+++` headers Pierre needs to
       // identify a file in a bare patch body: git wire format handed to Pierre's
       // parser, never read as words. Extracted from `PullRequestPanel.tsx` so that

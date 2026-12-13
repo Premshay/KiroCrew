@@ -90,7 +90,7 @@ async def _restart_or_stop(state: DashboardState) -> None:
                 if target_refusal is None:
                     # A restart that execs ends this task with the process; a declined
                     # one (a race, a coalesced restart) comes back to the backoff.
-                    if await updates._restart_gateway(state):
+                    if (await updates._restart_gateway(state)).restarted:
                         return
                 # Work admitted during that await is not cut: stop only on reads after it.
                 elif (

@@ -127,15 +127,11 @@ from kiro_crew.acp.agent_env import agent_env_overlay  # noqa: F401
 from kiro_crew.acp.child_env_defaults import apply_child_env_defaults  # noqa: F401
 from kiro_crew.acp.client_class import AcpClient  # noqa: F401
 from kiro_crew.acp.client_claude import ClaudeAcpClient  # noqa: F401
-from kiro_crew.acp.client_claude_reader import (  # noqa: F401 - preserved facade exports
-    _CLAUDE_AUTONOMOUS_ORIGINS,
-    _CLAUDE_SDK_MESSAGE_METHOD,
-    _CLAUDE_TASK_LIFECYCLE_SUBTYPES,
-    _CLAUDE_TASK_TERMINAL_STATUSES,
-    _MAX_PENDING_CLAUDE_AUTONOMOUS_TURNS,
-    ClaudeAutonomousTurn,
-)
 from kiro_crew.acp.client_claude_seed import _claude_settings_usable  # noqa: F401
+from kiro_crew.acp.client_claude_tasks import (  # noqa: F401 - preserved facade exports
+    _CLAUDE_SDK_MESSAGE_METHOD,
+    _CLAUDE_TASK_TERMINAL_STATUSES,
+)
 from kiro_crew.acp.client_claude_seed import (  # noqa: F401 - preserved facade exports
     _SETTINGS_READ_CAP_BYTES,
 )
@@ -874,7 +870,7 @@ def __dir__() -> list[str]:
 # pins the reach.
 #: The client's owner modules, lowest layer first.
 _CLIENT_OWNERS: tuple[str, ...] = (
-    "kiro_crew.acp.client_claude_reader",
+    "kiro_crew.acp.client_claude_tasks",
     "kiro_crew.acp.client_provider_children",
     "kiro_crew.acp.client_timeouts",
     "kiro_crew.acp.client_spawn_env",
@@ -901,6 +897,7 @@ _CLIENT_OWNERS: tuple[str, ...] = (
     "kiro_crew.acp.client_turn_control",
     "kiro_crew.acp.client_native_children",
     "kiro_crew.acp.client_start",
+    "kiro_crew.acp.client_new_conversation_base",
     "kiro_crew.acp.client_claude_mode_seams",
     "kiro_crew.acp.client_turn",
     "kiro_crew.acp.client_new_conversation",

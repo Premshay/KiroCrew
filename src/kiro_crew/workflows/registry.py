@@ -149,6 +149,9 @@ class RunHandle:
     # When the run was admitted (epoch seconds): the one start time every run has, kept
     # across a restart so the run list keeps its order. None on an older record.
     admitted_at: Optional[float] = field(default_factory=time.time)
+    # The run's ``ctx.now``, kept so a rerun that replays calls sees the same prompts
+    # (and so the same fingerprints) the prior run built. "" on an older record.
+    now: str = ""
     agent_results: dict = field(default_factory=dict)  # call_index → result (resume cache)
     # call_index → bounded reason that call failed. Kept next to agent_results so a
     # missing payload always comes with an explanation instead of a bare ok=False.
@@ -408,6 +411,7 @@ class RunHandle:
             "timeout_secs": self.timeout_secs,
             "budget_total": self.budget_total,
             "admitted_at": self.admitted_at,
+            "now": self.now,
             "workflow_id": self.workflow_id,
             "workflow_slug": self.workflow_slug,
             "workflow_revision": self.workflow_revision,
@@ -467,6 +471,7 @@ class RunHandle:
             timeout_secs=_stored_limit(obj.get("timeout_secs")),
             budget_total=_stored_limit(obj.get("budget_total")),
             admitted_at=_stored_time(obj.get("admitted_at")),
+            now=obj["now"] if isinstance(obj.get("now"), str) else "",
             workflow_id=obj.get("workflow_id", ""),
             workflow_slug=obj.get("workflow_slug", ""),
             workflow_revision=int(obj.get("workflow_revision") or 0),
@@ -972,6 +977,7 @@ async def start_background_run(
     admission_closed: Optional[Callable[[], bool]] = None,
     timeout_secs: Optional[int] = None,
     budget_total: Optional[int] = None,
+    now: str = "",
 ) -> str:
     """Schedule a workflow run on the loop, register a handle, return its run_id.
 
@@ -1002,6 +1008,7 @@ async def start_background_run(
         fallback_folder_id=fallback_folder_id,
         timeout_secs=timeout_secs,
         budget_total=budget_total,
+        now=now,
     )
     await registry.register_async(handle)
     if admission_closed is not None and admission_closed():
