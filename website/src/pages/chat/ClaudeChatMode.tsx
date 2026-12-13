@@ -53,6 +53,7 @@ function ClaudeChatModeOptions({ slot, mode, onCreated }: Omit<Props, 'backend'>
         agent: slot.agent || undefined,
         agent_kind: slot.agent_kind || undefined,
         projectFromSlot: slot.key,
+        carryRuntime: Boolean(slot.runtime_agent),
         memory_mode: slot.memory_mode,
         mode,
         model: auto ? 'auto' : undefined,

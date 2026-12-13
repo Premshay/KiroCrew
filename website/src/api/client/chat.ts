@@ -468,7 +468,7 @@ export function createChatEndpoints({ post, put, del, patch, j, jAccepted, jfetc
      *  created on that crew and opened through its window, never here. */
     suggestClaudeCodeMode: (draft: string): Promise<{ suggestion: 'standard' | 'code' | null }> =>
       post('/api/chat/code-mode/suggest', { draft }).then(j),
-    createChatSlot: async (name?: string, agent?: string, model?: string, mode?: string, memory_mode?: string, title?: string, artifact?: string, folder_id?: string, agent_kind?: 'member' | 'template', no_session_folder?: boolean, app_agent_owner?: string, default_folder?: boolean, project_from_slot?: string, start_mode_default?: boolean, project?: string, previous_slot?: string, session_create_item?: { app: string; id: string }, claude_code_mode?: 'standard' | 'code') => {
+    createChatSlot: async (name?: string, agent?: string, model?: string, mode?: string, memory_mode?: string, title?: string, artifact?: string, folder_id?: string, agent_kind?: 'member' | 'template', no_session_folder?: boolean, app_agent_owner?: string, default_folder?: boolean, project_from_slot?: string, start_mode_default?: boolean, project?: string, previous_slot?: string, session_create_item?: { app: string; id: string }, claude_code_mode?: 'standard' | 'code', carry_runtime?: boolean) => {
       const resolvedMemoryMode = memory_mode ?? await resolveDefaultMemoryMode(
         () => fetch('/api/dashboard/config').then(j),
       )
@@ -510,6 +510,7 @@ export function createChatEndpoints({ post, put, del, patch, j, jAccepted, jfetc
         // app hears the session's first automatic title (`on_session_title_ready`).
         ...(session_create_item ? { session_create_item } : {}),
         ...(claude_code_mode ? { claude_code_mode } : {}),
+        ...(carry_runtime ? { carry_runtime: true } : {}),
       }).then(j).then(takeDefaultModeRefused).then(takeSessionFolderNotice) as Promise<ChatSlot>
     },
     /** Create, or reopen, the person's chat a built-in app's page launches inside
