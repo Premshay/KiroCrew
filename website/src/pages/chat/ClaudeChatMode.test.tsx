@@ -20,7 +20,7 @@ describe('Claude tools in model options', () => {
   it('shows the controls when Claude is the configured backend with no separate model list', async () => {
     const capabilities = { known: true, backend: 'claude' }
     const onCreated = vi.fn()
-    render(<ClaudeChatMode backend={capabilities.backend} slot={slot} onCreated={onCreated} />)
+    render(<ClaudeChatMode backend={capabilities.backend} slot={{ ...slot, runtime_agent: 'crew-claude' }} onCreated={onCreated} />)
     expect(screen.getByText(i18nT('pages.chatPage.claude_current_tools', {
       mode: i18nT('pages.chatPage.claude_standard_tools'),
     }))).toBeInTheDocument()
@@ -28,6 +28,7 @@ describe('Claude tools in model options', () => {
     fireEvent.click(screen.getByRole('button', { name: i18nT('pages.chatPage.claude_start_chat') }))
     expect(createSlot).toHaveBeenCalledWith(expect.objectContaining({
       agent: 'nexus-steward', agent_kind: 'member', projectFromSlot: slot.key, claudeCodeMode: 'code',
+      carryRuntime: true,
     }))
     await waitFor(() => expect(onCreated).toHaveBeenCalledOnce())
   })

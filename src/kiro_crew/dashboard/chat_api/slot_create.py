@@ -806,6 +806,34 @@ async def api_chat_slot_create(request: web.Request) -> web.Response:
             if launch_refused is not None:
                 return launch_refused
         is_new_slot = not _requested_key or _requested_key not in state._slots
+        runtime_agent = ""
+        if body.get("carry_runtime") is True:
+            from kiro_crew.dashboard.chat_api.claude_code_mode import claude_seat_supports_code_mode
+
+            if (
+                is_new_slot
+                and source_slot is not None
+                and state._slots.get(source_slot.key) is source_slot
+                and source_slot.agent == agent
+                and source_slot.agent_kind == agent_kind
+                and source_slot.executor != "remote"
+                and not source_slot._app
+                and not (cron_creator or request_app or work_item is not None or "app_launch" in body)
+                and cfg is not None
+            ):
+                seat = cfg.agents.get(source_slot.runtime_agent)
+                if seat is not None and not seat.member_id:
+                    identity = seat.kiro_agent or source_slot.runtime_agent
+                    if code_mode != "code" or claude_seat_supports_code_mode(identity):
+                        runtime_agent = source_slot.runtime_agent
+            if not runtime_agent:
+                return web.json_response(
+                    {
+                        "error": "Could not keep the selected Claude backend. Reopen chat options.",
+                        "code": "claude_runtime_changed",
+                    },
+                    status=409,
+                )
         # The binding is stamped only on the owner's own fresh local create below;
         # any request that would skip that branch is refused, never left unbound.
         if app_agent_owner and not (
@@ -898,6 +926,8 @@ async def api_chat_slot_create(request: web.Request) -> web.Response:
             # it from the committed resolution, and a non-owner create would
             # otherwise leave a template-stamped slot reading as a bare name.
             slot.agent_kind = agent_kind
+        if is_new_slot and runtime_agent:
+            slot.runtime_agent = runtime_agent
         if reopening_persisted_cron:
             # The creator fence already loaded and authorized this metadata
             # snapshot. Reuse it so a closed-session reopen restores the user's

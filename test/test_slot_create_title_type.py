@@ -25,7 +25,10 @@ from kiro_crew.dashboard.chat_utils import slot_history_key
 
 def _state(tmp_path, monkeypatch) -> Any:
     cfg = KiroCrewConfig()
-    cfg.agents = {"default": KiroCrewAgentConfig(kiro_agent="kirocrew")}
+    cfg.agents = {
+        "default": KiroCrewAgentConfig(kiro_agent="kirocrew"),
+        "crew-claude": KiroCrewAgentConfig(kiro_agent="crew-claude"),
+    }
     cfg.default_agent = "default"
     state = _make_state(tmp_path)
     monkeypatch.setattr(chat_handlers, "KiroCrewConfig", SimpleNamespace(load=lambda: cfg))
@@ -103,6 +106,39 @@ async def test_code_mode_is_a_new_chat_choice(tmp_path, monkeypatch) -> None:
     status, conflict = await _post(state, {"name": standard["key"], "claude_code_mode": "code"})
     assert status == 400, conflict
     assert state._slots[standard["key"]].claude_code_mode == "pending"
+
+
+@pytest.mark.asyncio
+async def test_code_mode_create_keeps_the_selected_claude_runtime(tmp_path, monkeypatch):
+    from kiro_crew.config import loader
+
+    state = _state(tmp_path, monkeypatch)
+    monkeypatch.setattr(loader, "_MATERIALIZED_AGENTS_READY", True)
+    monkeypatch.setattr(loader, "_MATERIALIZED_AGENTS", frozenset({"default", "kirocrew"}))
+    monkeypatch.setattr(
+        claude_code_mode, "claude_seat_supports_code_mode", lambda identity: identity == "crew-claude"
+    )
+    status, source = await _post(state, {"agent": "default", "agent_kind": "template"})
+    assert status == 200, source
+    state._slots[source["key"]].runtime_agent = "crew-claude"
+    body = {
+        "agent": "default",
+        "agent_kind": "template",
+        "project_from_slot": source["key"],
+        "carry_runtime": True,
+        "claude_code_mode": "code",
+    }
+    status, code = await _post(state, body)
+    assert status == 200, code
+    slot = state._slots[code["key"]]
+    assert slot.runtime_agent == "crew-claude"
+    meta = state.conversation_log._read_metadata(slot_history_key(slot))
+    assert meta["runtime_agent"] == "crew-claude"
+
+    state._slots[source["key"]].runtime_agent = ""
+    status, refusal = await _post(state, body)
+    assert status == 409, refusal
+    assert refusal["code"] == "claude_runtime_changed"
 
 
 @pytest.mark.asyncio
