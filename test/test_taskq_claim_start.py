@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from overload_fakes import settle_depth_emits, settle_store_writes
-from test_taskq_admission_integration import _STOP_PARENT, _manager
+from test_taskq_admission_integration import _STOP_PARENT, _fake_run, _manager
 
 from kiro_crew.subagent import SubagentInfo, SubagentManager
 from kiro_crew.subagent_manager.admission import SpawnAdmissionCoordinator
@@ -34,6 +34,72 @@ def quiet():
 async def _park_run(_self: SubagentManager, _info: SubagentInfo) -> None:
     """A run that holds its slot until it is stopped: a start is visible as a live task."""
     await asyncio.Event().wait()
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(30)
+async def test_parent_group_holds_slot_during_claim_and_queues_runtime_seat(
+    quiet, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(SpawnAdmissionCoordinator, "pump_off_loop", True)
+    mgr = await _manager(max_concurrent=4)
+    mgr._max_per_parent = 1
+    mgr._per_parent_groups = {"crew-local-qwen4": "noda"}
+    store = mgr._taskq
+    real_run = store.run
+    taskq_claim = mgr._admission.taskq_claim
+    claimed, release_claim, finish_first = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    parent = "dash:grouped"
+
+    async def gated_store_run(fn, /, *args, **kwargs):
+        result = await real_run(fn, *args, **kwargs)
+        if fn == taskq_claim and not claimed.is_set():
+            claimed.set()
+            await release_claim.wait()
+        return result
+
+    async def worker(manager, info):
+        if info.task == "Noda first":
+            await finish_first.wait()
+        await _fake_run(manager, info)
+
+    try:
+        with (
+            patch.object(store, "run", side_effect=gated_store_run),
+            patch.object(SubagentManager, "_run", new=worker),
+            patch("kiro_crew.subagent._validate_agent", side_effect=lambda name, _: (name, "", "")),
+            patch("kiro_crew.execution_seats.validate_member_execution_seat"),
+        ):
+            first = asyncio.create_task(
+                mgr.spawn_async(
+                    "Noda first", parent_session_key=parent, runtime_agent="crew-local-qwen4"
+                )
+            )
+            await await_until(claimed)
+            assert not mgr._agents
+            assert not mgr._parent_at_capacity(parent, "crew-claude")
+            assert mgr._parent_at_capacity(parent, "", runtime_agent="crew-local-qwen4")
+            cloud = await mgr.spawn_async("Cloud", parent_session_key=parent)
+            assert not cloud.queued and not cloud.error
+            second = await mgr.spawn_async(
+                "Noda second", parent_session_key=parent, runtime_agent="crew-local-qwen4"
+            )
+            assert second.queued and second.runtime_agent == "crew-local-qwen4"
+
+            release_claim.set()
+            first_run = await await_until(first)
+            assert not first_run.queued and not first_run.error
+            assert mgr._parent_at_capacity(parent, "", runtime_agent="crew-local-qwen4")
+            assert second.id not in mgr._agents
+
+            finish_first.set()
+            await async_wait_until(lambda: second.id in mgr._agents)
+            assert mgr._agents[second.id].runtime_agent == "crew-local-qwen4"
+            assert not mgr._parent_claims
+    finally:
+        release_claim.set()
+        finish_first.set()
+        await mgr.cancel_all()
 
 
 async def _popped_row(monkeypatch: pytest.MonkeyPatch) -> tuple[SubagentManager, dict]:

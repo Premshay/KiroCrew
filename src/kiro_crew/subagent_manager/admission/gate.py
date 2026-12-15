@@ -984,6 +984,7 @@ class _GateMixin(ManagerComponent):
                 queued=True,
                 queued_reason=str(wait.get("reason", "")),
                 queued_reason_detail=reason,
+                runtime_agent=runtime_agent,
                 batch_id=batch_id,
                 batch_total=max(0, int(batch_total)),
                 delegation=dict(delegation or {}),
@@ -1554,7 +1555,10 @@ class _GateMixin(ManagerComponent):
             should_queue, slot_free = True, False
         else:
             pressure_level = None
-        parent_at_capacity = self._manager._parent_at_capacity(parent_session_key, agent)
+        # A durable start already holds its own parent slot on claim re-entry.
+        parent_at_capacity = not _dispatch_now and self._manager._parent_at_capacity(
+            parent_session_key, agent, runtime_agent=runtime_agent
+        )
         should_queue = should_queue or parent_at_capacity
         slot_free = slot_free and not parent_at_capacity
         if should_queue:
@@ -1661,6 +1665,7 @@ class _GateMixin(ManagerComponent):
                 queued_reason_detail=capacity_detail,
                 memory_mode=_memory_mode,
                 execution_context=execution,
+                runtime_agent=runtime_agent,
                 batch_id=batch_id,
                 batch_total=max(0, int(batch_total)),
                 delegation=dict(delegation or {}),
@@ -1698,6 +1703,11 @@ class _GateMixin(ManagerComponent):
                 # re-entry skips the admission gate, so it must have been
                 # counted by every admission decided in between.
                 self._manager._startup_reservations += 1
+                if parent_session_key:
+                    group = self._manager._parent_capacity_group(
+                        parent_session_key, agent, runtime_agent
+                    )
+                    self._manager._parent_claims[agent_id] = (parent_session_key, group)
                 if starts_shared:
                     # Holds its place on the parent's runtime until it registers.
                     self._manager._shared_claims[agent_id] = parent_session_key or ""
@@ -1744,6 +1754,7 @@ class _GateMixin(ManagerComponent):
                 app=app,
                 parent_session_key=parent_session_key,
                 queued=True,
+                runtime_agent=runtime_agent,
                 batch_id=batch_id,
                 batch_total=max(0, int(batch_total)),
                 delegation=dict(delegation or {}),
@@ -1769,6 +1780,7 @@ class _GateMixin(ManagerComponent):
                 agent=agent,
                 parent_session_key=parent_session_key,
                 queued=True,
+                runtime_agent=runtime_agent,
                 done=True,
                 user_stopped=True,
                 batch_id=batch_id,
@@ -1803,6 +1815,7 @@ class _GateMixin(ManagerComponent):
         info._admitted_shared = starts_shared
         # Registered: the row's own flag now holds the place a pending claim held.
         self._manager._shared_claims.pop(agent_id, None)
+        self._manager._parent_claims.pop(agent_id, None)
         info._raw_task = task  # unredacted prompt for kiro-cli execution
         info._memory_mode_ready = not bool(conversation_key)
         info._taskq_generation = taskq_generation

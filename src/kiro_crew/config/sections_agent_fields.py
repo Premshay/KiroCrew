@@ -121,6 +121,20 @@ def coerce_subagent_max_per_parent_by_agent(raw: object) -> dict[str, int]:
     return out
 
 
+def coerce_subagent_per_parent_groups(raw: object) -> dict[str, str]:
+    """Normalize the operator's execution-agent patterns and group names."""
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        key.strip(): value.strip()
+        for key, value in raw.items()
+        if isinstance(key, str)
+        and 0 < len(key.strip()) <= 128
+        and isinstance(value, str)
+        and 0 < len(value.strip()) <= 128
+    }
+
+
 def coerce_kas_bundle_url(value: object) -> str:
     """``agent.kas_bundle_url`` as a usable https base, else the default.
 

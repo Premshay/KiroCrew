@@ -2,7 +2,7 @@
 
 ## Overview
 
-Fork settings follow the same owner modules: per-parent subagent caps and their
+Fork settings follow the same owner modules: per-parent subagent caps, groups and
 agent-pattern overrides live with agent fields; `decisions.spawn_route` lives
 with decision fields; and the batch-only `bridge` recogniser lives with STT.
 Set `subagent.local_check.auto_commit` to `true` to commit eligible local worker
