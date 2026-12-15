@@ -81,6 +81,7 @@ class SubagentManager:
 
     _parent_at_capacity = _admission_surface._parent_at_capacity
     _max_per_parent_for = _admission_surface._max_per_parent_for
+    _parent_capacity_group = _admission_surface._parent_capacity_group
 
     # The fields mypy reports ``[has-type]`` for when a ``*_surface`` owner or a
     # ``subagent_manager`` coordinator reads them. Both import the class only under
@@ -232,6 +233,7 @@ class SubagentManager:
         agent_config = KiroCrewConfig.load().agent
         self._max_per_parent = max(0, int(agent_config.subagent_max_per_parent))
         self._max_per_parent_by_agent = dict(agent_config.subagent_max_per_parent_by_agent)
+        self._per_parent_groups = dict(agent_config.subagent_per_parent_groups)
         # Learned settled RSS per cost bucket (GiB), the dedicated start
         # projection's input. Replaced whole, off the loop, by the reaper's cost
         # sweep (``_refresh_learned_settled``); the gate only reads it, so it
@@ -251,6 +253,8 @@ class SubagentManager:
         # keyed by run id. Set with the ClaimPoint reservation, popped by the
         # re-entry that registers it or ``release_reservation``.
         self._claim_prices: dict[str, tuple[float, bool]] = {}
+        # A pending durable start holds its parent and group until registration.
+        self._parent_claims: dict[str, tuple[str, str]] = {}
         # Claims admitted as shared starts but not registered yet: run id -> parent
         # session key. Counted toward the parent's shared places
         # (``_kas_shared_places_left``) and read back by the re-entry, so pending

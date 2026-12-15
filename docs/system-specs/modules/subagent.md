@@ -30,6 +30,17 @@ Session-map, busy, retention and policy mutations stay on-loop, with busy/admiss
 rechecked after the read. Retry carries the original run's member, app and mode
 even after its parent closes; it never reconstructs them from the current parent.
 
+The per-parent cap can count execution agents in separate groups. For example,
+with `agent.subagent_per_parent_groups` set to `{"crew-local-qwen4": "noda"}`,
+a cloud worker shares the unmatched group and does not fill the Noda group.
+When grouping is enabled, explicit runtime seats take precedence over template
+names for group and cap matching. An unnamed child uses its parent's agent.
+Unmatched agents keep one shared group. With an empty map the cap counts all
+active children of a parent, as before. The same check runs when the queue
+tries to dispatch a waiting child. A pending durable start counts against its
+parent's cap until it registers or releases its claim. Host-wide and startup
+limits still apply.
+
 Incognito and temporary spawns retain queued work only in memory. They always
 keep their queue entry, including when the durable dispatch window is full, and
 refill never evicts that sole copy. Only persistent entries consume the durable

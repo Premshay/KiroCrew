@@ -987,6 +987,7 @@ class _PumpMixin(ManagerComponent):
         self._manager._startup_reservations = max(0, int(self._manager._startup_reservations) - 1)
         self._manager._claim_prices.pop(agent_id, None)
         self._manager._shared_claims.pop(agent_id, None)
+        self._manager._parent_claims.pop(agent_id, None)
         _glue_logger.debug("taskq: reservation for %s released", agent_id)
 
     def _drain_queue_sync_impl(

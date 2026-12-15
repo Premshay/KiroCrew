@@ -40,6 +40,7 @@ from kiro_crew.config.sections_agent_fields import (
     coerce_role_efforts,
     coerce_role_models,
     coerce_subagent_max_per_parent_by_agent,
+    coerce_subagent_per_parent_groups,
     normalize_agent_model,
 )
 from kiro_crew.config.sections_defaults import DEFAULT_MODEL
@@ -1066,6 +1067,15 @@ class AgentConfig:
             restart=True,
         ),
     )
+    subagent_per_parent_groups: dict[str, str] = field(
+        default_factory=dict,
+        metadata=_meta(
+            "Per-Parent SubAgent Groups",
+            "Map execution agent names or shell patterns to separate child counts. "
+            "Unmatched children share one count. Applies at the next restart.",
+            restart=True,
+        ),
+    )
     max_stop_hook_nudges: int = field(
         default=100,
         metadata=_meta(
@@ -1949,6 +1959,9 @@ class AgentConfig:
         self.role_efforts = coerce_role_efforts(self.role_efforts)
         self.subagent_max_per_parent_by_agent = coerce_subagent_max_per_parent_by_agent(
             self.subagent_max_per_parent_by_agent
+        )
+        self.subagent_per_parent_groups = coerce_subagent_per_parent_groups(
+            self.subagent_per_parent_groups
         )
         self.optimizer_instructions = coerce_optimizer_instructions(self.optimizer_instructions)
         self.model_context_tokens = coerce_model_context_tokens(self.model_context_tokens)

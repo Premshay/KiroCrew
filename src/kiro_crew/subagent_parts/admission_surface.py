@@ -17,6 +17,7 @@ Manager fields written: none.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -25,22 +26,19 @@ if TYPE_CHECKING:
     )
 
 
-def _parent_at_capacity(self, parent_session_key: str, agent: str = "") -> bool:
-    limit = self._max_per_parent_for(parent_session_key, agent)
-    if not parent_session_key or limit <= 0:
-        return False
-    return (
-        sum(
-            1
-            for info in self._agents.values()
-            if not info.done and not info.queued and info.parent_session_key == parent_session_key
-        )
-        >= limit
+def _matching_agent_pattern(agent: str, patterns: Collection[str]) -> str:
+    if not agent:
+        return ""
+    if agent in patterns:
+        return agent
+    return max(
+        (pattern for pattern in patterns if fnmatch.fnmatchcase(agent, pattern)),
+        key=lambda pattern: (len(pattern.replace("*", "").replace("?", "")), pattern),
+        default="",
     )
 
 
-def _max_per_parent_for(self, parent_session_key: str, agent: str) -> int:
-    """Return the active-child cap for this spawn's effective agent."""
+def _effective_parent_agent(self, parent_session_key: str, agent: str) -> str:
     effective_agent = agent.strip() if isinstance(agent, str) else ""
     if not effective_agent and parent_session_key:
         try:
@@ -49,21 +47,45 @@ def _max_per_parent_for(self, parent_session_key: str, agent: str) -> int:
             inherited = ""
         if isinstance(inherited, str):
             effective_agent = inherited.strip()
-    if not effective_agent:
-        return self._max_per_parent
+    return effective_agent
 
-    exact = self._max_per_parent_by_agent.get(effective_agent)
-    if exact is not None:
-        return min(exact, self._max_concurrent)
-    matches = [
-        (len(pattern.replace("*", "").replace("?", "")), pattern, limit)
-        for pattern, limit in self._max_per_parent_by_agent.items()
-        if fnmatch.fnmatchcase(effective_agent, pattern)
-    ]
-    if not matches:
-        return self._max_per_parent
-    _, _, limit = max(matches)
-    return min(limit, self._max_concurrent)
+
+def _parent_capacity_group(self, parent_session_key: str, agent: str, runtime_agent: str) -> str:
+    groups = self._per_parent_groups
+    if not groups:
+        return ""
+    selected = _effective_parent_agent(self, parent_session_key, runtime_agent.strip() or agent)
+    return groups.get(_matching_agent_pattern(selected, groups), "")
+
+
+def _parent_at_capacity(
+    self, parent_session_key: str, agent: str = "", *, runtime_agent: str = ""
+) -> bool:
+    if not parent_session_key:
+        return False
+    selected = (runtime_agent.strip() or agent) if self._per_parent_groups else agent
+    limit = self._max_per_parent_for(parent_session_key, selected)
+    if limit <= 0:
+        return False
+    group = self._parent_capacity_group(parent_session_key, agent, runtime_agent)
+    active = sum(
+        1
+        for info in self._agents.values()
+        if not info.done
+        and not info.queued
+        and info.parent_session_key == parent_session_key
+        and self._parent_capacity_group(parent_session_key, info.agent, info.runtime_agent) == group
+    )
+    reserved = sum(slot == (parent_session_key, group) for slot in self._parent_claims.values())
+    return active + reserved >= limit
+
+
+def _max_per_parent_for(self, parent_session_key: str, agent: str) -> int:
+    """Return the active-child cap for this spawn's effective agent."""
+    effective_agent = _effective_parent_agent(self, parent_session_key, agent)
+    caps = self._max_per_parent_by_agent
+    pattern = _matching_agent_pattern(effective_agent, caps)
+    return min(caps[pattern], self._max_concurrent) if pattern else self._max_per_parent
 
 
 if TYPE_CHECKING:

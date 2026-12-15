@@ -29,7 +29,7 @@ from subagent_helpers import (
 )
 
 from kiro_crew.execution_context import execution_for_store
-from kiro_crew.subagent import SubagentManager
+from kiro_crew.subagent import SubagentInfo, SubagentManager
 from kiro_crew.testing.synthetic_credentials import synth
 
 # ``SubagentManager.spawn`` refuses -- registering no task -- while the host
@@ -317,6 +317,72 @@ class TestSpawnWithoutApprovalCallback:
 
         assert first is not None and first.queued is False
         assert second is not None and second.queued is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "first, second",
+        [("crew-claude", "crew-local-qwen4"), ("crew-local-qwen4", "crew-claude")],
+    )
+    async def test_parent_can_run_noda_and_cloud_in_parallel(self, first, second) -> None:
+        manager = SubagentManager(
+            sessions=_mock_sessions(),
+            ctx_builder=_mock_ctx_builder(),
+            max_concurrent=4,
+            on_spawn_approval=AsyncMock(return_value=True),
+        )
+        manager._max_per_parent = 1
+        manager._max_per_parent_by_agent = {"crew-claude": 3}
+        manager._per_parent_groups = {"crew-local-qwen4": "noda"}
+        manager._spawn_stagger_secs = 0
+        parent = "dashboard:parent"
+
+        with (
+            patch("kiro_crew.subagent.Stats"),
+            patch("kiro_crew.subagent.sel"),
+            patch("kiro_crew.subagent._validate_agent", side_effect=lambda name, _: (name, "", "")),
+        ):
+            first_run = manager.spawn("first task", parent_session_key=parent, agent=first)
+            second_run = manager.spawn("second task", parent_session_key=parent, agent=second)
+            another_local = manager.spawn(
+                "second Noda task", parent_session_key=parent, agent="crew-local-qwen4"
+            )
+            another_cloud = manager.spawn(
+                "second cloud task", parent_session_key=parent, agent="crew-claude"
+            )
+
+        assert first_run is not None and not first_run.queued and not first_run.done
+        assert second_run is not None and not second_run.queued and not second_run.done
+        assert another_local is not None and another_local.queued
+        assert another_cloud is not None and not another_cloud.queued and not another_cloud.done
+        assert manager._parent_at_capacity(parent, "crew-claude", runtime_agent="crew-local-qwen4")
+
+    @pytest.mark.parametrize("grouped", [False, True])
+    def test_parent_cap_uses_runtime_seat_when_grouped(self, grouped) -> None:
+        manager = SubagentManager(
+            sessions=_mock_sessions(), ctx_builder=_mock_ctx_builder(), max_concurrent=4
+        )
+        manager._max_per_parent = 1
+        manager._max_per_parent_by_agent = {"crew-claude": 3}
+        manager._per_parent_groups = {"crew-local-qwen4": "noda"} if grouped else {}
+        parent = "dashboard:parent"
+        manager._sessions.get_agent.return_value = "crew-local-qwen4"
+        manager._agents["running"] = SubagentInfo(
+            id="running", task="task", parent_session_key=parent, agent="  "
+        )
+
+        assert manager._parent_at_capacity(parent, "crew-local-qwen4 ")
+        assert (
+            manager._parent_at_capacity(parent, "crew-claude", runtime_agent="crew-local-qwen4")
+            is grouped
+        )
+        assert manager._parent_at_capacity(parent, "baton") is not grouped
+        manager._agents["cloud"] = SubagentInfo(
+            id="cloud", task="cloud", parent_session_key=parent, agent="crew-claude"
+        )
+        assert manager._parent_at_capacity(parent, "baton")
+        assert (
+            manager._parent_at_capacity(parent, "baton", runtime_agent="crew-claude") is not grouped
+        )
 
     @pytest.mark.asyncio
     async def test_is_queued_names_pending_spawns_and_the_dispatch_window(self) -> None:

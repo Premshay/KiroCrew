@@ -476,6 +476,30 @@ def _provider_request(sessions: MagicMock) -> dict[str, object]:
 
 
 @pytest.mark.asyncio
+async def test_continuation_waits_for_its_original_runtime_seat_group() -> None:
+    run_id = "pinned-seat"
+    parent = "dashboard:parent"
+    await asyncio.to_thread(create_agent_folder, run_id, memory_mode="persistent")
+    await asyncio.to_thread(write_run_agent, run_id, "")
+    manager = _manager(_mock_sessions(resumed=True))
+    manager._max_per_parent = 1
+    manager._per_parent_groups = {"crew-local-qwen4": "noda"}
+    original = _pinned_run(manager, run_id)
+    original.runtime_agent = "crew-local-qwen4"
+    manager._agents["other-noda"] = SubagentInfo(
+        id="other-noda", task="other", parent_session_key=parent, agent="crew-local-qwen4"
+    )
+    with (
+        patch("kiro_crew.subagent.sel"),
+        patch("kiro_crew.execution_seats.validate_member_execution_seat"),
+        patch.object(manager, "_promote_conversation", return_value=object()),
+    ):
+        info = manager.continue_conversation(run_id, "follow-up", parent_session_key=parent)
+    assert info is not None and info.queued and not info.error
+    assert info.runtime_agent == "crew-local-qwen4"
+
+
+@pytest.mark.asyncio
 async def test_continuation_without_a_model_keeps_the_runs_model_and_effort() -> None:
     await asyncio.to_thread(create_agent_folder, "pinned-b", memory_mode="persistent")
     await asyncio.to_thread(write_run_agent, "pinned-b", "")

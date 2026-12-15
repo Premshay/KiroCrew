@@ -938,6 +938,9 @@ def _agent_section_fields(agent_data: dict) -> AgentConfig:
                 section.get("subagent_max_per_parent_by_agent")
             )
         ),
+        subagent_per_parent_groups=_sections.coerce_subagent_per_parent_groups(
+            section.get("subagent_per_parent_groups")
+        ),
         max_stop_hook_nudges=section.read("max_stop_hook_nudges", _safe_int, 0),
         subagent_mem_buffer_pct=section.read("subagent_mem_buffer_pct", _safe_int),
         chat_turn_timeout_secs=section.read(

@@ -551,6 +551,7 @@ class TestDynamicSubagentSizingFields:
         assert a.subagent_auto_max == 32
         assert a.subagent_max_per_parent == 0
         assert a.subagent_max_per_parent_by_agent == {}
+        assert a.subagent_per_parent_groups == {}
         assert a.subagent_spawn_stagger_secs == 0.25
 
     def test_explicit_values_load(self) -> None:
@@ -563,6 +564,7 @@ class TestDynamicSubagentSizingFields:
                     "subagent_auto_max": 24,
                     "subagent_max_per_parent": 1,
                     "subagent_max_per_parent_by_agent": {"*": 1, "crew-claude": 3},
+                    "subagent_per_parent_groups": {"crew-local-qwen4": "noda", "bad": 1},
                     "subagent_spawn_stagger_secs": 1.5,
                 }
             }
@@ -574,6 +576,7 @@ class TestDynamicSubagentSizingFields:
         assert a.subagent_auto_max == 24
         assert a.subagent_max_per_parent == 1
         assert a.subagent_max_per_parent_by_agent == {"*": 1, "crew-claude": 3}
+        assert a.subagent_per_parent_groups == {"crew-local-qwen4": "noda"}
         assert a.subagent_spawn_stagger_secs == 1.5
 
     def test_deprecated_warning_is_once_per_value(self, monkeypatch, caplog) -> None:

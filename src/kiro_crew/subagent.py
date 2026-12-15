@@ -257,6 +257,12 @@ from kiro_crew.subagent_parts import run_surface as _run_surface
 from kiro_crew.subagent_parts import spawn_allowlists as _spawn_allowlists
 from kiro_crew.subagent_parts import start_pricing as _start_pricing
 from kiro_crew.subagent_parts import terminal_surface as _terminal_surface
+from kiro_crew.subagent_parts.admission_surface import (  # noqa: F401 - owner functions resolve through the facade
+    _effective_parent_agent as _effective_parent_agent,
+)
+from kiro_crew.subagent_parts.admission_surface import (  # noqa: F401
+    _matching_agent_pattern as _matching_agent_pattern,
+)
 from kiro_crew.subagent_parts.agent_policy import (  # noqa: F401
     _AGENT_GLOB_RE,
     _MAX_AVAILABLE_IN_ERROR,

@@ -206,6 +206,7 @@ from kiro_crew.config.sections_agent_fields import (  # noqa: F401
     coerce_role_efforts,
     coerce_role_models,
     coerce_subagent_max_per_parent_by_agent,
+    coerce_subagent_per_parent_groups,
     normalize_acp_failover,
     normalize_agent_model,
     safe_imported,
