@@ -1100,3 +1100,51 @@ async def test_lane_snapshot_counts_a_queued_resume_once_as_waiting(h) -> None:
             assert (a["queued"], a["waiting"], a["running"]) == (0, 1, 0), a
             b = snap["lanes"]["dash:b"]
             assert (b["queued"], b["waiting"], b["running"]) == (0, 0, 1), b
+
+
+@pytest.mark.asyncio
+async def test_pick_skips_parent_capped_entries_and_never_asks_pressure_hold(h) -> None:
+    """An entry whose parent/group is already at capacity is skipped by the pick.
+
+    It neither head-of-line blocks eligible siblings in another cap group nor
+    starts a kernel memory-pressure clock via ``root_held``.
+    """
+    hz = await h(max_concurrent=4)
+    hz.mgr._max_per_parent = 1
+    hz.mgr._max_per_parent_by_agent = {"crew-claude": 3}
+    hz.mgr._per_parent_groups = {"crew-local-qwen4": "noda"}
+    with patch("kiro_crew.subagent._validate_agent", side_effect=lambda name, _: (name, "", "")):
+        noda1 = hz.spawn("noda-1", parent="dash:a", agent="crew-local-qwen4")
+        await hz.settle()
+    assert hz.state(noda1) == model.RUNNING
+    hz.mgr._queue[:] = [
+        {
+            "_preassigned_id": "noda-2",
+            "parent_session_key": "dash:a",
+            "agent": "crew-local-qwen4",
+            "_lane": "dash:a",
+        },
+        {
+            "_preassigned_id": "noda-3",
+            "parent_session_key": "dash:a",
+            "agent": "crew-claude",
+            "runtime_agent": "crew-local-qwen4",
+            "_lane": "dash:a",
+        },
+        {
+            "_preassigned_id": "cloud-1",
+            "parent_session_key": "dash:a",
+            "agent": "crew-claude",
+            "_lane": "dash:a",
+        },
+    ]
+    root_held = MagicMock(return_value=False)
+    assert hz.mgr._admission.pick_window_index(root_held=root_held) == 2
+    assert [c.args[0]["_preassigned_id"] for c in root_held.call_args_list] == ["cloud-1"]
+
+    hz.mgr._queue.pop(2)
+    root_held.reset_mock()
+    assert hz.mgr._admission.pick_window_index(root_held=root_held) is None
+    root_held.assert_not_called()
+    hz.mgr._queue.clear()
+    await hz.end(noda1)

@@ -340,6 +340,19 @@ class _FairnessMixin(ManagerComponent):
         """Whether a depth-0 spawn may take a slot right now (the reserve honoured)."""
         return self.capacity_view().root_slot
 
+    def _entry_parent_at_capacity(self, params: Mapping[str, Any]) -> bool:
+        """Whether *params*'s parent (and per-parent cap group) is already full."""
+        check = getattr(self._manager, "_parent_at_capacity", None)
+        if not callable(check):
+            return False
+        return bool(
+            check(
+                str(params.get("parent_session_key") or ""),
+                str(params.get("agent") or ""),
+                runtime_agent=str(params.get("runtime_agent") or ""),
+            )
+        )
+
     def pick_window_index(
         self,
         view: CapacityView | None = None,
@@ -351,7 +364,10 @@ class _FairnessMixin(ManagerComponent):
 
         Order: a queued resume (front, FIFO among resumes), then the weighted
         round-robin over lanes among eligible entries. With only the reserve
-        left, eligible means nested; with no slot at all, nothing is.
+        left, eligible means nested; with no slot at all, nothing is. Entries
+        whose parent (or per-parent cap group) is already at capacity are
+        skipped so they neither head-of-line block eligible siblings nor spin
+        the stagger pump while host slots are free.
 
         *lanes* answers the per-entry lane from a resolution the caller made
         off the loop (:meth:`resolve_window_lanes_async`); without it the lane
@@ -378,10 +394,12 @@ class _FairnessMixin(ManagerComponent):
         def eligible(params: Mapping[str, Any]) -> bool:
             # A released start is never picked here: the pump's own phase
             # (``_release_admitted_start_impl``) meters it, ahead of this pick.
-            # Nor is a memory wait before its admit wait has passed.
+            # Nor is a memory wait before its admit wait has passed, nor a row
+            # whose parent/group is already at its per-parent child cap.
             return (
                 not params.get("_startup_release")
                 and float(params.get(MEMORY_WAIT_UNTIL_KEY) or 0.0) <= now
+                and not self._entry_parent_at_capacity(params)
                 and (
                     self.entry_is_child(params)
                     or (

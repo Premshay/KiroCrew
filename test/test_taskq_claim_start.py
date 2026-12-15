@@ -8,6 +8,7 @@ or a store outage at one point between a row's claim and its run's registration.
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -99,6 +100,76 @@ async def test_parent_group_holds_slot_during_claim_and_queues_runtime_seat(
     finally:
         release_claim.set()
         finish_first.set()
+        await mgr.cancel_all()
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(30)
+async def test_drain_skips_parent_capped_group_without_spinning_and_starts_eligible_sibling(
+    quiet, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full per-parent cap group does not spin the pump or block eligible siblings."""
+    monkeypatch.setattr(SpawnAdmissionCoordinator, "pump_off_loop", True)
+    mgr = await _manager(max_concurrent=4)
+    mgr._max_per_parent = 1
+    mgr._max_per_parent_by_agent = {"crew-claude": 3}
+    mgr._per_parent_groups = {"crew-local-qwen4": "noda"}
+    mgr._spawn_stagger_secs = 0.05
+    finish_noda = asyncio.Event()
+    dispatched: list[str] = []
+    parent = "dash:nospin"
+    real_dispatch = SpawnAdmissionCoordinator._dispatch_async_impl
+
+    async def spy_dispatch(admission, params: dict):
+        dispatched.append(str(params.get("_preassigned_id") or ""))
+        return await real_dispatch(admission, params)
+
+    async def worker(manager, info):
+        if info.task == "Noda first":
+            await finish_noda.wait()
+        await _fake_run(manager, info)
+
+    try:
+        with (
+            patch.object(SpawnAdmissionCoordinator, "_dispatch_async_impl", new=spy_dispatch),
+            patch.object(SubagentManager, "_run", new=worker),
+            patch("kiro_crew.subagent._validate_agent", side_effect=lambda name, _: (name, "", "")),
+        ):
+            noda1 = await mgr.spawn_async(
+                "Noda first", parent_session_key=parent, agent="crew-local-qwen4"
+            )
+            assert not noda1.queued and not noda1.error
+            noda2 = await mgr.spawn_async(
+                "Noda second", parent_session_key=parent, agent="crew-local-qwen4"
+            )
+            assert noda2.queued and not noda2.done
+
+            # Trigger drains after stagger while host slots are free: noda2 must
+            # not be popped/dispatched or spin the pump.
+            await asyncio.sleep(0.08)
+            mgr._drain_queue()
+            await asyncio.sleep(0.16)
+            assert dispatched == []
+            assert [p["_preassigned_id"] for p in mgr._queue] == [noda2.id]
+
+            # Queue a cloud sibling behind noda2 (via stagger window) and verify
+            # the drain skips noda2 and dispatches cloud without spinning afterward.
+            mgr._last_spawn_ts = time.monotonic()
+            cloud = await mgr.spawn_async(
+                "Cloud sibling", parent_session_key=parent, agent="crew-claude"
+            )
+            assert cloud.queued and not cloud.done
+            await async_wait_until(lambda: cloud.id in mgr._agents)
+            await asyncio.sleep(0.16)
+            assert dispatched == [cloud.id]
+            assert [p["_preassigned_id"] for p in mgr._queue] == [noda2.id]
+
+            # Releasing noda1 frees the group slot and drains noda2 once.
+            finish_noda.set()
+            await async_wait_until(lambda: noda2.id in mgr._agents)
+            assert dispatched == [cloud.id, noda2.id]
+    finally:
+        finish_noda.set()
         await mgr.cancel_all()
 
 
