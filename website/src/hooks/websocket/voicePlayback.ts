@@ -201,6 +201,19 @@ export function useVoicePlayback(dispatch: AppDispatch): VoicePlayback {
       noteVoiceIdle()
     }
 
+    const playVoiceAudio = (bytes: ArrayBuffer, mime?: string, spoken = '') => {
+      if (mime === 'audio/wav' && typeof AudioContext !== 'undefined') {
+        getPcmPlayer().enqueue(bytes, spoken)
+        updateVoiceBusy()
+      } else {
+        const format = mime === 'audio/wav' ? 'audio/wav' : 'audio/mpeg'
+        voiceQueueRef.current.push({ url: URL.createObjectURL(new Blob([bytes], { type: format })), spoken })
+        dispatch(setVoicePlaying(true))
+        updateVoiceBusy()
+        playNextVoiceChunk()
+      }
+    }
+
     const awaitAudio = (requestId: string) => {
       const wasPreparing = awaitingAudioRef.current.size > 0
       awaitingAudioRef.current.add(requestId)
@@ -635,17 +648,7 @@ export function useVoicePlayback(dispatch: AppDispatch): VoicePlayback {
         if (b64) {
           try {
             const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
-            if (audioMime === 'audio/wav' && typeof AudioContext !== 'undefined') {
-              getPcmPlayer().enqueue(bytes.buffer, spoken)
-              updateVoiceBusy()
-            } else {
-              const blob = new Blob([bytes], { type: audioMime === 'audio/wav' ? 'audio/wav' : 'audio/mpeg' })
-              const url = URL.createObjectURL(blob)
-              voiceQueueRef.current.push({ url, spoken })
-              dispatch(setVoicePlaying(true))
-              updateVoiceBusy()
-              playNextVoiceChunk()
-            }
+            playVoiceAudio(bytes.buffer, audioMime, spoken)
           } catch {
             reportVoiceFailure({ slot: data.slot, request_id, code: 'voice_playback_failed' })
           }
@@ -711,6 +714,22 @@ export function useVoicePlayback(dispatch: AppDispatch): VoicePlayback {
             if (typeof AudioContext !== 'undefined') getPcmPlayer().unlock()
           }
         }
+        const onVoiceAudio = (event: Event) => {
+          const { slot, request_id, audio, mime } = (event as CustomEvent<{
+            slot: string; request_id: string; audio: ArrayBuffer; mime: string
+          }>).detail
+          if (voiceMutedRef.current || slot !== storeFocusedSlot()) return
+          if (voiceRequestsRef.current.get(request_id) !== slot) return
+          try {
+            playVoiceAudio(audio, mime, textOf(request_id) ?? '')
+          } catch {
+            reportVoiceFailure({ slot, request_id, code: 'voice_playback_failed' })
+          } finally {
+            voiceRequestsRef.current.delete(request_id)
+            fallbackRef.current.delete(request_id)
+            audioSettled(request_id)
+          }
+        }
         const onVoiceFailed = (event: Event) => {
           const detail = (event as CustomEvent<{ slot: string; request_id: string; code: string; speakable?: string }>).detail
           if (!voiceRequestsRef.current.delete(detail.request_id)) return
@@ -754,6 +773,7 @@ export function useVoicePlayback(dispatch: AppDispatch): VoicePlayback {
         window.addEventListener('voice-resume', resumeVoice)
         window.addEventListener('voice-restart', onVoiceRestart)
         window.addEventListener('voice-synthesis-start', onVoiceStart)
+        window.addEventListener('voice-synthesis-audio', onVoiceAudio)
         window.addEventListener('voice-synthesis-failed', onVoiceFailed)
         window.addEventListener('voice-config-changed', onVoiceConfigChanged)
         window.addEventListener('handsfree-speech-changed', onHandsFreeSpeechChanged)
@@ -765,6 +785,7 @@ export function useVoicePlayback(dispatch: AppDispatch): VoicePlayback {
           window.removeEventListener('voice-resume', resumeVoice)
           window.removeEventListener('voice-restart', onVoiceRestart)
           window.removeEventListener('voice-synthesis-start', onVoiceStart)
+          window.removeEventListener('voice-synthesis-audio', onVoiceAudio)
           window.removeEventListener('voice-synthesis-failed', onVoiceFailed)
           window.removeEventListener('voice-config-changed', onVoiceConfigChanged)
           window.removeEventListener('handsfree-speech-changed', onHandsFreeSpeechChanged)

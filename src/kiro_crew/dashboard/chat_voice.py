@@ -535,6 +535,7 @@ async def api_voice_synthesize(request: web.Request) -> web.Response:
         or not isinstance(slot_key, str)
         or not isinstance(request_id, str)
         or not 0 < len(request_id) <= _MAX_REQUEST_ID_CHARS
+        or ("pocket_http_audio" in body and not isinstance(body["pocket_http_audio"], bool))
         or any(
             key in body and not isinstance(body[key], str)
             for key in ("voice", "engine", "rate", "pitch")
@@ -644,7 +645,13 @@ async def _synthesize_request(
         # The built-in engine retains its provider-aware single-WAV path.
         if _vc.provider != PROVIDER_POLLY:
             return await _synthesize_nonstreaming(
-                state, text, identity, speakable, voice_id=voice_id, rate=rate
+                state,
+                text,
+                identity,
+                speakable,
+                voice_id=voice_id,
+                rate=rate,
+                pocket_http_audio=body.get("pocket_http_audio", False),
             )
         async for idx, sentence, mp3_bytes in streaming_voice_reply(
             text,
@@ -819,6 +826,7 @@ async def _synthesize_nonstreaming(
     *,
     voice_id: str | None = None,
     rate: str | None = None,
+    pocket_http_audio: bool = False,
 ) -> web.Response:
     """Keep the built-in engine's single-file synthesis and failure remedies.
 
@@ -888,9 +896,15 @@ async def _synthesize_nonstreaming(
             raise VoiceSynthesisError(
                 "voice_synthesis_failed", "Local TTS returned an empty audio file."
             )
-        audio_b64 = base64.b64encode(audio_bytes).decode()
         audio_mime = "audio/wav" if audio_path.lower().endswith(".wav") else "audio/mpeg"
         voice_metrics.note_tts_chunk()
+        if provider == PROVIDER_POCKET and pocket_http_audio:
+            return web.Response(
+                body=audio_bytes,
+                content_type=audio_mime,
+                headers={"Cache-Control": "no-store"},
+            )
+        audio_b64 = base64.b64encode(audio_bytes).decode()
         state.broadcast_ws(
             "voice_chunk",
             {

@@ -322,6 +322,24 @@ describe('Read aloud restart', () => {
   describe('manual Read aloud', () => {
     const REPLY = 'The whole reply, read aloud from the menu.'
 
+    it('plays only the current Pocket clip returned over HTTP', async () => {
+      const { hook } = await mount()
+      const audio = new ArrayBuffer(16)
+      const deliver = (request_id: string) => window.dispatchEvent(new CustomEvent('voice-synthesis-audio', {
+        detail: { slot: ACTIVE, request_id, audio, mime: 'audio/wav' },
+      }))
+      act(() => { speakReply(store.dispatch, ACTIVE, REPLY) })
+      act(() => { speakReply(store.dispatch, ACTIVE, REPLY) })
+      act(() => { deliver('manual-1') })
+      expect(chat().voicePlaying).toBe(false)
+      expect(chat().voicePreparing).toBe(true)
+
+      act(() => { deliver('manual-2') })
+      expect(chat().voicePlaying).toBe(true)
+      expect(chat().voicePreparing).toBe(false)
+      hook.unmount()
+    })
+
     it('replays the reply with the client fallback still allowed', async () => {
       const { hook } = await mount()
       act(() => { speakReply(store.dispatch, ACTIVE, REPLY) })

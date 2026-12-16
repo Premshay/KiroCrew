@@ -1744,6 +1744,34 @@ class TestSynthesizeProviderRouting:
         )
 
     @pytest.mark.asyncio
+    async def test_pocket_can_return_a_large_clip_without_websocket_frames(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.setattr("kiro_crew.dashboard.state.config_dir", lambda: tmp_path)
+        monkeypatch.setattr("kiro_crew.dashboard.chat_voice._vc", self._mock_vc("pocket"))
+        wav = tmp_path / "out.wav"
+        clip = b"RIFF" + b"\0" * (5 * 1024 * 1024)
+        wav.write_bytes(clip)
+        monkeypatch.setattr(
+            "kiro_crew.dashboard.chat_voice.synthesize_speech", AsyncMock(return_value=str(wav))
+        )
+        state = _make_state(tmp_path)
+        state.broadcast_ws = MagicMock()
+
+        async with TestClient(TestServer(_make_voice_app(state))) as client:
+            resp = await client.post(
+                "/api/voice/synthesize",
+                json={"text": "Long reply", "slot": "s1", "pocket_http_audio": True},
+            )
+            assert resp.status == 200
+            assert resp.content_type == "audio/wav"
+            assert resp.headers["Cache-Control"] == "no-store"
+            assert await resp.read() == clip
+
+        state.broadcast_ws.assert_not_called()
+        assert not wav.exists()
+
+    @pytest.mark.asyncio
     async def test_system_provider_uses_the_single_file_path(self, tmp_path, monkeypatch):
         monkeypatch.setattr("kiro_crew.dashboard.state.config_dir", lambda: tmp_path)
         monkeypatch.setattr("kiro_crew.dashboard.chat_voice._vc", self._mock_vc("system"))

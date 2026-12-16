@@ -185,6 +185,29 @@ function captureEvents(types: string[]) {
 }
 
 describe('voiceSynthesize start/fail contract', () => {
+  it('requests a direct Pocket clip for manual playback and delivers its bytes', async () => {
+    const audio = new Uint8Array([82, 73, 70, 70])
+    const jfetch = vi.fn().mockResolvedValue(new Response(audio, {
+      headers: { 'Content-Type': 'audio/wav' },
+    }))
+    const j = vi.fn()
+    const transport = { j, jfetch } as unknown as Parameters<typeof createVoiceEndpoints>[0]
+    const cap = captureEvents(['voice-synthesis-audio'])
+    try {
+      await createVoiceEndpoints(transport).synthesis.voiceSynthesize('chat-a', 'speak me', {
+        clientFallback: true, request_id: 'clip-id',
+      })
+      expect(JSON.parse(jfetch.mock.calls[0][1].body)).toMatchObject({ pocket_http_audio: true })
+      expect(cap.seen).toEqual([{
+        type: 'voice-synthesis-audio',
+        detail: { slot: 'chat-a', request_id: 'clip-id', audio: audio.buffer, mime: 'audio/wav' },
+      }])
+      expect(j).not.toHaveBeenCalled()
+    } finally {
+      cap.dispose()
+    }
+  })
+
   it('carries clientFallback and text on the start event so the owner can decide', () => {
     const synthesis = makeEndpoints(null)
     const cap = captureEvents(['voice-synthesis-start'])

@@ -676,6 +676,10 @@ and synthesis HTTP results echo that ID. Cancellation requires `slot` and
 `request_id`. The synthesis endpoint validates body types, text size, and ID
 size before provider work. Provider failures produce `voice_error` and a non-2xx
 response with a stable `code`; empty audio is a failure, not successful silence.
+For manual Read aloud the dashboard requests `pocket_http_audio: true`. Pocket
+returns the clip in the authenticated synthesis response, with `Cache-Control:
+no-store`. This keeps long WAV files out of WebSocket frames. Older callers
+retain the WebSocket delivery path.
 Text with nothing left to say after `strip_markdown()` (a lone `[OPTIONS: …]`
 line, an emoji) reaches no provider: it gets one `voice_complete` with
 `chunks: 0` and no audio, and a 200, so the auto-speak tail of a reply that
