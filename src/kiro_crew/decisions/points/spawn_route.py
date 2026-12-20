@@ -261,11 +261,13 @@ FAMILY_TIERS: dict[str, dict[str, tuple[str, ...]]] = {
     # high to step up or plan (large, ``-high``); Neon medium is the small
     # step-up. Carbon high (top) is for deep traces and risky reviews only: it
     # spends more tokens by design, so the decision server never builds on it.
+    # Helium leads Hydrogen at the same price for builds and reads;
+    # Hydrogen stays behind it, and keeps mini: Helium invents more at low effort.
     # Claude ids agy also serves are still Anthropic and match no family here.
     "antigravity": {
         "top": ("carbon",),
-        "large": ("hydrogen", "neon"),
-        "small": ("hydrogen", "neon"),
+        "large": ("helium", "hydrogen", "neon"),
+        "small": ("helium", "hydrogen", "neon"),
         "mini": ("hydrogen",),
     },
 }
@@ -278,6 +280,9 @@ DROPPED_FAMILIES: dict[str, tuple[str, ...]] = {"antigravity": ("argon", "flash"
 
 def _dropped(vendor: str, model_id: str) -> bool:
     if vendor == "codex" and model_id.lower().endswith("[persistent]"):
+        return True
+    # Minimal effort trades accuracy for latency, which no spawned run needs.
+    if vendor == "antigravity" and model_id.lower().endswith("-minimal"):
         return True
     fams = DROPPED_FAMILIES.get(vendor)
     return fams is not None and _family_rank(model_id, fams) is not None
