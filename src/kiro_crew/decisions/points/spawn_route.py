@@ -281,6 +281,9 @@ DROPPED_FAMILIES: dict[str, tuple[str, ...]] = {"antigravity": ("argon", "flash"
 def _dropped(vendor: str, model_id: str) -> bool:
     if vendor == "codex" and model_id.lower().endswith("[persistent]"):
         return True
+    # Minimal effort trades accuracy for latency, which no spawned run needs.
+    if vendor == "antigravity" and model_id.lower().endswith("-minimal"):
+        return True
     fams = DROPPED_FAMILIES.get(vendor)
     return fams is not None and _family_rank(model_id, fams) is not None
 

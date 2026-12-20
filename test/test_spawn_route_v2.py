@@ -325,6 +325,13 @@ class TestOtherVendors:
 
 
 class TestAntigravityTiers:
+    def test_minimal_effort_is_never_offered(self):
+        tiers = sr.advertised_tiers(
+            "antigravity", ["gemini-helium-minimal", "gemini-helium-medium", "gemini-helium-high"]
+        )
+        assert tiers["small"] == ["gemini-helium-medium"]
+        assert tiers["large"] == ["gemini-helium-high"]
+
     def test_hydrogen_low_carbon_high_and_never_flash_or_argon(self):
         tiers = sr.advertised_tiers("antigravity", AGY_IDS)
         assert tiers["mini"] == ["gemini-4-hydrogen-low"]
