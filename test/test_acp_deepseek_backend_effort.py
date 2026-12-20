@@ -4,7 +4,9 @@ and the effort control answered by the option this harness advertises.
 
 from __future__ import annotations
 
+import inspect
 import pathlib
+import sys
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -105,9 +107,9 @@ def test_no_site_that_asks_about_effort_spells_the_id_itself() -> None:
     assert 'supports_config_option("effort")' not in body + writer
     assert 'set_config_option("effort"' not in body + writer
     assert writer.count("effort_config_option_id(backend)") == 1
-    assert body.count("effort_config_option_id(self._client.backend)") == len(
-        _PROVIDER_EFFORT_ID_SITES
-    )
+    assert body.count("effort_config_option_id(self._client.backend)") == 4
+    assert body.count("effort_config_option_id(ACP_BACKEND_KAS)") == 2
+    assert body.count("effort_config_option_id(backend)") == 1
 
 
 @pytest.mark.asyncio

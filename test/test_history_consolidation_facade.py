@@ -157,7 +157,7 @@ _BASE_MEMBERS: dict[str, tuple[str, bool, bool, str]] = {
         "function",
         True,
         False,
-        "(self, key: 'str') -> '_ConsolidationRefusedSentinel | None'",
+        "(self, key: 'str') -> '_ConsolidationRefusedSentinel | ConsolidationOutcome | None'",
     ),
     "_forget_key": ("function", False, False, "(self, key: 'str') -> 'None'"),
     "_gated_lesson_scope": (

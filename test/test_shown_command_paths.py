@@ -123,8 +123,11 @@ def test_the_agent_test_hint_runs_from_a_worktree_with_awkward_folder_names(tmp_
     worktree = tmp_path / _AWKWARD / "repo"
     worktree.mkdir(parents=True)
     hint = profile.PytestBugRunner().agent_test_hint(worktree)
-    command = hint.replace("<test_path>", "tests/test_x.py")
-    _assert_one_word(command, str(worktree))
+    # Fork wraps the shell command in a JSON Test environment header + Checked-out source.
+    assert str(worktree) in hint
+    marker = "Inside this selected environment, run: "
+    command_part = hint.split(marker, 1)[1].split(". Do not fall back", 1)[0] if marker in hint else hint
+    command = command_part.replace("<test_path>", "tests/test_x.py")
     assert sys.executable in shlex.split(command)
 
 

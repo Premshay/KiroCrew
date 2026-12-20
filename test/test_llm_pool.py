@@ -1093,215 +1093,6 @@ class TestAcpWorkerZeroToolConfirmation:
         client.authored_spec_declares_zero_tools.assert_not_called()
         assert worker._client is client
 
-    @pytest.mark.asyncio
-    async def test_kiro_with_a_shadowed_spec_refuses_to_start_and_sends_nothing(self, tmp_path):
-        """A project-level spec of the same name that carries tools shadows the
-        installed zero-tool one on kiro, which resolves ``--agent`` against the
-        workspace first. Nothing native confirms the ban there, so the worker
-        must not start, and no prompt may reach the shadowing spec."""
-        from kiro_crew.knowledge.llm_pool import KnowledgeSpecUnconfirmed
-
-        client = _zero_tool_client(spec_declares_zero_tools=False)
-        client.is_ready = True
-        client.backend = ACP_BACKEND_KIRO
-        client.spec_zero_tools = False
-        with (
-            patch("pathlib.Path.home", return_value=tmp_path),
-            patch("kiro_crew.knowledge.llm_pool.AcpClient", return_value=client) as mk,
-        ):
-            worker = AcpWorker(acp_backend=ACP_BACKEND_KIRO)
-            with pytest.raises(
-                KnowledgeSpecUnconfirmed, match="kirocrew-knowledge.*zero-tool spec"
-            ):
-                await worker.send_message("untrusted document text")
-        assert mk.call_count == 1
-        client.shutdown.assert_awaited_once()
-        client.send_message.assert_not_awaited()
-        assert worker._client is None
-
-    @pytest.mark.asyncio
-    async def test_unconfirmed_spec_refusal_survives_a_failing_shutdown(self, tmp_path):
-        client = _zero_tool_client(spec_declares_zero_tools=False)
-        client.is_ready = True
-        client.backend = ACP_BACKEND_KIRO
-        client.spec_zero_tools = False
-        client.shutdown.side_effect = RuntimeError("boom")
-        with (
-            patch("pathlib.Path.home", return_value=tmp_path),
-            patch("kiro_crew.knowledge.llm_pool.AcpClient", return_value=client),
-        ):
-            worker = AcpWorker(acp_backend=ACP_BACKEND_KIRO)
-            with pytest.raises(RuntimeError, match="zero-tool spec"):
-                await worker.start()
-        assert worker._client is None
-
-    @pytest.mark.asyncio
-    async def test_kiro_fallback_with_a_shadowed_spec_also_refuses_to_start(self, tmp_path):
-        """The restart on Kiro is not a safe harbour by itself: the fallback client
-        resolves the same shadowed spec, so it is confirmed too."""
-        first = _zero_tool_client()
-        first.is_ready = True
-        first.backend = ACP_BACKEND_OPENCODE
-        first.spec_zero_tools = False
-        second = _zero_tool_client(spec_declares_zero_tools=False)
-        second.is_ready = True
-        second.backend = ACP_BACKEND_KIRO
-        second.spec_zero_tools = False
-        with (
-            patch("pathlib.Path.home", return_value=tmp_path),
-            patch("kiro_crew.knowledge.llm_pool.AcpClient", side_effect=[first, second]) as mk,
-        ):
-            worker = AcpWorker(acp_backend=ACP_BACKEND_OPENCODE)
-            with pytest.raises(RuntimeError, match="zero-tool spec"):
-                await worker.send_message("untrusted document text")
-        assert mk.call_count == 2
-        first.shutdown.assert_awaited_once()
-        second.shutdown.assert_awaited_once()
-        second.send_message.assert_not_awaited()
-        assert worker._client is None
-
-    @pytest.mark.asyncio
-    async def test_kiro_without_a_projection_confirms_through_the_bracketed_authored_read(
-        self, tmp_path
-    ):
-        """With no prepared projection the effective check answers True only when the
-        pre-spawn authored read is handed back to it."""
-        client = _zero_tool_client()
-        client.is_ready = True
-        client.backend = ACP_BACKEND_KIRO
-        client.spec_zero_tools = False
-        client.authored_spec_declares_zero_tools = MagicMock(return_value=True)
-        client.effective_spec_declares_zero_tools = MagicMock(
-            side_effect=lambda *, authored_before_spawn=False: authored_before_spawn
-        )
-        with (
-            patch("pathlib.Path.home", return_value=tmp_path),
-            patch("kiro_crew.knowledge.llm_pool.AcpClient", return_value=client),
-        ):
-            worker = AcpWorker(acp_backend=ACP_BACKEND_KIRO)
-            await worker.start()
-        client.effective_spec_declares_zero_tools.assert_called_once_with(
-            authored_before_spawn=True
-        )
-        assert worker._client is client
-
-    @pytest.mark.asyncio
-    async def test_kiro_whose_pre_spawn_authored_read_is_unconfirmed_refuses_to_start(
-        self, tmp_path
-    ):
-        client = _zero_tool_client()
-        client.is_ready = True
-        client.backend = ACP_BACKEND_KIRO
-        client.spec_zero_tools = False
-        client.authored_spec_declares_zero_tools = MagicMock(return_value=False)
-        client.effective_spec_declares_zero_tools = MagicMock(
-            side_effect=lambda *, authored_before_spawn=False: authored_before_spawn
-        )
-        with (
-            patch("pathlib.Path.home", return_value=tmp_path),
-            patch("kiro_crew.knowledge.llm_pool.AcpClient", return_value=client),
-        ):
-            worker = AcpWorker(acp_backend=ACP_BACKEND_KIRO)
-            with pytest.raises(RuntimeError, match="could not be confirmed"):
-                await worker.send_message("untrusted document text")
-        client.effective_spec_declares_zero_tools.assert_called_once_with(
-            authored_before_spawn=False
-        )
-        client.shutdown.assert_awaited_once()
-        client.send_message.assert_not_awaited()
-        assert worker._client is None
-
-    @pytest.mark.asyncio
-    async def test_the_authored_read_precedes_the_spawn_of_the_kiro_client(self, tmp_path):
-        calls: list[str] = []
-        client = _zero_tool_client()
-        client.is_ready = True
-        client.backend = ACP_BACKEND_KIRO
-        client.spec_zero_tools = False
-        client.authored_spec_declares_zero_tools = MagicMock(
-            side_effect=lambda: calls.append("authored") or True
-        )
-        client.ensure_ready.side_effect = lambda: calls.append("ready")
-        client.effective_spec_declares_zero_tools = MagicMock(
-            side_effect=lambda **_kwargs: calls.append("effective") or True
-        )
-        with (
-            patch("pathlib.Path.home", return_value=tmp_path),
-            patch("kiro_crew.knowledge.llm_pool.AcpClient", return_value=client),
-        ):
-            await AcpWorker(acp_backend=ACP_BACKEND_KIRO).start()
-        assert calls == ["authored", "ready", "effective"]
-
-    @pytest.mark.asyncio
-    async def test_the_fallback_client_is_read_before_its_own_spawn(self, tmp_path):
-        """The Kiro client that replaces an unconfirmed opencode session reads the
-        authored spec before ITS ensure_ready; the opencode client reads nothing."""
-        calls: list[str] = []
-        first = _zero_tool_client()
-        first.is_ready = True
-        first.backend = ACP_BACKEND_OPENCODE
-        first.spec_zero_tools = False
-        first.authored_spec_declares_zero_tools = MagicMock(
-            side_effect=lambda: calls.append("first-authored") or True
-        )
-        first.ensure_ready.side_effect = lambda: calls.append("first-ready")
-        second = _zero_tool_client()
-        second.is_ready = True
-        second.backend = ACP_BACKEND_KIRO
-        second.spec_zero_tools = False
-        second.authored_spec_declares_zero_tools = MagicMock(
-            side_effect=lambda: calls.append("second-authored") or True
-        )
-        second.ensure_ready.side_effect = lambda: calls.append("second-ready")
-        second.effective_spec_declares_zero_tools = MagicMock(
-            side_effect=lambda **_kwargs: calls.append("second-effective") or True
-        )
-        with (
-            patch("pathlib.Path.home", return_value=tmp_path),
-            patch("kiro_crew.knowledge.llm_pool.AcpClient", side_effect=[first, second]),
-        ):
-            await AcpWorker(acp_backend=ACP_BACKEND_OPENCODE).start()
-        assert calls == ["first-ready", "second-authored", "second-ready", "second-effective"]
-        first.authored_spec_declares_zero_tools.assert_not_called()
-        second.effective_spec_declares_zero_tools.assert_called_once_with(
-            authored_before_spawn=True
-        )
-
-    @pytest.mark.asyncio
-    async def test_fallback_is_sticky_across_reset_conversation(self, tmp_path):
-        """Once a worker has fallen back to Kiro, a ``reset_conversation`` that
-        restarts (here because the reset in place is refused) must stay on Kiro
-        rather than re-resolving the configured backend and falling back again."""
-        first = _zero_tool_client()
-        first.is_ready = True
-        first.backend = ACP_BACKEND_OPENCODE
-        first.spec_zero_tools = False
-        second = _zero_tool_client()
-        second.is_ready = True
-        second.backend = ACP_BACKEND_KIRO
-        second.spec_zero_tools = False
-        second.new_conversation.side_effect = NotImplementedError
-        third = _zero_tool_client()
-        third.is_ready = True
-        third.backend = ACP_BACKEND_KIRO
-        third.spec_zero_tools = False
-        with (
-            patch("pathlib.Path.home", return_value=tmp_path),
-            patch(
-                "kiro_crew.knowledge.llm_pool.AcpClient",
-                side_effect=[first, second, third],
-            ) as mk,
-        ):
-            worker = AcpWorker(acp_backend=ACP_BACKEND_OPENCODE)
-            await worker.start()
-            assert worker._acp_backend == ACP_BACKEND_KIRO
-            await worker.reset_conversation()
-        # Third construction (the reset) must be Kiro, not opencode again.
-        assert mk.call_args_list[2].kwargs["acp_backend"] == ACP_BACKEND_KIRO
-        assert worker._acp_backend == ACP_BACKEND_KIRO
-        assert worker._client is third
-
-
 def _ctx_with(registry):
     return type("Ctx", (), {"providers": registry})()
 
@@ -1423,24 +1214,14 @@ class TestRuntimeWorkerForkContracts:
 
     @pytest.mark.asyncio
     async def test_kiro_refuses_a_spec_that_changed_during_startup(self):
-        client = AsyncMock()
-        client.authored_spec_declares_zero_tools = MagicMock(return_value=True)
-        client.effective_spec_declares_zero_tools = MagicMock(return_value=False)
+        # Upstream 70091b3025 dropped kiro-cli from the knowledge pool (kas refuses).
         worker = AcpWorker(sandbox_mode="auto")
-        with (
-            patch(
-                "kiro_crew.knowledge.llm_pool._resolve_client_binding",
-                return_value=({}, ""),
-            ),
-            patch("kiro_crew.knowledge.llm_pool.AcpClient", return_value=client),
+        with patch(
+            "kiro_crew.knowledge.llm_pool._resolve_client_binding",
+            return_value=({}, ""),
         ):
-            with pytest.raises(RuntimeError, match="zero-tool spec"):
+            with pytest.raises(KnowledgeHarnessUnavailable):
                 await worker.start()
-        client.authored_spec_declares_zero_tools.assert_called_once_with()
-        client.effective_spec_declares_zero_tools.assert_called_once_with(
-            authored_before_spawn=True
-        )
-        client.shutdown.assert_awaited_once()
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("failure", ["timeout", "error", "cancel"])
@@ -1671,6 +1452,10 @@ class TestWorkerAppliesBindingForkContracts:
                 "kiro_crew.knowledge.llm_pool._resolve_client_binding",
                 return_value=({}, "ExampleProviderRegistry"),
             ),
+            patch(
+                "kiro_crew.knowledge.llm_pool._get_acp_backend",
+                return_value=ACP_BACKEND_CLAUDE,
+            ),
             patch("kiro_crew.knowledge.llm_pool.AcpClient") as client_cls,
         ):
             client_cls.return_value = _zero_tool_client()
@@ -1685,6 +1470,7 @@ class TestWorkerAppliesBindingForkContracts:
             "sandbox_mode",
             "audit_source",
             "acp_backend",
+            "model",
         }
 
     @pytest.mark.asyncio
@@ -1694,6 +1480,10 @@ class TestWorkerAppliesBindingForkContracts:
             patch(
                 "kiro_crew.knowledge.llm_pool._resolve_client_binding",
                 return_value=({}, ""),
+            ),
+            patch(
+                "kiro_crew.knowledge.llm_pool._get_acp_backend",
+                return_value=ACP_BACKEND_CLAUDE,
             ),
             patch("kiro_crew.knowledge.llm_pool._repair_agent_spec"),
             patch("kiro_crew.knowledge.llm_pool.AcpClient") as client_cls,
@@ -1878,13 +1668,16 @@ class TestExtractionPoolSizeForkContracts:
 
         assert _get_pool_size({}) == DEFAULT_POOL_SIZE
 
-    @pytest.mark.parametrize("raw", [0, -1, 11, "2", 2.5, True, None, [1]])
-    def test_malformed_or_out_of_range_falls_back(self, raw):
-        """A broken knob must not starve or explode the pool."""
-        from kiro_crew.knowledge.llm_pool import DEFAULT_POOL_SIZE, _get_pool_size
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [(0, 1), (-1, 3), (11, 10), ("2", 2), (2.5, 3), (True, 3), (None, 3), ([1], 3)],
+    )
+    def test_malformed_or_out_of_range_clamps_or_falls_back(self, raw, expected):
+        """Matches upstream coerce_extraction_pool_size (clamps 1..10, coerces numeric strings)."""
+        from kiro_crew.knowledge.llm_pool import _get_pool_size
 
         cfg = {"knowledge": {"extraction_pool_size": raw}}
-        assert _get_pool_size(cfg) == DEFAULT_POOL_SIZE
+        assert _get_pool_size(cfg) == expected
 
     def test_fetch_pool_can_opt_out_of_extraction_sizing(self):
         pool = LLMPool(pool_size=1, use_config_pool_size=False)
