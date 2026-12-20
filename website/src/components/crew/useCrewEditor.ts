@@ -991,7 +991,7 @@ export function useCrewEditor(args: UseCrewEditorArgs): CrewEditorController {
   })
   const boundWebhookTokens = useMemo(
     () => (webhooksQuery.data?.tokens || []).filter(
-      (t: WebhookTokenEntry) => webhookBoundToCrew(t, editingAgent)),
+      (t: WebhookTokenEntry) => webhookBoundToCrew(t, editingAgent, webhooksQuery.data?.contexts)),
     [webhooksQuery.data, editingAgent],
   )
   const boundWebhooks = boundWebhookTokens.length

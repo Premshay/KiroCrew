@@ -4,10 +4,6 @@
     "apps/builtins/code_review_sage/backend/routes_parts/namespaces.py": {
       "dynamic_status": 2
     },
-    "apps/builtins/dev_fleet/http_api.py": {
-      "dynamic_status": 1,
-      "missing_code": 13
-    },
     "apps/route_registry.py": {
       "missing_code": 3
     },

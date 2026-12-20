@@ -255,10 +255,10 @@ def _float32_fits() -> bool:
             FLOAT32_RAM_FACTOR * FLOAT32_PEAK_BYTES
         ):
             return False
-        with open("/proc/self/cgroup", encoding="utf-8") as f:
-            cgroup = "/sys/fs/cgroup" + next(
-                line[3:].strip() for line in f if line.startswith("0::")
-            ).rstrip("/")
+        # Bytes split at LF only: the kernel prints a group's path raw, in any bytes.
+        with open("/proc/self/cgroup", "rb") as f:
+            group = next(line[3:] for line in f.read().split(b"\n") if line.startswith(b"0::"))
+        cgroup = "/sys/fs/cgroup" + group.decode(errors="surrogateescape").rstrip("/")
         with open(cgroup + "/cgroup.controllers", encoding="utf-8"):
             pass
         while True:
@@ -325,6 +325,10 @@ class AttestedHandler(Handler):  # type: ignore[misc,valid-type]
 
 
 class LoopbackServer(ThreadingHTTPServer):
+    # http.server sets SO_REUSEADDR. On POSIX that only waives TIME_WAIT; on
+    # Windows it also lets another socket bind this port while the server is live.
+    allow_reuse_address = not sys.platform.startswith("win")
+
     def server_bind(self) -> None:
         # http.server resolves socket.getfqdn(host) on bind, a system-resolver
         # lookup that can stall for a long time on some macOS hosts while the

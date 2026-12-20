@@ -1,7 +1,7 @@
 """``kirocrew pod <verb>`` — kubectl-style control of worktree test pods.
 
 Thin verb layer over :mod:`kiro_crew.pod.runtime` / :mod:`kiro_crew.pod.unit`.
-Dispatched from :func:`kiro_crew.cli_commands._pod`. ``pod down`` is defined in
+Dispatched from :func:`kiro_crew.cli_commands_pod._pod`. ``pod down`` is defined in
 :mod:`kiro_crew.pod.cli_down` and bound in the verb table here.
 """
 
@@ -22,6 +22,7 @@ from typing import Callable, Iterator, NoReturn
 
 from kiro_crew import platform_compat, pod_host_sign_in
 from kiro_crew.pod import env_overrides as pod_env_overrides
+from kiro_crew.pod import home_liveness
 from kiro_crew.pod import limits as pod_limits
 from kiro_crew.pod import provision as prov
 from kiro_crew.pod import read_json
@@ -561,6 +562,20 @@ def _up(cfg: PodConfig, args: argparse.Namespace) -> None:
                 f"                              npm run build\n"
                 f"  Or let pod do the full chain: kirocrew pod up {name} --provision"
             )
+
+    # With the checkout's venv in place: an engine root its own resolver would skip or
+    # shadow is refused here, before anything changes, not ignored at boot.
+    engine_root = env_overrides.get(pod_env_overrides.KAS_ENGINE_DIR_KEY)
+    if engine_root:
+        why = pod_env_overrides.engine_root_refusal(
+            engine_root,
+            checkout,
+            cfg.home_dir(name),
+            pod_env_overrides.pod_engine_env(cfg, os.environ),
+        )
+        if why:
+            _audit("pod.up", "denied", f"name={name}", error="invalid env override")
+            _die(why)
 
     port = rt.derive_port(cfg, name)
     if port == cfg.live_port:
@@ -1163,7 +1178,53 @@ def _ls(cfg: PodConfig, args: argparse.Namespace) -> None:
     else:
         print("no pods running")
     _print_refusals(cfg)
-    _print_orphans(cfg, orphans)
+    held = _held_by_systemd(cfg, orphans)
+    _print_orphans(cfg, [n for n in orphans if n not in held])
+    running = {n: s for n, s in held.items() if s != "unknown"}
+    if running:
+        print(
+            f"\n{len(running)} pod HOME(s) whose unit systemd still holds, so not orphaned "
+            "(`activating`: starting, or restarting after a crash):"
+        )
+        for n, state in running.items():
+            print(f"  {n:<26} {state:<12} logs: kirocrew pod logs {n}")
+    unread = [n for n in held if n not in running]
+    if unread:
+        print(
+            f"\n{len(unread)} pod HOME(s) whose unit state could not be read, so not "
+            "offered for reclaim (it may be restarting):"
+        )
+        for n in unread:
+            print(f"  {n:<26} logs: kirocrew pod logs {n}")
+
+
+def _held_by_systemd(cfg: PodConfig, orphans: list[str]) -> dict[str, str]:
+    """The orphan HOMEs whose systemd unit is not shown gone, by ActiveState.
+
+    The orphan scan reads ``--state=active``, so a unit in its ``Restart=on-failure``
+    backoff (``activating``) is missed: the case ``_prune_one_decide`` re-checks at
+    delete time. Only an ``inactive`` or ``failed`` unit is gone. A query that cannot
+    start or be answered, or a ``show`` with no ``ActiveState``, maps to ``unknown``:
+    no proof the unit is gone, so the HOME gets no reclaim line. A directory whose
+    name is not a pod name has no unit, so it is not asked and stays an orphan. Text
+    form only, one ``systemctl show`` per orphan; the ``--json`` documents are not
+    judged here.
+    """
+    if rt.IS_MACOS or rt.IS_WINDOWS:
+        return {}
+    held: dict[str, str] = {}
+    for n in orphans:
+        try:
+            rt.validate_name(n)
+        except rt.PodError:
+            continue
+        try:
+            state, _restarts = rt.unit_state(cfg, n)
+        except (rt.PodError, OSError):
+            state = "unknown"
+        if state not in ("inactive", "failed"):
+            held[n] = state
+    return held
 
 
 def _print_refusals(cfg: PodConfig) -> None:
@@ -1261,9 +1322,11 @@ def _parse_older_than(spec: str) -> float:
 def _prune(cfg: PodConfig, args: argparse.Namespace) -> None:
     """Bulk-reclaim orphaned pod HOMEs (the N-at-once form of `pod down <name>`).
 
-    Enumerates the same orphan set ``ls`` reports, optionally keeps anything
-    whose last activity is younger than ``--older-than``, and reclaims each
-    survivor through the same safe delete path ``down`` uses. Per-name results,
+    Enumerates the orphan set ``ls --json --orphans`` reports as unused (the text
+    ``ls`` sets apart a HOME whose unit systemd still holds, and the delete-time
+    recheck below refuses it), optionally keeps anything whose last activity is
+    younger than ``--older-than``, and reclaims each survivor through the same
+    safe delete path ``down`` uses. Per-name results,
     because a prune where three of nine names succeeded must say which three —
     one aggregate "done" line would hide partial failure.
     """
@@ -1721,10 +1784,34 @@ def _logs(cfg: PodConfig, args: argparse.Namespace) -> None:
         # wrapper route stdout/stderr to files and recent_journal tails them.
         print(rt.recent_journal(cfg, name, args.lines))
         return
-    subprocess.run(
-        ["journalctl", "--user", "-u", rt.pod_unit(cfg, name), "-n", str(args.lines), "--no-pager"],
-        env=rt._systemctl_env(),
-    )
+    try:
+        cp = subprocess.run(
+            [
+                "journalctl",
+                "--user",
+                "-u",
+                rt.pod_unit(cfg, name),
+                "-n",
+                str(args.lines),
+                "--no-pager",
+            ],
+            env=rt._systemctl_env(),
+        )
+    except OSError as exc:
+        _die(
+            f"could not run journalctl to read the journal of pod {name!r} ({exc.strerror or exc})"
+        )
+    if cp.returncode == -13:
+        # Killed by SIGPIPE (a literal: Windows has no signal.SIGPIPE): the reader closed
+        # the pipe (`pod logs x | head`) after the tail it wanted arrived.
+        return
+    if cp.returncode < 0:
+        _die(
+            f"journalctl was killed by signal {-cp.returncode} reading the journal of pod {name!r}"
+        )
+    if cp.returncode != 0:
+        # journalctl printed its own reason on stderr; the exit says it failed.
+        _die(f"journalctl exited {cp.returncode} reading the journal of pod {name!r}")
 
 
 def _install(cfg: PodConfig, args: argparse.Namespace) -> None:
@@ -1802,9 +1889,28 @@ def _cleanup_internal(cfg: PodConfig, args: argparse.Namespace) -> None:
     ``validate_name`` still cannot ``rm`` outside the pod root. Prefer
     ``kirocrew pod down <name>``, which stops the service first.
     """
-    rc = rt.cleanup_home(cfg, args.name)
+    try:
+        name = rt.validate_name(args.name)
+    except rt.PodError:
+        rc = rt.cleanup_home(cfg, args.name)
+        _audit("pod.cleanup", "failure", f"name={args.name}", error=f"rc={rc}")
+        sys.exit(rc)
+    with rt.pod_name_mutex(cfg, name):
+        unresolved = cfg.pod_root / name
+        if not rt.is_link_or_junction(unresolved) and unresolved.exists():
+            blocker = home_liveness.reclaim_blocker(unresolved, home_liveness.proc_links())
+            if blocker is not None:
+                home = rt.resolved_pod_home(cfg, name)
+                print(
+                    f"refusing pod cleanup: {blocker}, so its isolated HOME at "
+                    f"{home} was NOT deleted",
+                    file=sys.stderr,
+                )
+                _audit("pod.cleanup", "denied", f"name={name}", error=blocker[:120])
+                sys.exit(1)
+        rc = rt.cleanup_home(cfg, name)
     outcome = "allowed" if rc == 0 else "failure"
-    _audit("pod.cleanup", outcome, f"name={args.name}", error="" if rc == 0 else f"rc={rc}")
+    _audit("pod.cleanup", outcome, f"name={name}", error="" if rc == 0 else f"rc={rc}")
     sys.exit(rc)
 
 

@@ -1061,6 +1061,7 @@ def gate_marker_issue(
     *,
     child_scrub_names: Sequence[str] = (),
     denied_tools: Sequence[str] = (),
+    key_flag_names: Sequence[str] = (),
 ) -> str:
     """Why *backend*'s gate plugin is not loaded, from the marker it writes on load.
 
@@ -1101,6 +1102,10 @@ def gate_marker_issue(
     (an unset canary observes nothing), none may have reached the child, and the
     child must have run. A missing or malformed private Cordis shape refuses rather
     than treating an unverified route as intact.
+
+    On Strands, *key_flag_names* are the preset flags Crew wrote into the key file
+    beside the vault names: not secrets, so not withheld, but the gate must report
+    having read exactly those too.
     """
     if routing_for(backend) is not Routing.VERIFIED_GATE_EXTENSION:
         return ""
@@ -1187,7 +1192,7 @@ def gate_marker_issue(
             child_scrub_names,
             mapping="agent.strands_env",
             quote_names=False,
-        ) or _strands_keys_route_issue(marker.get("keys"), child_scrub_names)
+        ) or _strands_keys_route_issue(marker.get("keys"), [*child_scrub_names, *key_flag_names])
     return ""
 
 

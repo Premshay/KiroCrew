@@ -485,8 +485,9 @@ setup does not change on upgrade. A missing, unreadable or malformed value reads
 channel's folder and ask you before changing files, unless that channel is set to approve
 automatically (Trust). When on, the channel's conductor can
 create worker sessions and follow them on its work ledger, only on your own messages, only for
-workers it created, one level deep, filed beside the conductor in its folder and nested under it in the sidebar. Channels shared outside the
-workspace (Slack Connect) never qualify. It applies on the next call, with no restart. If `config.local.json` sets
+workers it created, one level deep, filed beside the conductor in its folder and nested under it in the sidebar. Channels shared with
+another organisation (Slack Connect) never qualify; a channel shared only between workspaces of
+your own Enterprise org is judged like any other. It applies on the next call, with no restart. If `config.local.json` sets
 `slack.code_channel_dispatch`, that file wins: the toggle is disabled and says so, and you change
 it there.
 
@@ -839,6 +840,7 @@ to use instead.
 | `!voice …` | TTS voice settings; `!voice global on` / `!voice global off` voice replies in every thread (saved), bare `!voice global` toggles; while it is off, `!voice on` / `!voice off` this thread |
 | `!channel` | Configure the current channel: activation, `agent <name\|off>`, `bot <name\|off>` (one Bot's own chat answers every thread), `conductor on\|off` (one Conductor answers every thread). A shared user may send only `!channel agent <Bot>` and `!channel agent off`, and only where the channel has no agent or a shared user set it (not in a DM with the bot or a code channel) |
 | `!stop` | Interrupt the running turn |
+| `!jobs` / `!jobs stop <id>` / `!jobs stop all` | With the **KAS background jobs** Feature Preview on, in a thread whose session has background jobs: list them, stop one, or stop every running one. The same people who may send `!stop` may send it |
 | `!compact` | Compact the current thread's session context in place |
 | `!restart` | Restart the gateway |
 

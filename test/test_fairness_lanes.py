@@ -1148,3 +1148,10 @@ async def test_pick_skips_parent_capped_entries_and_never_asks_pressure_hold(h) 
     root_held.assert_not_called()
     hz.mgr._queue.clear()
     await hz.end(noda1)
+
+
+def test_clamp_weight_infinite_falls_back_to_default() -> None:
+    from kiro_crew.taskq.lanes import clamp_weight
+
+    assert clamp_weight(float("inf")) == 1
+    assert clamp_weight(float("-inf"), default=3) == 3

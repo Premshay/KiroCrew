@@ -107,7 +107,7 @@ Tool permission prompt (same keys as kiro-cli chat):
         dest="continue_chat",
         action="store_true",
         help="Reopen the newest terminal chat started in this directory with the same --agent, "
-        "on KAS or Kiro CLI. Exits 1, starting no new chat, when it cannot be restored "
+        "on KAS. Exits 1, starting no new chat, when it cannot be restored "
         "(unless --or-new)",
     )
     earlier.add_argument(
@@ -166,6 +166,17 @@ Tool permission prompt (same keys as kiro-cli chat):
         help="With --until-done, quiet seconds that count as done (default 900)",
     )
     headless.add_argument("--cwd", metavar="DIR", help="Project directory for the chat (absolute)")
+    headless.add_argument(
+        "--folder",
+        metavar="ID_OR_PATH",
+        help="Sidebar folder to file the new chat in: a folder id or a '/'-separated path "
+        "of folders that exist. An unknown folder ends the run before the chat opens",
+    )
+    headless.add_argument(
+        "--title",
+        metavar="TEXT",
+        help="Title of the new chat (default: headless <UTC time>)",
+    )
     headless.add_argument(
         "--timeout",
         type=float,
@@ -250,6 +261,7 @@ Examples:
         help='Only list jobs in this existing Schedule-page folder, by name or id; "-" '
         "or --folder= lists jobs in no folder.",
     )
+    cron_list.add_argument("--json", action="store_true", help="Machine-readable output")
     cron_add = cron_sub.add_parser(
         "add",
         help="Add a cron job",
@@ -1320,9 +1332,7 @@ def register_memory_parser(sub: _Commands) -> None:
         default=None,
         choices=[
             "lesson_tier_policy",
-            "fact_origin_gate",
             "pref_kind_routing",
-            "member_lesson_dedup",
             "dream",
             "inject_lessons_per_turn",
             "lesson_triggers",
@@ -1337,6 +1347,13 @@ def register_memory_parser(sub: _Commands) -> None:
         "--store", default=None, help="Store to read (default: the default store)"
     )
     shadow_report.add_argument("--json", action="store_true", help="Print JSON")
+    mem_shown = mem_sub.add_parser("shown", help="Report which lessons recorded prompts carried")
+    mem_shown.add_argument("--since", default=None, help="Start no earlier than YYYY-MM-DD or <n>d")
+    mem_shown.add_argument("--store", default=None, help="Store to read (default: default store)")
+    mem_shown.add_argument(
+        "--limit", type=positive_int, default=20, help="Never-shown lessons to list (default 20)"
+    )
+    mem_shown.add_argument("--json", action="store_true", help="Print JSON")
 
 
 def register_agent_parser(sub: _Commands) -> None:
@@ -1470,6 +1487,7 @@ def register_trace_parser(sub: _Commands) -> None:
         "trace",
         epilog="""
 Examples:
+  kirocrew trace list --limit 5
   kirocrew trace show 3f2a9c1e5b7d4a6c8e0f1a2b3c4d5e6f
   kirocrew trace show <session key>
 """,
@@ -1488,6 +1506,19 @@ Examples:
     trace_show.add_argument(
         "key", help="A turn id, a session key or id, an ACP session id or a trace id"
     )
+    trace_list = trace_sub.add_parser(
+        "list",
+        help="List recent traces, newest first",
+        description=(
+            "Read the same span files as trace show and print one row per trace: its "
+            "start, duration, span count, trace id and root span name, with ! when a "
+            "span failed. Reads files only."
+        ),
+    )
+    trace_list.add_argument(
+        "--limit", type=positive_int, default=20, help="How many to list (default: 20)"
+    )
+    trace_list.add_argument("--json", action="store_true", help="Print the rows as JSON")
 
 
 def register_workspace_parser(sub: _Commands) -> None:

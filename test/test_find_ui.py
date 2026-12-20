@@ -108,7 +108,7 @@ def test_a_legacy_page_title_finds_its_explicit_canonical_location() -> None:
 def test_the_tasks_alias_keeps_the_task_runner_gate() -> None:
     d = ui_index.find_ui("tasks", "en")
     projects = next(r for r in d["results"] if r["id"] == "page.projects")
-    assert projects["placements"][0]["requires"][0]["id"] == "page_switched_on"
+    assert projects["placements"][0]["requires"][0]["id"] == "page_turned_on"
 
 
 def test_no_result_hands_out_a_redirecting_route() -> None:
@@ -756,6 +756,20 @@ def test_a_generic_word_inside_a_longer_label_is_dropped() -> None:
 def test_another_languages_question_words_are_dropped_in_that_language() -> None:
     top = _top(ui_index.find_ui("¿dónde están las conversaciones anteriores?", "es"))
     assert top["id"] == "chat.older-sessions"
+
+
+def test_turkish_question_words_are_dropped_in_turkish() -> None:
+    asked = ui_index.find_ui("Ayarlar nerede?", "tr")
+    assert asked["status"] != "no_match"
+    bare = ui_index.find_ui("Ayarlar", "tr")
+    assert [r["id"] for r in asked["results"]] == [r["id"] for r in bare["results"]]
+
+
+def test_a_turkish_label_with_a_capital_dotted_i_is_found_in_lowercase() -> None:
+    lower = ui_index.find_ui("izinler nerede", "tr")
+    assert lower["status"] != "no_match"
+    upper = ui_index.find_ui("İzinler nerede", "tr")
+    assert lower["results"][0]["id"] == upper["results"][0]["id"]
 
 
 def test_malformed_terms_make_the_index_unavailable(tmp_path: Path) -> None:

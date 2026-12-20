@@ -12,6 +12,7 @@ import json
 from typing import Any
 
 from kiro_crew.dashboard import redaction_audience
+from kiro_crew.dashboard.app_credential_cutoff import closed_for_lapsed_credential
 from kiro_crew.dashboard.chat_utils_slots import subagent_event_slot
 
 # Reconnect replay: more subagent frames than this collapse into ONE
@@ -78,6 +79,9 @@ async def _send_subagent_replay(ws: Any, state: Any, frames: list[dict]) -> None
             )
         else:
             for _frame in frames:
+                # Judged per frame, as each send yields; the close ends the replay.
+                if await closed_for_lapsed_credential(ws):
+                    break
                 await _send_frame(ws, state, _frame)
     except Exception:
         # A failed send ends this replay early; the caller still sends the end marker next.

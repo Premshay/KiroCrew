@@ -31,6 +31,7 @@ from kiro_crew.dashboard.state import (
 )
 from kiro_crew.history import append_if_absent_off_loop
 from kiro_crew.security import redact_credentials, redact_exfiltration_urls
+from kiro_crew.session_surface import dashboard_tab_name
 
 logger = logging.getLogger(__name__)
 
@@ -58,13 +59,13 @@ def _fallback_slot_at_cap(state: DashboardState, run_id: str) -> bool:
 # Matches absolute POSIX paths to a file with an extension (artifacts a workflow
 # may have written, e.g. "/home/u/report.md"). Conservative: absolute only, must
 # have a dotted file extension, so prose rarely false-matches. `+` reads like `-`:
-# a temp dir or a `C++` folder holds it. A path right after `~`, `}` or `)` is
-# relative to a home or a variable (`~/r.md`, `${HOME}/r.md`, `$(pwd)/r.md`): the
-# first branch takes it with no group up to a space, quote, bracket, `,`, `;` or
-# `|`, so the caller skips it and the scan never starts again inside it
-# (`~/C++/notes/q3.md` and `~/a@b/q3.md` are not `/notes/q3.md` or `/q3.md`).
+# a temp dir or a `C++` folder holds it. A path right after `~`, `}`, `)` or `%` is
+# relative to a home or a variable (`~/r.md`, `${HOME}/r.md`, `$(pwd)/r.md`,
+# `%USERPROFILE%/r.md`): the first branch takes it with no group up to a space,
+# quote, bracket, `,`, `;` or `|`, so the caller skips it and the scan never starts
+# again inside it (`~/C++/notes/q3.md` and `~/a@b/q3.md` are not `/notes/q3.md` or `/q3.md`).
 _PATH_RE = re.compile(
-    r"(?:[~})]/[^\s'\"`()\[\]{}<>,;|]*"
+    r"(?:[~})%]/[^\s'\"`()\[\]{}<>,;|]*"
     r"|(?<![\w./])(/[\w.+\-]+(?:/[\w.+\-]+)+\.[A-Za-z0-9]{1,8})\b)"
 )
 # The Windows spelling, read on a Windows gateway only: a drive-letter path
@@ -197,13 +198,21 @@ def _slot_key_from_session(session_key: str) -> str:
     A chat-launched run carries the session key of the chat that launched it,
     which for a channel-born tab is the channel's own key — so the slot name
     comes from the live tab rather than from stripping a ``dashboard:`` prefix
-    such a key never had.
+    such a key never had. An open Task Runner result chat is named apart from
+    the key's fold, so its published tab name (``dashboard_tab_name``) is used.
+    A ``workflow-<run>`` result tab is never an originating chat: it shows one
+    closed chat's run result, so the lookup keeps the fold for its key and a
+    second run mints its own ``workflow-<run_id>`` tab.
 
     A key that names no tab (a cron/legacy session, an already-bare slot key) is
     returned as-is: the caller looks it up and routes to the ``workflow-<id>``
     fallback slot on a miss.
     """
-    return dashboard_slot_key(session_key) or session_key
+    fold = dashboard_slot_key(session_key) or session_key
+    published = dashboard_tab_name(session_key)
+    if published and not (published.startswith("workflow-") and published != fold):
+        return published
+    return fold
 
 
 def inject_workflow_result(

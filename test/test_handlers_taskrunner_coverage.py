@@ -63,6 +63,9 @@ from kiro_crew.hooks import FileTooLargeError
 from kiro_crew.taskrunner import Step, StepStatus, TaskRun, TaskRunner
 from kiro_crew.testing.wait import await_until
 
+# These tests start runs; a new install starts with Task Runner off.
+pytestmark = pytest.mark.usefixtures("task_runner_on")
+
 # A 40-character AWS-shaped secret value, which the redactor masks.
 _AWS_SECRET = aws_secret(seed=54)
 # A GitHub token with a valid checksum, which the redactor masks.
@@ -854,6 +857,44 @@ class TestToChat:
         await self._drain(state)
         summary = state.get_or_create_slot.return_value.append.call_args.args[1]
         assert "Review this task run." in summary
+
+    @pytest.mark.asyncio
+    async def test_typed_input_run_summary_falls_back_to_original_input(
+        self, tmp_path: Path
+    ) -> None:
+        runner = _runner(tmp_path)
+        long_prompt = "Build the CSV importer " + ("x" * 3500)
+        runner._runs["t1"] = TaskRun(
+            spec_path="__inline__:Build the CSV importer",
+            spec_content="",
+            original_input=long_prompt,
+            status="completed",
+            task_id="t1",
+        )
+        state = _chat_state(runner)
+        await api_taskrunner_to_chat(_request(state, match_info={"task_id": "t1"}))
+        await self._drain(state)
+        summary = state.get_or_create_slot.return_value.append.call_args.args[1]
+        assert "(no spec)" not in summary
+        assert f"## Original Spec\n\n{long_prompt[:3000]}\n" in summary
+        assert long_prompt[:3001] not in summary
+
+    @pytest.mark.asyncio
+    async def test_spec_content_takes_precedence_over_original_input(self, tmp_path: Path) -> None:
+        runner = _runner(tmp_path)
+        runner._runs["t1"] = TaskRun(
+            spec_path="/specs/build.md",
+            spec_content="authored spec text",
+            original_input="raw typed prompt",
+            status="completed",
+            task_id="t1",
+        )
+        state = _chat_state(runner)
+        await api_taskrunner_to_chat(_request(state, match_info={"task_id": "t1"}))
+        await self._drain(state)
+        summary = state.get_or_create_slot.return_value.append.call_args.args[1]
+        assert "authored spec text" in summary
+        assert "raw typed prompt" not in summary
 
 
 # ── plan / update-plan / execute / from-chat ──

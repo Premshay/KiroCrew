@@ -566,7 +566,7 @@ def allocate_scratch(label: str) -> Path:
     path = root / secrets.token_hex(4)
     # No ``exist_ok``: ``mkdir`` never follows the final component, so this
     # already fails on anything sitting at the name, a link included.
-    path.mkdir(mode=0o700)
+    platform_compat.mkdir_with_user_entry(path)
     try:
         _write_owner_marker(path, os.getpid())
     except (OSError, ScratchBoundaryError):
@@ -851,6 +851,12 @@ def scratch_env(path: Path, *, shared: Path | None = None) -> dict[str, str]:
 #: process the marker names may rely on that directory staying.
 SCRATCH_ENV_KEYS = ("TMPDIR", "TMP", "TEMP", "KIROCREW_SCRATCH", KIRO_CHAT_LOG_FILE_ENV)
 
+#: Exports a spawner sets BESIDE :func:`scratch_env` that name an allocation under the
+#: managed root too: a Codex runtime's private SQLite home (``CODEX_SQLITE_HOME``,
+#: ``acp.codex_sqlite.SQLITE_HOME_ENV``), handed to that one process. An inherited
+#: value reads as the operator's choice, so every later Codex runtime would get it.
+_ALLOCATED_ENV_KEYS = ("CODEX_SQLITE_HOME",)
+
 
 def drop_inherited_scratch_env(env: MutableMapping[str, str]) -> tuple[str, ...]:
     """Remove from *env* every scratch export that names a tree under the managed root.
@@ -874,12 +880,14 @@ def drop_inherited_scratch_env(env: MutableMapping[str, str]) -> tuple[str, ...]
     the platform default is. A value OUTSIDE the managed root is the operator's
     own temp directory and is kept: it is the right inheritance when scratch
     cannot be allocated. Lexical, like every other path rule on a scratch
-    name; the root itself counts as under it. Mutates *env*; returns the keys
-    dropped, in :data:`SCRATCH_ENV_KEYS` order.
+    name; the root itself counts as under it. The same rule covers the private
+    allocations a spawner names beside that set (:data:`_ALLOCATED_ENV_KEYS`).
+    Mutates *env*; returns the keys dropped, in :data:`SCRATCH_ENV_KEYS` order,
+    then :data:`_ALLOCATED_ENV_KEYS` order.
     """
     root = scratch_root()
     dropped: list[str] = []
-    for key in SCRATCH_ENV_KEYS:
+    for key in (*SCRATCH_ENV_KEYS, *_ALLOCATED_ENV_KEYS):
         value = env.get(key)
         if not value:
             continue
@@ -1357,7 +1365,7 @@ def _quarantine(child: Path, now: float, why: str) -> bool:
     holding = quarantine_dir()
     target = holding / f"{time.strftime(_QUARANTINE_STAMP, time.gmtime(now))}-{child.name}"
     try:
-        os.mkdir(holding, 0o700)
+        platform_compat.mkdir_with_user_entry(holding)
     except FileExistsError:
         pass
     except OSError:

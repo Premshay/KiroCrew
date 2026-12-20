@@ -300,6 +300,7 @@ from kiro_crew.hooks import (
     HooksConfig,
     _is_host_read_only_builtin,
     hooks_config_from_config_dict,
+    reads_unfamiliar_share,
 )
 from kiro_crew.kiro_cli import PATH_ONLY_INSTALL_NOTE, is_bundled_kiro_cli, pin_kiro_cli
 from kiro_crew.learn import LessonStore
@@ -416,7 +417,6 @@ from kiro_crew.monitoring.models import (
 from kiro_crew.notifications.bus import MONITOR_CHANNEL, payload_from_legacy
 from kiro_crew.parent_turns import ledger_of, note_turn_landed, settle_turn
 from kiro_crew.platform import boot_platform
-from kiro_crew.platform.bootstrap import apply_kas_cli_floor
 from kiro_crew.platform.context import (
     PlatformCompositionError,
     current_context,
@@ -618,19 +618,12 @@ from kiro_crew.slack.gateway_runtime.nudge_channel_fire import (
 from kiro_crew.slack.gateway_runtime.process_entry import (
     _SIGNING_KEY_PREFLIGHT_TIMEOUT_SECS,
     BOOT_RESTART_HINT,
-    _ask_again_while_pick_open,
-    _kas_floor_defaulted,
-    _kas_floor_gates_spawns,
     _live_session_agents,
     _live_session_work_dirs,
-    _main_stored_as_kiro,
-    _reconcile_live_config_with_kiro_verdict,
     _run_signing_key_preflight_bounded,
     _start_coder_retention,
-    _start_kas_cli_floor,
     _stop_session_environments,
     _sweep_predecessor_session_work_dirs,
-    _watch_saved_kiro_pick,
     run_gateway,
     signing_key_preflight,
 )
@@ -823,6 +816,10 @@ class GatewayOrchestrator:
     _tracking_channels: set[str]
     _open_channels: set[str]
     _slack_enabled: bool
+    #: ``slack.transport`` at boot: ``socket`` or ``relay``.
+    _slack_transport: str
+    #: Relay mode's Slack door (``slack.relay_inbound.SlackRelayDoor``), or None.
+    _slack_relay_door: Any
     _slack_seen: SeenCache | None
     _slack_team_id: str
     _slack_workspace_pinned: bool
@@ -900,6 +897,7 @@ class GatewayOrchestrator:
     _app_update_task: "asyncio.Task[None] | None"
     _profile_watch_task: "asyncio.Task[None] | None"
     _update_apply_deferred: bool
+    _update_refusal_logged: bool
     _update_pause_holder: str | None
     _wheel_update_noticed: set[str]
     _mcp_gateway_manager: GatewayManager | None
@@ -916,6 +914,8 @@ class GatewayOrchestrator:
     _mcp_auto_share_task: asyncio.Task[None] | None = None
     _mcp_resolve_prefetch: asyncio.Task[None] | None
     _mcp_resource_subscription_task: asyncio.Task[None] | None
+    _channel_host_task: asyncio.Task[None] | None
+    _bot_messaging_task: asyncio.Task[None] | None
     _mcp_target_env: dict[str, str]
     _mcp_overlay_refresh_lock: asyncio.Lock | None = None
     _mcp_rewrite_inputs: dict[str, Any] | None = None
@@ -1072,6 +1072,7 @@ class GatewayOrchestrator:
     _announce_cron_quarantine = _cron_fire._announce_cron_quarantine
     _start_cron_after_memory_ready = _cron_fire._start_cron_after_memory_ready
     # gateway_runtime/cron_exec.py
+    _cron_runs_in_flight = _cron_exec._cron_runs_in_flight
     _cron_run_command = _cron_exec._cron_run_command
     _deliver_script_result = _cron_exec._deliver_script_result
     _post_to_launch_channel = _cron_exec._post_to_launch_channel
@@ -1132,8 +1133,11 @@ class GatewayOrchestrator:
             return None
         # A jump-to-source slot beats a channel deep link whenever a tab is
         # open, including for a channel-born conversation whose key is the
-        # channel's own.
-        slot = dashboard_slot_key(parent_key)
+        # channel's own. The published tab name finds a Task Runner result chat
+        # and a workflow result tab, which the key's fold does not name.
+        from kiro_crew.session_surface import dashboard_tab_name
+
+        slot = dashboard_tab_name(parent_key) or dashboard_slot_key(parent_key)
         if slot:
             return {"slot": slot}
         if ":" in parent_key and not parent_key.startswith(("cron:", "subagent:", "hook:")):
@@ -1223,6 +1227,7 @@ class GatewayOrchestrator:
     _apply_mcp_gateway_enabled = _mcp_broker._apply_mcp_gateway_enabled
     _apply_mcp_stub = _mcp_broker._apply_mcp_stub
     _refresh_mcp_overlays = _mcp_broker._refresh_mcp_overlays
+    _replace_mcp_targets = _mcp_broker._replace_mcp_targets
     _wire_mcp_gateway_dashboard = _mcp_broker._wire_mcp_gateway_dashboard
 
     # ------------------------------------------------------------------
@@ -1251,6 +1256,7 @@ class GatewayOrchestrator:
     _wheel_apply_module = staticmethod(_upd_sched._wheel_apply_module)
     _settle_update_work = _upd_sched._settle_update_work
     _unresumable_work = _upd_sched._unresumable_work
+    _look_again_tonight = _upd_sched._look_again_tonight
     _run_update_checks = _upd_sched._run_update_checks
     _check_for_updates = _upd_sched._check_for_updates
     _auto_update_effect = _upd_sched._auto_update_effect
@@ -1366,9 +1372,6 @@ _facade_compose(
 # holds tasks weakly, so a fire-and-forget create_task with no reference can
 # be garbage-collected mid-flight.
 _SLICE_LIMITS_TASK: "asyncio.Task[None] | None" = None
-
-# Strong reference to the background KAS kiro-cli floor check, for the same reason.
-_KAS_CLI_FLOOR_TASK: "asyncio.Task[None] | None" = None
 
 
 # Strong ref to the fire-and-forget agents-dir janitor sweep launched at boot

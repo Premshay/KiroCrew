@@ -299,6 +299,7 @@ def spawn_run(name: str, args: dict[str, Any]) -> str | DeferredTool:
     backend = args.get("backend") or ""
     label = normalize_spawn_label(args.get("label"))
     check = str(args.get("check") or "").strip()
+    task_kind = args.get("task_kind") or ""
     keep = bool(args.get("keep"))
     silent = args.get("silent") is True
     light = args.get("light") is True
@@ -395,6 +396,7 @@ def spawn_run(name: str, args: dict[str, Any]) -> str | DeferredTool:
         t_backend = over.get("backend") or backend
         t_label = normalize_spawn_label(over.get("label")) or label
         t_check = str(over.get("check") or check or "").strip()
+        t_kind = over.get("task_kind") or task_kind
         t_light = over["light"] if isinstance(over.get("light"), bool) else light
         if a in refused_agents:
             # Short line on purpose: the full roster is already on the first
@@ -429,6 +431,8 @@ def spawn_run(name: str, args: dict[str, Any]) -> str | DeferredTool:
             body["label"] = t_label
         if t_check:
             body["check"] = t_check
+        if t_kind:
+            body["task_kind"] = t_kind
         if t_light:
             body["light"] = True
         if keep:
@@ -604,10 +608,13 @@ def _spawn_run_receipt(
         # fails silently — say it
         # loudly so the agent/user can fall back to spawn_list +
         # result.txt polling instead of waiting forever.
+        from kiro_crew.config.paths import data_home_display
+
+        result_file = data_home_display("subagents", "<id>", "result.txt")
         spawn_lines.append(
             "Warning: parent_session UNRESOLVED — these subagents are orphaned: "
             "completion events will NOT arrive in this conversation. "
-            "Poll spawn_list and read ~/.kiro/crew/subagents/<id>/result.txt "
+            f"Poll spawn_list and read {result_file} "
             "instead. (Identity plumbing issue — check KIROCREW_HOST_PID / "
             "session_pid / claim-push.)"
         )
@@ -947,10 +954,21 @@ def resource_status(name: str, args: dict[str, Any]) -> str:
     out.extend(session_memory_lines())
     # The posture reads a looser figure than the spawn gate and knows nothing of
     # ``agent.spawn_min_memory_gb``, so it can read AMPLE while every start waits.
-    spawn = host_status.spawn_floor_reading(remote=_caller_runs_remotely())
+    remote = _caller_runs_remotely()
+    spawn = host_status.spawn_floor_reading(remote=remote)
     out.append(spawn.summary_line())
     blocked = spawn.blocked_sentence()
-    if rstatus.posture == "critical":
+    # A remote workspace runs this session's builds and tests, and this reading
+    # is the gateway's, so the session gets the advice its [RESOURCES] line gives
+    # for the same reading. With that line switched off the local advice stands.
+    remote_line = (
+        rstatus.context_line(remote=True)
+        if remote and (rstatus.posture in ("critical", "tight") or rstatus.memory_pressure_held)
+        else ""
+    )
+    if remote_line:
+        out.append("\nGuidance: " + remote_line.removeprefix("[RESOURCES] "))
+    elif rstatus.posture == "critical":
         out.append(
             "\nGuidance: memory is critically low — do NOT start heavy work "
             "(full suites, large builds, big sub-agent waves) now; run only "
@@ -1075,9 +1093,7 @@ if TYPE_CHECKING:  # names the owners import from elsewhere in kiro_crew, still 
         parsed_agent_specs,
         spec_is_toolless,
     )
-    from kiro_crew.config.sections import SUBAGENT_MAX_TURNS_CEILING  # noqa: F401
     from kiro_crew.constants import (  # noqa: F401
-        DEFAULT_SUBAGENT_MAX_TURNS,
         LEAKED_TOOL_CALL_NOTE,
         NO_TOOL_CALLS_NOTE,
         UNVERIFIED_MODEL_NOTE,

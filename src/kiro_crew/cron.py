@@ -119,6 +119,7 @@ from kiro_crew.cron_service.identity import (  # noqa: F401 -- re-exported
     resolve_cron_memory,
 )
 from kiro_crew.cron_service.model import (  # noqa: F401 -- re-exported
+    _ALERT_AFTER_DEFAULT,
     _AUTO_PAUSE_THRESHOLD,
     _JOB_TIMEOUT_SECS,
     CronJob,
@@ -564,6 +565,10 @@ class CronService:
     # The jobs[] objects the last _load could build no job from and kept
     # (StoreDocument.skipped). _save writes them back after the jobs.
     _skipped_records: tuple[Any, ...] = ()
+    # True while a restart's committed hold stands (hold_claims): no run is
+    # claimed, and a job that falls due meanwhile stays due. hold_claims sets it
+    # on the instance; the class default covers a service built without __init__.
+    _claims_held: bool = False
 
     def __init__(
         self,
@@ -612,6 +617,12 @@ class CronService:
         # _save consults it so a degraded-to-empty job list is never persisted
         # over a store that still holds records — see _save's refusal.
         self._load_failed: bool = False
+        # Set while a loop-stall breaker pass is pending: each pass sets it, and a
+        # marker sweep that runs to its end clears it, unless it kept a marker while
+        # the store could not be read or whose job lacks the park that run's cut
+        # calls for (_cut_unsettled). The first timer tick that reads the store runs
+        # the breaker again (_tick_scan_locked).
+        self._breaker_deferred: bool = False
         # Every job's run claim (its trigger and start stamp, the tracked task,
         # the in-flight marker token, the generation, the monotonic start the
         # reaper measures on and the jitter it allows for), the reaper's and
@@ -626,10 +637,11 @@ class CronService:
         # under the store lock (_drain_pending_removals_locked), so a completed
         # one-shot is eventually removed and never re-fires meanwhile.
         self._pending_removals: set[str] = set()
-        # The schedule that fired, for each queued ``delete_after_run`` consume:
-        # the drain keeps a row given a new schedule since. An entry lives until
-        # the drain resolves its id, independently of the held run records.
-        self._fired_schedules: dict[str, CronSchedule] = {}
+        # The schedule that fired, for each queued ``delete_after_run`` consume
+        # (the drain keeps a row given a new schedule since), and ``None`` for a
+        # queued Done(), which removes the job whatever its schedule. An entry lives
+        # until the drain resolves its id, independently of the held run records.
+        self._fired_schedules: dict[str, CronSchedule | None] = {}
         # Completed runs whose result merge has not been saved yet, the newest
         # run per job id (see _hold_run_record). The guard covers the dict and
         # every apply of a held record: the loop holds, worker threads re-apply
@@ -790,9 +802,12 @@ class CronService:
     finish_session_key = _run_registry.finish_session_key
     _run_session_keys = _run_registry._run_session_keys
     active_session_keys = _run_registry.active_session_keys
+    job_session_keys = _run_registry.job_session_keys
     get_history = _run_registry.get_history
     is_running = _run_registry.is_running
     claimed_run_count = _run_registry.claimed_run_count
+    hold_claims = _run_registry.hold_claims
+    claims_held = _run_registry.claims_held
     _claim_run = _run_registry._claim_run
     attach_run_task = _run_registry.attach_run_task
     discard_finished_run = _run_registry.discard_finished_run

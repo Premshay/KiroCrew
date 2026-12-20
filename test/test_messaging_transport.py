@@ -186,6 +186,8 @@ class _RecordingRenderer(Renderer):
 
 class TestRendererDispatch:
     def test_kinds_registered(self):
+        from kiro_crew.messaging.renderer import REFUSAL_HOP, REFUSAL_KEPT
+
         assert OUTPUT_KINDS == {
             TEXT_CHUNK,
             THINKING,
@@ -197,6 +199,8 @@ class TestRendererDispatch:
             NOTICE,
             DONE,
             STEER_CONSUMED,
+            REFUSAL_HOP,
+            REFUSAL_KEPT,
         }
 
     def test_routes_each_kind(self):

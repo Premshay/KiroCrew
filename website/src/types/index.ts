@@ -94,6 +94,7 @@ export type {
   SideSnapshot,
   ChatSlotDetailResponse,
   SubagentActivity,
+  SubagentToolCallRecord,
   ToolPayloadCut,
   ToolActivity,
   BlockType,

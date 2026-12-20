@@ -33,6 +33,7 @@ import { isSafeOpenerTarget } from './findTargetPolicy'
 import { GUIDE_LAYER_SELECTOR } from './probeRegistry'
 import { closestRegistered } from '../uiLocations/targetRegistry'
 import { registerModuleStateReset } from '../lib/moduleStateReset'
+import { GUIDE_FOUND_MAX_ATTEMPTS } from './findAttempts'
 
 /**
  * How long a page still loading (a skeleton marks its container `aria-busy`)
@@ -55,8 +56,9 @@ export const GUIDE_EARLIER_STEP_WAIT_MS = 1_500
 export const GUIDE_TRACK_TICK_MS = 250
 /** A recovered target re-offers `onFound` this often until the guide resumes. */
 export const GUIDE_FOUND_RETRY_MS = 2_000
-/** How many times a recovered target is offered before the tracker gives up. */
-export const GUIDE_FOUND_MAX_ATTEMPTS = 5
+// How many times a recovered target is offered before the tracker gives up:
+// its own module, so GuideProvider reads it without loading the tracker.
+export { GUIDE_FOUND_MAX_ATTEMPTS } from './findAttempts'
 
 export interface GuideRect {
   top: number
@@ -429,6 +431,13 @@ export function useGuideStepTracker({
   onPreselected?: () => void
 }): GuideRect | null {
   const [rect, setRect] = useState<GuideRect | null>(null)
+  // Cleared in the render the step changes, not an effect later: an earlier
+  // step's box must never read as this step's target found.
+  const [rectStep, setRectStep] = useState(stepId)
+  if (rectStep !== stepId) {
+    setRectStep(stepId)
+    setRect(null)
+  }
   const cb = useRef({ onObserved, onMissing, onFound, suppressMissing, earlierSteps, onPreselected })
   cb.current = { onObserved, onMissing, onFound, suppressMissing, earlierSteps, onPreselected }
 

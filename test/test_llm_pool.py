@@ -27,7 +27,6 @@ from llm_pool_helpers import (  # noqa: F401 -- the autouse fixture registers by
 )
 
 from kiro_crew.acp.client import AcpClient
-from kiro_crew.acp.runtime_models import DEFAULT_MODEL
 from kiro_crew.acp_backends import (
     ACP_BACKEND_CLAUDE,
     ACP_BACKEND_CODEX,
@@ -40,6 +39,7 @@ from kiro_crew.acp_backends import (
 )
 from kiro_crew.knowledge.llm_pool import (
     AcpWorker,
+    KnowledgeHarnessUnavailable,
     LLMPool,
     Worker,
     _clean_binding,
@@ -49,7 +49,7 @@ from kiro_crew.knowledge.llm_pool import (
     _read_config,
     _resolve_client_binding,
 )
-from kiro_crew.testing.wait import await_until
+from kiro_crew.testing.wait import async_wait_until, await_until, finished, until_parked
 
 # Fixtures — mock workers that don't spawn real processes
 
@@ -145,51 +145,91 @@ class TestLLMPoolConcurrency:
             acquired.set()
 
         task = asyncio.create_task(_try_acquire())
-        await asyncio.sleep(0.05)
+        # The second caller is parked on the pool's permit before the absence check.
+        await until_parked(pool._semaphore)
         assert not acquired.is_set()
 
         # Release unblocks
         pool.release(idx)
-        await asyncio.sleep(0.05)
+        await async_wait_until(acquired.is_set, describe=lambda: "the second acquire")
         assert acquired.is_set()
         task.cancel()
 
     @pytest.mark.asyncio
     async def test_concurrent_sends_bounded_by_pool_size(self):
-        """Pool size=2, 4 concurrent sends — max 2 in-flight at any time."""
-        in_flight = 0
-        max_in_flight = 0
+        """Pool size=2, 4 concurrent sends: two run, the other two wait on the pool."""
+        pool, release, counts = _held_pool_of_two()
+        batch = asyncio.ensure_future(pool.send_batch(["a", "b", "c", "d"]))
+        try:
+            await _assert_two_run_and_two_park(pool, counts)
+        finally:
+            release.set()
+        assert await finished(batch, "the batch of four sends") == ["done"] * 4
+        assert counts["max"] == 2
+        assert counts["calls"] == 4
 
-        class CountingWorker(Worker):
-            async def start(self) -> None:
-                pass
+    @pytest.mark.asyncio
+    async def test_the_bound_check_catches_sends_that_skip_the_pool(self):
+        """The check above fails when a send reaches a worker without a permit."""
+        pool, release, counts = _held_pool_of_two()
 
-            async def send_message(self, prompt: str, timeout: float = 60.0) -> str:
-                nonlocal in_flight, max_in_flight
-                in_flight += 1
-                max_in_flight = max(max_in_flight, in_flight)
-                await asyncio.sleep(0.02)
-                in_flight -= 1
-                return "done"
+        async def _unbounded(prompt: str, **_kw) -> str:
+            return await pool._workers[counts["calls"] % 2].send_message(prompt)
 
-            async def shutdown(self) -> None:
-                pass
+        pool.send = _unbounded  # type: ignore[method-assign]
+        batch = asyncio.ensure_future(pool.send_batch(["a", "b", "c", "d"]))
+        try:
+            with pytest.raises(AssertionError, match="ran past the pool"):
+                await _assert_two_run_and_two_park(pool, counts)
+        finally:
+            release.set()
+            await finished(batch, "the unbounded batch")
+        assert counts["max"] == 4
 
-            def is_alive(self) -> bool:
-                return True
 
-            async def reset_conversation(self) -> None:
-                self.calls_since_reset = 0
+def _held_pool_of_two() -> tuple[LLMPool, asyncio.Event, dict[str, int]]:
+    """A started pool of two workers that hold each send until *release* is set."""
+    release = asyncio.Event()
+    counts = {"now": 0, "max": 0, "calls": 0}
 
-        pool = LLMPool(pool_size=2)
-        pool._started = True
-        pool._provider_type = "test"
-        for i in range(2):
-            pool._workers.append(CountingWorker())
-            pool._available.put_nowait(i)
+    class HeldWorker(Worker):
+        async def start(self) -> None:
+            pass
 
-        await pool.send_batch(["a", "b", "c", "d"])
-        assert max_in_flight <= 2
+        async def send_message(self, prompt: str, timeout: float = 60.0) -> str:
+            counts["calls"] += 1
+            counts["now"] += 1
+            counts["max"] = max(counts["max"], counts["now"])
+            try:
+                await release.wait()
+            finally:
+                counts["now"] -= 1
+            return "done"
+
+        async def shutdown(self) -> None:
+            pass
+
+        def is_alive(self) -> bool:
+            return True
+
+        async def reset_conversation(self) -> None:
+            self.calls_since_reset = 0
+
+    pool = LLMPool(pool_size=2)
+    pool._started = True
+    pool._provider_type = "test"
+    for i in range(2):
+        pool._workers.append(HeldWorker())
+        pool._available.put_nowait(i)
+    return pool, release, counts
+
+
+async def _assert_two_run_and_two_park(pool: LLMPool, counts: dict[str, int]) -> None:
+    """Two sends are inside a worker, held, and the other two wait on the pool's permit."""
+    await async_wait_until(lambda: counts["now"] >= 2, describe=lambda: counts)
+    assert counts["max"] <= 2, f"sends ran past the pool: {counts}"
+    await until_parked(pool._semaphore, count=2, describe=lambda: counts)
+    assert counts["now"] == 2 and counts["max"] == 2, f"sends ran past the pool: {counts}"
 
 
 # Tests: Dead worker replacement
@@ -483,7 +523,10 @@ class TestReadConfig:
         the no-op-on-malformed-config contract of ``_read_config``."""
         assert _get_provider_type(bad) == "acp"
         assert _get_sandbox_mode(bad) == "auto"
-        assert _get_acp_backend(bad) == ACP_BACKEND_KIRO
+        # The default harness is KAS, which this pool reaches only through the
+        # gateway: a named refusal, never a crash.
+        with pytest.raises(KnowledgeHarnessUnavailable):
+            _get_acp_backend(bad)
 
     def test_read_config_coerces_non_dict_sections(self, tmp_path):
         """``_read_config`` normalises non-dict ``agent``/``knowledge`` to ``{}``
@@ -501,7 +544,7 @@ class TestReadConfig:
         """AcpWorker.start wires the configured sandbox mode into AcpClient."""
         config = tmp_path / ".kirocrew" / "config.json"
         config.parent.mkdir(parents=True)
-        config.write_text('{"agent": {"sandbox": "off"}}')
+        config.write_text('{"agent": {"sandbox": "off", "acp_backend": "claude"}}')
         with patch("pathlib.Path.home", return_value=tmp_path), _real_client_without_io():
             worker = AcpWorker()
             await worker.start()
@@ -509,9 +552,11 @@ class TestReadConfig:
 
     @pytest.mark.asyncio
     async def test_start_defaults_sandbox_to_auto(self, tmp_path):
-        # With no config, the sandbox mode defaults to "auto" — engaging
-        # OS-level isolation (namespace on Linux, seatbelt on macOS) and
-        # automatically deferring to kiro-cli's internal sandbox when enabled.
+        # With no sandbox setting, the mode defaults to "auto", engaging
+        # OS-level isolation (namespace on Linux, seatbelt on macOS).
+        config = tmp_path / ".kirocrew" / "config.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps({"agent": {"acp_backend": ACP_BACKEND_CLAUDE}}))
         with patch("pathlib.Path.home", return_value=tmp_path), _real_client_without_io():
             worker = AcpWorker()
             await worker.start()
@@ -520,19 +565,21 @@ class TestReadConfig:
     @pytest.mark.parametrize(
         ("persisted", "expected"),
         [
-            (ACP_BACKEND_KIRO, ACP_BACKEND_KIRO),
-            (None, ACP_BACKEND_KIRO),
-            ("no-such-harness", ACP_BACKEND_KIRO),
-            (42, ACP_BACKEND_KIRO),
+            # The removed Kiro CLI id runs on KAS, and the default, an unknown or a
+            # malformed value land on KAS too, which this pool reaches only through
+            # the gateway: refused (None) here.
+            (ACP_BACKEND_KIRO, None),
+            (None, None),
+            ("no-such-harness", None),
+            (42, None),
             # claude's zero-tool session mounts no tool at all (empty
             # options.tools, strictMcpConfig, an empty wire array), so an
             # inherited ~/.claude pre-approval has nothing to run -- passes through.
             (ACP_BACKEND_CLAUDE, ACP_BACKEND_CLAUDE),
             # Selectable through the gate but outside this pool's zero-tool
             # allowlist -- codex is served by AcpRuntime, which carries no
-            # zero-tool refusal -- so it degrades to kiro the same as an
-            # unselectable value.
-            (ACP_BACKEND_CODEX, ACP_BACKEND_KIRO),
+            # zero-tool refusal -- so it is refused, as an unselectable value is.
+            (ACP_BACKEND_CODEX, None),
             # Answers both capabilities _get_acp_backend checks:
             # honors_zero_tool_ban (AcpClient._deny_zero_tools refuses every
             # permission request on this backend's mirror) and
@@ -547,7 +594,11 @@ class TestReadConfig:
     )
     def test_acp_backend_goes_through_the_selection_gate(self, persisted, expected):
         agent = {} if persisted is None else {"acp_backend": persisted}
-        assert _get_acp_backend({"agent": agent}) == expected
+        if expected is None:
+            with pytest.raises(KnowledgeHarnessUnavailable):
+                _get_acp_backend({"agent": agent})
+        else:
+            assert _get_acp_backend({"agent": agent}) == expected
 
     @pytest.mark.asyncio
     async def test_start_passes_the_resolved_backend_to_client(self, tmp_path):
@@ -556,7 +607,7 @@ class TestReadConfig:
         decided HERE, once, rather than re-derived at the spawn site."""
         config = tmp_path / ".kirocrew" / "config.json"
         config.parent.mkdir(parents=True)
-        config.write_text(json.dumps({"agent": {"acp_backend": ACP_BACKEND_KIRO}}))
+        config.write_text(json.dumps({"agent": {"acp_backend": ACP_BACKEND_CLAUDE}}))
         with (
             patch("pathlib.Path.home", return_value=tmp_path),
             _real_client_without_io(),
@@ -564,10 +615,8 @@ class TestReadConfig:
         ):
             worker = AcpWorker()
             await worker.start()
-        # ACP_BACKEND_KIRO is also the client's default, so only the call shows
-        # that the value was passed rather than inherited.
-        assert mk.call_args.kwargs["acp_backend"] == ACP_BACKEND_KIRO
-        assert worker._client.backend == ACP_BACKEND_KIRO
+        assert mk.call_args.kwargs["acp_backend"] == ACP_BACKEND_CLAUDE
+        assert worker._client.backend == ACP_BACKEND_CLAUDE
 
     @pytest.mark.asyncio
     async def test_start_passes_a_zero_tool_enforced_opencode_backend(self, tmp_path):
@@ -606,21 +655,6 @@ class TestReadConfig:
         assert worker._client.backend == backend
         assert worker._client._model == "local/extract-small"
 
-    @pytest.mark.asyncio
-    async def test_a_kiro_worker_reads_the_pin_from_its_spec(self, tmp_path):
-        """kiro-cli reads the spec's own model, so its construction is unchanged."""
-        with (
-            patch("kiro_crew.knowledge.llm_pool._get_acp_backend", return_value=ACP_BACKEND_KIRO),
-            patch(
-                "kiro_crew.knowledge.llm_pool._knowledge_spec_model",
-                side_effect=AssertionError("kiro must not read the pin here"),
-            ),
-            _real_client_without_io(),
-        ):
-            worker = AcpWorker()
-            await worker.start()
-        assert worker._client._model == DEFAULT_MODEL
-
     @pytest.mark.parametrize(
         ("pin", "expected"),
         [
@@ -643,20 +677,25 @@ class TestReadConfig:
             assert _knowledge_spec_model() is None
 
     @pytest.mark.asyncio
-    async def test_start_degrades_a_non_enforced_backend_to_kiro(self, tmp_path):
+    async def test_start_refuses_a_non_enforced_backend(self, tmp_path):
         """A configured ``codex`` backend must not reach ``AcpClient`` for this
-        pool: codex needs ``AcpRuntime``, which ``AcpClient`` doesn't drive, so
-        it would fall through to a bare kiro-cli spawn under the wrong identity
-        -- ``acp_client_spawnable`` answers False for it."""
+        pool: codex carries no zero-tool refusal, so the worker refuses before any
+        client is built."""
         config = tmp_path / ".kirocrew" / "config.json"
         config.parent.mkdir(parents=True)
         config.write_text(json.dumps({"agent": {"acp_backend": ACP_BACKEND_CODEX}}))
-        with patch("pathlib.Path.home", return_value=tmp_path), _real_client_without_io():
+        with (
+            patch("pathlib.Path.home", return_value=tmp_path),
+            _real_client_without_io(),
+            patch("kiro_crew.knowledge.llm_pool.AcpClient", wraps=AcpClient) as mk,
+        ):
             worker = AcpWorker()
-            await worker.start()
-        assert worker._client.backend == ACP_BACKEND_KIRO
+            with pytest.raises(KnowledgeHarnessUnavailable, match="codex"):
+                await worker.start()
+        mk.assert_not_called()
+        assert worker._client is None
 
-    def test_unsafe_backend_fallback_warns_once_naming_the_capability(self, caplog):
+    def test_an_unsafe_backend_refusal_warns_once_naming_the_capability(self, caplog):
         """A configured backend that fails a capability check logs a warning
         naming the configured backend and which capability failed, and does so
         ONCE per backend per process -- this pool's workers are recreated
@@ -667,17 +706,14 @@ class TestReadConfig:
         with caplog.at_level("WARNING", logger="kiro_crew.knowledge.llm_pool"):
             # codex fails honors_zero_tool_ban (AcpRuntime carries no zero-tool
             # refusal).
-            assert _get_acp_backend({"agent": {"acp_backend": ACP_BACKEND_CODEX}}) == (
-                ACP_BACKEND_KIRO
-            )
-            assert _get_acp_backend({"agent": {"acp_backend": ACP_BACKEND_CODEX}}) == (
-                ACP_BACKEND_KIRO
-            )
+            with pytest.raises(KnowledgeHarnessUnavailable):
+                _get_acp_backend({"agent": {"acp_backend": ACP_BACKEND_CODEX}})
+            with pytest.raises(KnowledgeHarnessUnavailable):
+                _get_acp_backend({"agent": {"acp_backend": ACP_BACKEND_CODEX}})
             # kas passes honors_zero_tool_ban (native) but fails
             # acp_client_spawnable (needs AcpRuntime, no arm in AcpClient._spawn).
-            assert _get_acp_backend({"agent": {"acp_backend": ACP_BACKEND_KAS}}) == (
-                ACP_BACKEND_KIRO
-            )
+            with pytest.raises(KnowledgeHarnessUnavailable):
+                _get_acp_backend({"agent": {"acp_backend": ACP_BACKEND_KAS}})
         codex_records = [r for r in caplog.records if ACP_BACKEND_CODEX in r.getMessage()]
         kas_records = [r for r in caplog.records if ACP_BACKEND_KAS in r.getMessage()]
         assert len(codex_records) == 1, "codex fallback warned more than once"
@@ -686,17 +722,19 @@ class TestReadConfig:
         assert "acp_client_spawnable" in kas_records[0].getMessage()
 
     @pytest.mark.parametrize("agent", [{}, {"acp_backend": ""}])
-    def test_undeclared_backend_falls_back_to_kiro_without_warning(self, caplog, agent):
+    def test_an_undeclared_backend_is_refused_without_warning(self, caplog, agent):
         """No declared ``agent.acp_backend`` resolves to the KAS default, which
-        is not ``acp_client_spawnable``. The pool still uses Kiro, but the user
-        chose nothing, so no WARNING names a backend they never configured; a
+        is not ``acp_client_spawnable``, so the pool refuses outside the gateway.
+        The user chose nothing, so no WARNING names a backend they never configured; a
         later declared ``kas`` still warns once."""
         from kiro_crew.knowledge import llm_pool as llm_pool_mod
 
         llm_pool_mod._WARNED_UNSAFE_BACKENDS.clear()
         with caplog.at_level("WARNING", logger="kiro_crew.knowledge.llm_pool"):
-            assert _get_acp_backend({"agent": agent}) == ACP_BACKEND_KIRO
-            assert _get_acp_backend({}) == ACP_BACKEND_KIRO
+            with pytest.raises(KnowledgeHarnessUnavailable):
+                _get_acp_backend({"agent": agent})
+            with pytest.raises(KnowledgeHarnessUnavailable):
+                _get_acp_backend({})
         assert [
             r
             for r in caplog.records
@@ -704,12 +742,10 @@ class TestReadConfig:
         ] == []
 
         with caplog.at_level("WARNING", logger="kiro_crew.knowledge.llm_pool"):
-            assert _get_acp_backend({"agent": {"acp_backend": ACP_BACKEND_KAS}}) == (
-                ACP_BACKEND_KIRO
-            )
-            assert _get_acp_backend({"agent": {"acp_backend": ACP_BACKEND_KAS}}) == (
-                ACP_BACKEND_KIRO
-            )
+            with pytest.raises(KnowledgeHarnessUnavailable):
+                _get_acp_backend({"agent": {"acp_backend": ACP_BACKEND_KAS}})
+            with pytest.raises(KnowledgeHarnessUnavailable):
+                _get_acp_backend({"agent": {"acp_backend": ACP_BACKEND_KAS}})
         kas_warnings = [
             r
             for r in caplog.records
@@ -718,23 +754,26 @@ class TestReadConfig:
         assert len(kas_warnings) == 1
 
     @pytest.mark.asyncio
-    async def test_start_defaults_backend_to_kiro(self, tmp_path):
+    async def test_the_default_backend_refuses_outside_the_gateway(self, tmp_path):
+        """The default is KAS, which this pool reaches only through the gateway's
+        session manager, and there is no Kiro CLI harness to fall back to."""
         with patch("pathlib.Path.home", return_value=tmp_path), _real_client_without_io():
             worker = AcpWorker()
-            await worker.start()
-        assert worker._client.backend == ACP_BACKEND_KIRO
+            with pytest.raises(KnowledgeHarnessUnavailable):
+                await worker.start()
+        assert worker._client is None
 
     @pytest.mark.asyncio
     async def test_pool_worker_resolves_backend_through_get_acp_backend(self, tmp_path):
         config = tmp_path / ".kirocrew" / "config.json"
         config.parent.mkdir(parents=True)
-        config.write_text(json.dumps({"agent": {"acp_backend": ACP_BACKEND_KIRO}}))
+        config.write_text(json.dumps({"agent": {"acp_backend": ACP_BACKEND_CLAUDE}}))
         with patch("pathlib.Path.home", return_value=tmp_path), _real_client_without_io():
             pool = LLMPool(pool_size=1)
             await pool.start()
             backends = [w._client.backend for w in pool._workers]
             await pool.shutdown()
-        assert backends == [ACP_BACKEND_KIRO]
+        assert backends == [ACP_BACKEND_CLAUDE]
 
 
 # Tests: Pool start (mocked workers)
@@ -872,7 +911,7 @@ class TestAcpWorker:
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("kiro_crew.knowledge.llm_pool.AcpClient", return_value=fresh),
         ):
-            worker = AcpWorker()
+            worker = AcpWorker(acp_backend=ACP_BACKEND_CLAUDE)
             worker._client = stale
             await worker.start()
         stale.shutdown.assert_called_once()
@@ -889,14 +928,14 @@ class TestAcpWorker:
             patch("pathlib.Path.home", return_value=tmp_path),
             patch("kiro_crew.knowledge.llm_pool.AcpClient", return_value=fresh),
         ):
-            worker = AcpWorker()
+            worker = AcpWorker(acp_backend=ACP_BACKEND_CLAUDE)
             worker._client = stale
             await worker.start()
         assert worker._client is fresh
 
     @pytest.mark.asyncio
     async def test_start_registers_pid_shutdown_unregisters(self, tmp_path):
-        """AcpWorker must shield its live kiro-cli PID from the gateway orphan
+        """AcpWorker must shield its live harness PID from the gateway orphan
         sweep (register on start, unregister on shutdown) — otherwise a busy
         knowledge worker is SIGKILLed mid-task as a false orphan ("ACP process
         exited (code=1)")."""
@@ -917,7 +956,7 @@ class TestAcpWorker:
                 side_effect=unregistered.append,
             ),
         ):
-            worker = AcpWorker()
+            worker = AcpWorker(acp_backend=ACP_BACKEND_CLAUDE)
             await worker.start()
             assert registered == [7777], "worker did not shield its PID on start"
             await worker.shutdown()
@@ -947,7 +986,7 @@ class TestAcpWorker:
                 side_effect=unregistered.append,
             ),
         ):
-            worker = AcpWorker()
+            worker = AcpWorker(acp_backend=ACP_BACKEND_CLAUDE)
             await worker.start()  # register 100
             await worker.start()  # stale-drop: unregister 100, then register 200
         assert registered == [100, 200]
@@ -956,13 +995,13 @@ class TestAcpWorker:
 
 class TestAcpWorkerZeroToolConfirmation:
     """``start()`` requires the CONSUMED projection to confirm the zero-tool
-    spec on any backend not natively routed through ``Routing.AGENT_SPEC``,
-    falling back to Kiro before any prompt is sent when it doesn't. A worker
-    that ends on ``Routing.AGENT_SPEC`` (kiro) must also find the spec it
-    resolves declaring ``"tools": []``, or it refuses to start."""
+    spec on the harness it spawns, and refuses before any prompt is sent when
+    it doesn't."""
 
     @pytest.mark.asyncio
-    async def test_unconfirmed_opencode_falls_back_to_kiro_and_warns(self, tmp_path, caplog):
+    async def test_unconfirmed_opencode_refuses_and_warns(self, tmp_path, caplog):
+        """An unconfirmed zero-tool spec shuts the client down before any prompt,
+        and nothing starts in its place: there is no Kiro CLI harness to restart on."""
         from kiro_crew.knowledge import llm_pool as llm_pool_mod
 
         llm_pool_mod._WARNED_UNSAFE_BACKENDS.clear()
@@ -970,45 +1009,36 @@ class TestAcpWorkerZeroToolConfirmation:
         first.is_ready = True
         first.backend = ACP_BACKEND_OPENCODE
         first.spec_zero_tools = False
-        second = _zero_tool_client()
-        second.is_ready = True
-        second.backend = ACP_BACKEND_KIRO
-        second.spec_zero_tools = False
         with (
             patch("pathlib.Path.home", return_value=tmp_path),
-            patch("kiro_crew.knowledge.llm_pool.AcpClient", side_effect=[first, second]) as mk,
+            patch("kiro_crew.knowledge.llm_pool.AcpClient", side_effect=[first]) as mk,
             caplog.at_level("WARNING", logger="kiro_crew.knowledge.llm_pool"),
         ):
             worker = AcpWorker(acp_backend=ACP_BACKEND_OPENCODE)
-            await worker.start()
-        assert mk.call_count == 2
-        assert mk.call_args_list[0].kwargs["acp_backend"] == ACP_BACKEND_OPENCODE
-        assert mk.call_args_list[1].kwargs["acp_backend"] == ACP_BACKEND_KIRO
+            with pytest.raises(KnowledgeHarnessUnavailable, match="zero-tool spec"):
+                await worker.send_message("untrusted document text")
+        assert mk.call_count == 1
         first.shutdown.assert_awaited_once()
-        assert worker._client is second
-        assert worker._acp_backend == ACP_BACKEND_KIRO
+        first.send_message.assert_not_awaited()
+        assert worker._client is None
         assert any("did not confirm the zero-tool spec" in r.getMessage() for r in caplog.records)
 
     @pytest.mark.asyncio
-    async def test_unconfirmed_opencode_fallback_survives_a_failing_shutdown(self, tmp_path):
+    async def test_unconfirmed_opencode_refusal_survives_a_failing_shutdown(self, tmp_path):
         first = _zero_tool_client()
         first.is_ready = True
         first.backend = ACP_BACKEND_OPENCODE
         first.spec_zero_tools = False
         first.shutdown.side_effect = RuntimeError("shutdown failed")
-        second = _zero_tool_client()
-        second.is_ready = True
-        second.backend = ACP_BACKEND_KIRO
-        second.spec_zero_tools = False
         with (
             patch("pathlib.Path.home", return_value=tmp_path),
-            patch("kiro_crew.knowledge.llm_pool.AcpClient", side_effect=[first, second]),
+            patch("kiro_crew.knowledge.llm_pool.AcpClient", side_effect=[first]),
         ):
             worker = AcpWorker(acp_backend=ACP_BACKEND_OPENCODE)
-            await worker.start()
+            with pytest.raises(KnowledgeHarnessUnavailable):
+                await worker.start()
         first.shutdown.assert_awaited_once()
-        assert worker._client is second
-        assert worker._acp_backend == ACP_BACKEND_KIRO
+        assert worker._client is None
 
     @pytest.mark.asyncio
     async def test_confirmed_opencode_stays_on_opencode_no_warning(self, tmp_path, caplog):
@@ -1034,44 +1064,18 @@ class TestAcpWorkerZeroToolConfirmation:
         )
 
     @pytest.mark.asyncio
-    async def test_kiro_backend_never_falls_back_even_when_unconfirmed(self, tmp_path, caplog):
-        """kiro-cli's routing is ``Routing.AGENT_SPEC`` -- the harness enforces
-        the ban natively, so an unset ``spec_zero_tools`` (no mirror at all on
-        this backend) must not trigger a restart."""
-        client = _zero_tool_client()
-        client.is_ready = True
-        client.backend = ACP_BACKEND_KIRO
-        client.spec_zero_tools = False
+    async def test_a_kiro_cli_worker_handed_in_refuses_before_any_client(self, tmp_path):
+        """A worker that holds the removed Kiro CLI id (a restart, or a caller that
+        hands one in) starts nothing."""
         with (
             patch("pathlib.Path.home", return_value=tmp_path),
-            patch("kiro_crew.knowledge.llm_pool.AcpClient", return_value=client) as mk,
-            caplog.at_level("WARNING", logger="kiro_crew.knowledge.llm_pool"),
+            patch("kiro_crew.knowledge.llm_pool.AcpClient") as mk,
         ):
             worker = AcpWorker(acp_backend=ACP_BACKEND_KIRO)
-            await worker.start()
-        assert mk.call_count == 1
-        assert worker._client is client
-        assert not any(
-            "did not confirm the zero-tool spec" in r.getMessage() for r in caplog.records
-        )
-
-    @pytest.mark.asyncio
-    async def test_kiro_confirms_the_resolved_spec_before_the_worker_is_ready(self, tmp_path):
-        client = _zero_tool_client()
-        client.is_ready = True
-        client.backend = ACP_BACKEND_KIRO
-        client.spec_zero_tools = False
-        with (
-            patch("pathlib.Path.home", return_value=tmp_path),
-            patch("kiro_crew.knowledge.llm_pool.AcpClient", return_value=client),
-        ):
-            worker = AcpWorker(acp_backend=ACP_BACKEND_KIRO)
-            await worker.start()
-        client.authored_spec_declares_zero_tools.assert_called_once_with()
-        client.effective_spec_declares_zero_tools.assert_called_once_with(
-            authored_before_spawn=True
-        )
-        assert worker._client is client
+            with pytest.raises(KnowledgeHarnessUnavailable, match="Kiro CLI harness was removed"):
+                await worker.start()
+        mk.assert_not_called()
+        assert worker._client is None
 
     @pytest.mark.asyncio
     async def test_confirmed_opencode_does_not_reread_the_spec(self, tmp_path):

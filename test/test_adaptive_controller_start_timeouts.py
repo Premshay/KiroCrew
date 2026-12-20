@@ -141,8 +141,9 @@ async def test_read_only_code_worker_starts_without_inherited_auto_approval(
 @pytest.fixture()
 def start_helpers(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     """The session re-checks ``acquire_session`` reads off ``kiro_crew.subagent``, the
-    recovery ladder and the MCP wait, all inert."""
+    recovery ladder, the MCP wait and the backend guard checks, all inert."""
     import kiro_crew.subagent as sa
+    from kiro_crew import subagent_backend_guards as guards
     from kiro_crew.recovery import ladder
 
     async def keep(client: Any, *_a: Any, **_k: Any) -> Any:
@@ -156,6 +157,9 @@ def start_helpers(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     monkeypatch.setattr(sa, "reproject_claimed_session", reproject)
     monkeypatch.setattr(ladder, "default_ladder", MagicMock)
     monkeypatch.setattr(turn_session, "wait_for_declared_mcp", AsyncMock())
+    monkeypatch.setattr(guards, "planned_dedicated_backend", AsyncMock(return_value=None))
+    monkeypatch.setattr(guards, "planned_host_backend", MagicMock(return_value=None))
+    monkeypatch.setattr(guards, "check_started", AsyncMock())
     return monkeypatch
 
 

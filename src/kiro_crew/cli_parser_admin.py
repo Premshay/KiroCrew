@@ -345,6 +345,23 @@ Examples:
         help="Also keep each run's kiro-cli logs and sessions, usage rows and gateway log, redacted",
     )
     run.add_argument(
+        "--crew-model",
+        dest="crew_model",
+        metavar="ID",
+        help="Model every Crew arm runs on (default: claude-opus-5.5)",
+    )
+    run.add_argument(
+        "--claude-model",
+        dest="claude_model",
+        metavar="ID",
+        help="Model the claude-code arm runs on (default: claude-opus-5-5)",
+    )
+    run.add_argument(
+        "--effort",
+        metavar="LEVEL",
+        help="Reasoning effort on every arm: low, medium, high, xhigh or max (default: xhigh)",
+    )
+    run.add_argument(
         "--check",
         action="store_true",
         help="No model: check each case fails on its base and passes on its reference",
@@ -577,7 +594,7 @@ def register_pod_parser(sub: _Commands) -> None:
             "Boot the pod but do NOT mint a dashboard token: `token` in the "
             "--json handle is empty and no /api/token/local call is made. The "
             "gateway's agent pod surface uses this so it can mint in-process "
-            "instead (see agent_pod_api); a sandboxed `pod up` child is in its "
+            "instead (Dev Fleet's pod tools); a sandboxed `pod up` child is in its "
             "own user namespace and the pod refuses to certify it as the local "
             "owner. A human running `pod up` should omit this and let the CLI "
             "mint, then `pod token` to re-mint."
@@ -643,9 +660,11 @@ def register_pod_parser(sub: _Commands) -> None:
         default=None,
         help=(
             "Set an environment variable in the pod's gateway, to point it at a "
-            "test double. Repeatable. Only KIROCREW_KIRO_BIN is accepted (an "
-            "absolute path to an executable, such as a fake kiro-cli); other keys "
-            "are refused. Every `pod up` replaces the pod's overrides with the ones "
+            "test double. Repeatable. Accepted: KIROCREW_BUNDLED_KAS_DIR (a fake "
+            "KAS engine root, written by `python -m kiro_crew.testing.fake_kas_engine "
+            "DIR`), KIROCREW_FAKE_ACP_SCRIPT and KIROCREW_DEV_FAKE_USAGE_FILE (absolute "
+            "paths to files); other keys are refused. Every `pod up` replaces the "
+            "pod's overrides with the ones "
             "it names, so an up without --env clears them. Applies at boot."
         ),
     )

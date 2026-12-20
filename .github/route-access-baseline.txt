@@ -174,13 +174,6 @@ GET /api/apps/code-review-sage/runs/{run_id}/report
 GET /api/apps/code-review-sage/settings
 PUT /api/apps/code-review-sage/settings
 * /api/apps/deploy-web/{tail}
-POST /api/apps/dev-fleet/create-release-worktree
-POST /api/apps/dev-fleet/pod-token
-POST /api/apps/dev-fleet/pod/down
-GET /api/apps/dev-fleet/pod/list
-POST /api/apps/dev-fleet/pod/restart
-GET /api/apps/dev-fleet/pod/status
-POST /api/apps/dev-fleet/pod/up
 POST /api/apps/install
 POST /api/apps/market/install
 POST /api/apps/market/install/confirm

@@ -45,6 +45,7 @@ from kiro_crew.validation_parts.input_bounds import (
     MAX_MEDIUM_STRING,
     MAX_TRIGGER_SKILL_KEY_LEN,
     MAX_TRIGGER_SKILLS,
+    MODEL_NAME_HINT,
     SLACK_THREAD_TS_RE,
     USER_ID_RE,
     USER_MAX_LEN,
@@ -443,6 +444,7 @@ SESSION_CREATE_SCHEMA = ToolSchema(
             default="",
             max_len=MAX_SHORT_STRING,
             pattern=_MODEL_NAME_RE,
+            pattern_hint=MODEL_NAME_HINT,
         ),
         # Reasoning effort the new session starts at, the same five levels
         # ``session_set_model`` takes; the verb refuses anything else. No
@@ -691,6 +693,7 @@ WORK_DISPATCH_SCHEMA = ToolSchema(
             default="",
             max_len=MAX_SHORT_STRING,
             pattern=_MODEL_NAME_RE,
+            pattern_hint=MODEL_NAME_HINT,
         ),
         FieldSpec("reasoning_effort", str, required=False, max_len=32),
         FieldSpec("backend", str, required=False, max_len=MAX_SHORT_STRING),
@@ -745,7 +748,7 @@ SESSION_STATUS_SCHEMA = ToolSchema(
 
 CREW_LIST_SCHEMA = ToolSchema(
     tool_name="crew_list",
-    fields=[FieldSpec("logins", bool)],
+    fields=[FieldSpec("logins", bool), FieldSpec("mcp", bool)],
 )
 
 WORKER_CAPABILITIES_SCHEMA = ToolSchema(
