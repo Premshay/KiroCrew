@@ -1326,6 +1326,9 @@ class ChannelTurns:
                     retry_guard if retry_guard is not None else renderer,
                     approval_mode=approval_mode,
                     decider=decider,
+                    # The process-wide YOLO grant channels honour (``PROCESS_GRANT``).
+                    # A monitor wake has nobody watching: it runs as before, audited.
+                    soft_confirm_yolo=_channel_yolo if monitor is None else None,
                     auto_approve_session=auto_approve_session if honor_auto_approve else None,
                     deny_all_tools=deny_all_tools,
                     auto_approve_tool=(
@@ -1472,8 +1475,14 @@ class ChannelTurns:
             if landed:
                 # Per-interaction telemetry, on the landed verdict alone and
                 # before delivery is judged: a reply the channel failed to carry
-                # was still a model turn. On the provider this turn ran on.
-                record_interaction_event(_turn_provider, session_key, channel)
+                # was still a model turn. On the provider this turn ran on, with the
+                # driver's completion usage, which folds every prompt of a continued turn.
+                record_interaction_event(
+                    _turn_provider,
+                    session_key,
+                    channel,
+                    usage=getattr(driver, "completion_usage", None),
+                )
             stop_reason = (
                 (getattr(driver, "last_stop_reason", "") or "")
                 if getattr(driver, "completion_observed", False)
@@ -1967,3 +1976,11 @@ _EXPORTS.update(_facade_mirror.install(_sys.modules[__name__], _OWNERS, excluded
 _sys.modules[__name__].__class__ = _facade_mirror.MirroredModule
 #: What a star import binds: every public name of the unsplit module's namespace.
 __all__ = sorted(n for n in set(globals()) | set(_EXPORTS) if not n.startswith("_"))
+
+
+def _channel_yolo() -> bool:
+    """Whether YOLO answers a channel turn's approvals: the process-wide grant, as
+    ``dispatch_contract.PROCESS_GRANT`` reads it."""
+    from kiro_crew.safety_override import safety_override as _override
+
+    return _override().is_active()

@@ -33,9 +33,9 @@ _LISTED_RAW_VALUES = {
     ("app_lifecycle_client.py", "token"): "``encoded_credential`` is quote()d where it is made",
     ("apps/builtins/code_review_sage/sage_lib/review_driver.py", "tag"): "a constant tag",
     ("cli_commands_gateway_api.py", "wait_secs"): "a number",
-    ("cli_server.py", "token"): "quote()d on the line before",
     ("cli_server_requests.py", "ttl"): "a duration the CLI already checked: digits, h or m",
     ("cli_server_restart.py", "ttl"): "the constant ``20h``",
+    ("cli_server_status.py", "token"): "quote()d on the line before",
     ("mcp_cron_list_render.py", "limit"): "a number",
     ("mcp_tools/spawn_parts/wave.py", "wait_secs"): "a number",
 }

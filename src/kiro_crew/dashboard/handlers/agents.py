@@ -39,6 +39,7 @@ from pathlib import Path  # noqa: F401
 from typing import Any, cast  # noqa: F401  (cast: crew_records reads it)
 
 from aiohttp import BodyPartReader, web  # noqa: F401
+from aiohttp.http_exceptions import BadHttpMessage  # noqa: F401  (avatars reads it)
 
 from kiro_crew import agent_state  # noqa: F401
 from kiro_crew import crew_teams as teams_mod  # noqa: F401
@@ -179,6 +180,7 @@ from kiro_crew.dashboard.agent_admin.agent_config import (  # noqa: F401
 from kiro_crew.dashboard.agent_admin.agent_detail import (  # noqa: F401
     _agent_detail_candidates,
     _merge_resources_delta,
+    _pinned_claimant_only,
     _redact_mcp_server_secrets,
     _reorder_named,
     api_agent_detail,
@@ -251,11 +253,14 @@ from kiro_crew.dashboard.agent_admin.crew_removal import (  # noqa: F401
     _reclaim_deleted_member_page_offer,
     _remove_goal_check_ins,
     _remove_member_leftovers,
+    _revoke_bot_messaging_keys,
     api_kirocrew_agent_delete,
 )
 from kiro_crew.dashboard.agent_admin.crew_update import (  # noqa: F401
     _apply_member_approval_to_live_thread,
     _effort_inputs,
+    _starters_masked,
+    _starters_masked_response,
     api_kirocrew_agent_update,
 )
 from kiro_crew.dashboard.agent_admin.default_agent import (  # noqa: F401
@@ -263,6 +268,7 @@ from kiro_crew.dashboard.agent_admin.default_agent import (  # noqa: F401
     _BackgroundOnlyTemplate,
     _default_template_ineligible_reason,
     _installed_template_alias,
+    _InternalTemplate,
     _is_app_registered,
     _set_default_template,
     _spec_lock_or_unlocked_read,
@@ -1380,10 +1386,15 @@ async def api_models(request: web.Request) -> web.Response:
 
     kiro-family backends read kiro-cli's ``--list-models`` catalog (narrowed to a
     live session's entitlement); advertised-selection backends read their own
-    adapter's namespace, because they do not accept ids from that catalog.
+    adapter's namespace, because they do not accept ids from that catalog. Each list
+    marks a row the wake judge's pin refuses ``judge_pinnable: false``
+    (``mark_judge_pin_refusals``; the KAS lists through ``_picker_row``).
     """
     cfg = await asyncio.to_thread(KiroCrewConfig.load)
     from kiro_crew.crewmate_harness import models_route  # ``?backend=``: the mate picker's list
+
+    # circular import: see _model_pin_rejected.
+    from kiro_crew.dashboard.handlers.core import mark_judge_pin_refusals
 
     route = await asyncio.to_thread(models_route, cfg, request.query)
     if route is None:
@@ -1393,17 +1404,19 @@ async def api_models(request: web.Request) -> web.Response:
         )
     backend, bundle_route = route
     if backend == ACP_BACKEND_CLAUDE:
-        return web.json_response(
-            _cc_models(request, configured_default=_scoped_default(cfg, backend))
-        )
+        rows = _cc_models(request, configured_default=_scoped_default(cfg, backend))
+        return web.json_response(mark_judge_pin_refusals(rows))
     if capabilities_for(backend).resolves_model_from_advertised_list or (
         backend in ACP_BACKENDS_MODEL_AT_LAUNCH
     ):
-        return web.json_response(
-            _advertised_backend_models(
-                request, backend, configured_default=_scoped_default(cfg, backend)
-            )
+        rows = _advertised_backend_models(
+            request, backend, configured_default=_scoped_default(cfg, backend)
         )
+        if backend == "strands":  # the user's own providers, as `<entry>/<model>`
+            from kiro_crew.config.strands_providers import strands_provider_model_rows
+
+            rows += strands_provider_model_rows(cfg.agent.strands_providers, rows)
+        return web.json_response(mark_judge_pin_refusals(rows))
     # KAS from Crew's own engine bundle: no kiro-cli to list models with, so the
     # readiness gate, the ``--list-models`` spawn and the ``_entitled_kiro_models``
     # narrowing below never apply (the engine's select is already the signed-in
@@ -1439,7 +1452,7 @@ async def api_models(request: web.Request) -> web.Response:
             if stale and _catalog_cache.recent_failure() is None:
                 _shared_catalog_fetch(gate_req=request)
             models = await _entitled_kiro_models(request, list(cached))
-            return web.json_response(models)
+            return web.json_response(mark_judge_pin_refusals(models))
 
         # No catalog yet. Join (or start) the one shared background fetch and wait
         # at most the per-request bound for it — the SAME 10s a request waited
@@ -1468,7 +1481,7 @@ async def api_models(request: web.Request) -> web.Response:
                 {"error": "model list timed out", "code": _CATALOG_UNAVAILABLE_CODE}, status=503
             )
         models = await _entitled_kiro_models(request, list(models))
-        return web.json_response(models)
+        return web.json_response(mark_judge_pin_refusals(models))
     except _CatalogUnavailable as exc:
         # A degraded fetch outcome (binary unresolved, timeout, non-zero exit,
         # empty / invalid output). The carried body is the 503 for that outcome,

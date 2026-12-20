@@ -21,6 +21,7 @@ from kiro_crew.dashboard.chat_utils import (
 from kiro_crew.dashboard.engine_fallback import hook_session_model
 from kiro_crew.dashboard.slack_reconnect_wait import wait_for_slack_reconnect
 from kiro_crew.dashboard.state import row_mid
+from kiro_crew.hook_output import keep_post_tool_input
 from kiro_crew.memory_stores import UnknownMemoryStore
 from kiro_crew.slack.step_labels import slack_step_label
 from kiro_crew.slack.stream_window import message_landed_since, messages_noted
@@ -44,7 +45,7 @@ if TYPE_CHECKING:
         sel,
         session_directive,
     )
-    from kiro_crew.dashboard.chat_turn.decisions_hooks import _tool_risk_meta
+    from kiro_crew.dashboard.chat_turn.decisions_hooks import _schedule_tool_risk_badge
     from kiro_crew.dashboard.chat_turn.deny_chokepoints import _redact_display_text
     from kiro_crew.dashboard.chat_turn.file_change_shapes import _client_cwd, _snapshot_tool_writes
     from kiro_crew.dashboard.chat_turn.file_changes import (
@@ -559,7 +560,6 @@ async def _on_tool_call(turn: _ChatTurn, event) -> None:
     _wt_pending_dropped = turn._wt_pending_dropped
     client = turn.client
     in_tool_group = turn.in_tool_group
-    message = turn.message
     session_key = turn.session_key
     slot = turn.slot
     state = turn.state
@@ -677,38 +677,25 @@ async def _on_tool_call(turn: _ChatTurn, event) -> None:
         diff_path=event.diff_path or "",
         is_shell=bool(event.is_shell),
     )
-    # AFTER the live ``tool_call`` broadcast above and BEFORE the
-    # row is appended: the pill the open tab draws is not delayed by
-    # the annotation, and the record reaches both doors -- the
-    # ``chat_message`` frame ``append`` broadcasts from inside the
-    # call, and the persisted transcript line -- from one write.
-    # Returns None for every session this seam is off or unsampled
-    # for, which is every session by default.
     _tool_row_meta: dict[str, Any] | None = _tool_meta(event)
-    _risk_meta = None
+    if _file_snapshots:
+        # The turn's changed-files card records this write, so the
+        # dashboard may fold the row's diff card (rfc-fold-recorded-edit-cards).
+        _tool_row_meta = {**(_tool_row_meta or {}), FILE_CHANGE_RECORDED_META: True}
+    _call_row = slot.append(
+        "tool", tool_row("call", str(_tool_payload["tool"])), "msg msg-tool", meta=_tool_row_meta
+    )
+    # The risk badge is decided in a task and stamped on this row when it
+    # lands, so the turn reads the call's permission request now. Started
+    # only for a session that auto-approves, which no session does by
+    # default.
     if event.tool_input:
-        _risk_meta = await _tool_risk_meta(
-            state,
-            slot,
-            event,
-            session_key=session_key,
-            message=message,
-            calls_this_turn=_turn_tool_calls,
-        )
+        _schedule_tool_risk_badge(turn, event, _call_row, calls_this_turn=_turn_tool_calls)
     elif event.tool_call_id and len(turn._risk_deferred_tcids) < _MAX_TCID_SOURCES:
         # Empty rawInput on the initial event (claude-agent-acp): a risk
         # question about "" is a wasted call and a guaranteed ``safe``.
         # Ask once the ``tool_call_update`` supplies the arguments.
         turn._risk_deferred_tcids.add(event.tool_call_id)
-    if _risk_meta:
-        _tool_row_meta = {**(_tool_row_meta or {}), **_risk_meta}
-    if _file_snapshots:
-        # The turn's changed-files card records this write, so the
-        # dashboard may fold the row's diff card (rfc-fold-recorded-edit-cards).
-        _tool_row_meta = {**(_tool_row_meta or {}), FILE_CHANGE_RECORDED_META: True}
-    slot.append(
-        "tool", tool_row("call", str(_tool_payload["tool"])), "msg msg-tool", meta=_tool_row_meta
-    )
     _note_turn_tool_rows(turn)
     _sel_title = _redact_display_text(event.title)
     sel().log_tool_invocation(
@@ -741,6 +728,8 @@ async def _on_tool_call(turn: _ChatTurn, event) -> None:
             turn._pending_tool_ids.pop(event.tool_call_id, None)
         else:
             turn._pending_tool_ids[event.tool_call_id] = _post_identity
+        # Fired below or not, the PreToolUse input; its permission request may replace it.
+        keep_post_tool_input(turn._pending_tool_inputs, event)
         # The claim key binds the tool to the arguments of the call that
         # parked the record. Use identities from the wire, before rendering.
         _claude_stamp = event.claude_mcp_tool_name
@@ -1091,21 +1080,12 @@ async def _on_tool_call_update(turn: _ChatTurn, event) -> None:
         _meta_patch: dict[str, Any] = {}
         if _input_upd:
             _meta_patch["input"] = _input_upd
+        _defer_risk_upd = False
         if _input_upd and _tcid_upd in turn._risk_deferred_tcids:
-            # The deferred tool.risk annotation, now that the arguments
-            # exist. Same call, same bounds, same badge; it rides the
-            # persisted meta and the live update like ``input`` does.
+            # The deferred tool.risk annotation, now that the arguments exist.
+            # Scheduled onto the matching row below so it stays off the turn path.
             turn._risk_deferred_tcids.discard(_tcid_upd)
-            _risk_upd = await _tool_risk_meta(
-                state,
-                slot,
-                event,
-                session_key=session_key,
-                message=turn.message,
-                calls_this_turn=turn._turn_tool_calls,
-            )
-            if _risk_upd:
-                _meta_patch.update(_risk_upd)
+            _defer_risk_upd = True
         # A refinement is the only event carrying the purpose when the
         # initial tool_call streamed an empty rawInput, so the patch has
         # to reach the PERSISTED meta too: _tool_meta() wrote "" there,
@@ -1134,6 +1114,8 @@ async def _on_tool_call_update(turn: _ChatTurn, event) -> None:
             if _meta_patch:
                 m_meta = m.setdefault("meta", {})
                 m_meta.update(_meta_patch)
+            if _defer_risk_upd:
+                _schedule_tool_risk_badge(turn, event, m, calls_this_turn=turn._turn_tool_calls)
             _patched = True
             break
         if _patched:

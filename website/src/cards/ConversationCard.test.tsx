@@ -350,6 +350,28 @@ describe('shared change card layout', () => {
     expect(screen.getByText(L('reason_label', { name: 'Kiro Crew' }))).toBeInTheDocument()
   })
 
+  // A re-read of a roster that never loaded clears `error` while it runs (the
+  // failed read re-reads every 30s): the notice and its text hold through it.
+  it('keeps the crewmate list notice up while the failed list re-reads', async () => {
+    let hang = false
+    let reads = 0
+    server.use(http.get('*/v1/crew/owner/bots', async () => {
+      reads += 1
+      if (hang) await new Promise<never>(() => {})
+      return HttpResponse.json({ error: 'roster down' }, { status: 500 })
+    }))
+    pending = [card({ reason: 'You asked for shorter replies.' })]
+    renderCards()
+    const notice = await screen.findByTestId('change-card-roster-error', {}, ROSTER_CHAIN)
+    const text = notice.textContent
+    hang = true
+    const before = reads
+    void qc.refetchQueries({ queryKey: MEMBERS_ROSTER_QUERY_KEY })
+    await waitFor(() => expect(reads).toBe(before + 1))
+    expect(qc.getQueryState(MEMBERS_ROSTER_QUERY_KEY)?.fetchStatus).toBe('fetching')
+    expect(screen.getByTestId('change-card-roster-error').textContent).toBe(text)
+  })
+
   it('keeps the product name for a card the main assistant proposed, and while the roster is unknown', async () => {
     server.use(http.get('*/v1/crew/owner/bots', () => HttpResponse.json({ members: [
       { name: 'scout', slug: 'scout', slot_key: 'member-scout', running: false, display_name: 'Scout' },
@@ -778,6 +800,66 @@ describe('change card', () => {
           expect(staged?.text).toContain(line)
         }
       }
+    } finally {
+      release?.()
+    }
+  })
+
+  it('keeps a failed status read\'s notice and its report while the read re-reads', async () => {
+    let fail = true
+    let release: (() => void) | undefined
+    server.use(http.get('/api/connections/status', async () => {
+      if (fail) return HttpResponse.json({ detail: 'status feed down' }, { status: 503 })
+      await new Promise<void>(resolve => { release = resolve })
+      return HttpResponse.json({ schema_version: 1, connections: [] })
+    }))
+    pending = [connectFailed('mint_no_sign_in_request')]
+    renderCards()
+    try {
+      await waitFor(() => expect(screen.getByTestId('change-card-error').textContent).toContain(RECORDED), { timeout: CARD_THEN_STATUS_MS })
+      // The next read hangs, as the 30 s re-read of a failed read does while it runs.
+      fail = false
+      act(() => { void qc.refetchQueries({ queryKey: ROW_KEY }) })
+      await waitFor(() => expect(release).toBeDefined())
+      await act(async () => {})
+      expect(qc.getQueryState(ROW_KEY)?.status).toBe('pending')
+      expect(screen.getByTestId('change-card-error').textContent).toContain(RECORDED)
+      reduxStore.dispatch({ type: 'chat/stageToMainComposer', payload: null })
+      fireEvent.click(within(screen.getByTestId('change-card-error')).getByRole('button', { name: ASK }))
+      expect(reduxStore.getState().chat.mainComposerAppend?.text).toContain('HTTP 503')
+    } finally {
+      release?.()
+    }
+  })
+
+  it('holds Connect on a card shown again while its failed status read re-reads', async () => {
+    let fail = true
+    let release: (() => void) | undefined
+    server.use(http.get('/api/connections/status', async () => {
+      if (fail) return HttpResponse.json({ detail: 'status feed down' }, { status: 503 })
+      await new Promise<void>(resolve => { release = resolve })
+      return HttpResponse.json({ schema_version: 1, connections: [gmail({})] })
+    }))
+    pending = [card({
+      kind: 'connection.connect',
+      params: { slug: 'gmail' },
+      plan: { apply: [{ method: 'POST', path: '/api/connections/mint', body: { slug: 'gmail' } }], undo: null },
+    })]
+    const first = renderCards()
+    try {
+      await waitFor(() => expect(qc.getQueryState(ROW_KEY)?.status).toBe('error'), { timeout: CARD_THEN_STATUS_MS })
+      const client = qc
+      first.unmount()
+      // Shown again, the card's read re-reads at once and hangs: it never saw the error.
+      fail = false
+      renderCards(undefined, {}, client)
+      await waitFor(() => expect(release).toBeDefined())
+      await act(async () => {})
+      expect(qc.getQueryState(ROW_KEY)?.status).toBe('pending')
+      expect(qc.getQueryState(ROW_KEY)?.errorUpdateCount).toBeGreaterThan(0)
+      expect((screen.getByTestId('change-card-apply') as HTMLButtonElement).disabled).toBe(true)
+      release?.()
+      await waitFor(() => expect((screen.getByTestId('change-card-apply') as HTMLButtonElement).disabled).toBe(false), { timeout: CARD_THEN_STATUS_MS })
     } finally {
       release?.()
     }
@@ -1516,55 +1598,6 @@ describe('a card in the conversation', () => {
     expect(readCardRef({ ...base, meta: { card: { surface: 'other', id: 'c1' } } })).toBeNull()
     expect(readCardRef({ ...base, meta: { card: { surface: 'change' } } })).toBeNull()
     expect(readCardRef({ ...base, meta: { card: 'c1' } })).toBeNull()
-  })
-})
-
-describe('the card that lets a crewmate ask for tools', () => {
-  const toolAccess = (over: Partial<Card> = {}) => card({
-    id: 'ta1',
-    kind: 'crewmate.update',
-    title: 'gateway title',
-    changes: [{ field: 'dynamic_capabilities', label: 'dynamic_capabilities', before: false, after: true }],
-    params: { name: 'scout', fields: { dynamic_capabilities: true } },
-    scope: { members: ['Scout'], count: 1 },
-    plan: { apply: [{ method: 'PUT', path: '/api/agents/scout', body: { dynamic_capabilities: true } }], undo: null },
-    ...over,
-  })
-
-  it('wears the Preview badge and says each tool still needs approval', async () => {
-    pending = [toolAccess()]
-    renderCards()
-    const badge = await screen.findByTestId('change-card-preview')
-    expect(badge).toHaveTextContent(i18nT('pages.membersPage.profile_preview_tag'))
-    const title = L('tool_access_title', { name: 'Scout' })
-    expect(screen.getByText(title, { exact: false })).toBeTruthy()
-    expect(title).toMatch(/still needs your approval/)
-    expect(title).not.toMatch(/\b(add|grant)s?\b/i)
-  })
-
-  it('answers with Turn on and Not now, and no other card does', async () => {
-    pending = [
-      toolAccess(),
-      card({ id: 'up9', kind: 'crewmate.update', title: 'Update crewmate “Scout”', params: { name: 'scout', fields: { model: 'x' } } }),
-    ]
-    renderCards()
-    await screen.findByTestId('change-card-preview')
-    const applies = await screen.findAllByTestId('change-card-apply')
-    const cancels = screen.getAllByTestId('change-card-cancel')
-    expect(applies.map(b => b.textContent)).toEqual([L('tool_access_turn_on'), expect.not.stringContaining(L('tool_access_turn_on'))])
-    expect(cancels.map(b => b.textContent)).toEqual([L('tool_access_not_now'), L('cancel')])
-  })
-
-  it('is the only card with the badge: a capabilities card and another crewmate update have none', async () => {
-    pending = [
-      card({ id: 'cap1', kind: 'crewmate.capabilities', title: 'Add teamchat to Scout', params: { member: 'scout', draft: { operations: [] } } }),
-      card({ id: 'up1', kind: 'crewmate.update', title: 'Update crewmate “Scout”', params: { name: 'scout', fields: { model: 'x' } } }),
-      card({ id: 'up2', kind: 'crewmate.update', title: 'Update crewmate “Scout”', params: { name: 'scout', fields: { dynamic_capabilities: true, model: 'x' } } }),
-    ]
-    renderCards()
-    await waitFor(() => expect(screen.getAllByTestId('change-card')).toHaveLength(3))
-    expect(screen.queryByTestId('change-card-preview')).toBeNull()
-    expect(screen.getByText('Add teamchat to Scout')).toBeTruthy()
   })
 })
 

@@ -98,9 +98,16 @@ export function createVoiceEndpoints({ post, put, j, jfetch, sessionKeyHeader: _
       return jfetch('/api/voice/synthesize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ..._sk },
-        body: JSON.stringify({ slot, text, ...rest, request_id }),
+        body: JSON.stringify({ slot, text, ...rest, request_id, ...(clientFallback ? { pocket_http_audio: true } : {}) }),
         ...(signal ? { signal } : {}),
-      }).then(j).catch(error => {
+      }).then(async response => {
+        if (!clientFallback || !response.ok) return j(response)
+        const mime = response.headers.get('Content-Type')?.split(';', 1)[0]
+        if (mime !== 'audio/wav' && mime !== 'audio/mpeg') return j(response)
+        const audio = await response.arrayBuffer()
+        window.dispatchEvent(new CustomEvent('voice-synthesis-audio', { detail: { slot, request_id, audio, mime } }))
+        return { ok: true, chunks: 1, request_id }
+      }).catch(error => {
         if (signal?.aborted) throw error
         const code = error instanceof ApiError ? parseErrorCode(error.body) : undefined
         // The gateway's cleaned (strip_markdown) text, carried on voice_unavailable

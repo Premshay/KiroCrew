@@ -54,7 +54,7 @@ export const BUILTIN_SURFACE_NAV = {
   },
   members: {
     navId: 'members', route: '/members', label: surfaceMachineValue('Bots'), labelKey: 'nav.crew_members',
-    group: surfaceMachineValue('Main'), slotMode: 'member',
+    group: surfaceMachineValue('Main'), slotMode: 'member', configSwitch: 'dashboard.bots_enabled',
   },
   arcBoard: {
     navId: 'arcBoard', route: '/arc-board', label: surfaceMachineValue('Arc board'), labelKey: 'nav.arc_board',
@@ -66,7 +66,8 @@ export const BUILTIN_SURFACE_NAV = {
   },
   projects: {
     navId: 'projects', route: '/projects', label: surfaceMachineValue('Task Runner'), labelKey: 'nav.task_runner',
-    group: surfaceMachineValue('Apps'), configSwitch: 'taskrunner.enabled', formerApp: 'projects',
+    group: surfaceMachineValue('Apps'), configSwitch: 'taskrunner.enabled', configSwitchDefault: false,
+    formerApp: 'projects',
   },
   channels: {
     navId: 'channels', route: '/channels', label: surfaceMachineValue('Channels'), labelKey: 'nav.channels',
@@ -75,7 +76,7 @@ export const BUILTIN_SURFACE_NAV = {
   },
   schedule: {
     navId: 'schedule', route: '/schedule', label: surfaceMachineValue('Schedule'), labelKey: 'nav.schedule',
-    group: surfaceMachineValue('Main'),
+    group: surfaceMachineValue('Main'), configSwitch: 'dashboard.schedule_enabled',
   },
   webhooks: {
     navId: 'webhooks', route: '/webhooks', label: surfaceMachineValue('Webhooks'), labelKey: 'nav.webhooks',

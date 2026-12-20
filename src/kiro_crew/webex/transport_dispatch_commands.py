@@ -29,7 +29,13 @@ from kiro_crew.history import transcript_stem
 from kiro_crew.llm_helpers import provider_model_pin_refused
 from kiro_crew.messaging.commands import YOLO_OWNER_ONLY
 from kiro_crew.messaging.link import build_dm_session_key
-from kiro_crew.safety_override import describe_grant_lifetime, safety_override
+from kiro_crew.safety_override import (
+    ARM_POLICY_DENIED_TEXT,
+    ARM_REFUSED_TEXT,
+    describe_grant_lifetime,
+    safety_override,
+    yolo_policy_permits,
+)
 from kiro_crew.sel import sel
 from kiro_crew.webex.client import WebexInbound
 from kiro_crew.webex.commands import parse_command_argument
@@ -333,7 +339,7 @@ async def _handle_yolo(self: WebexDispatcher, inbound: "WebexInbound") -> None:
                     f"auto-approves. Denied-by-policy tools are still blocked."
                 )
             else:
-                reply = "❌ Couldn't turn YOLO on (audit system unavailable)."
+                reply = ARM_REFUSED_TEXT if yolo_policy_permits() else ARM_POLICY_DENIED_TEXT
                 outcome = "denied"
         elif action == "off":
             from kiro_crew import kept_grants
@@ -393,7 +399,11 @@ async def _handle_dashboard(self: WebexDispatcher, inbound: "WebexInbound") -> N
         owner_mint_extra,
         parse_duration,
     )
-    from kiro_crew.dashboard.urls import dashboard_origin, parse_dashboard_url
+    from kiro_crew.dashboard.urls import (
+        dashboard_origin,
+        login_link_host,
+        parse_dashboard_url,
+    )
 
     # Positive test against the named constant, not ``!= "direct"``: a Webex
     # room type this code has not seen must not inherit what a direct room
@@ -445,7 +455,7 @@ async def _handle_dashboard(self: WebexDispatcher, inbound: "WebexInbound") -> N
             # No configured dashboard.url: fall back to the local port
             # (parse_dashboard_url applies the KIROCREW_PORT override).
             _, port = parse_dashboard_url(self.cfg.dashboard.url)
-            origin = f"http://localhost:{port}"
+            origin = f"http://{login_link_host('localhost', port)}:{port}"
         # Credential issuance MUST be audited (backend-security-controls).
         sel().log_api_access(
             caller=caller,

@@ -175,7 +175,7 @@ class TestCuratedTips:
                 (
                     "For a command-based stdio MCP server",
                     "Settings > Secrets",
-                    "MCP Management",
+                    "MCP Servers",
                     "approve its launch",
                     "restart Crew",
                     "secret://KEY",
@@ -444,7 +444,6 @@ class TestCuratedTips:
             "interface-cli-mode",
             "warm-pool",
             "mcp-gateway",
-            "dev-fleet",
             "app-store",
             "schedule-repeated-work",
             "reusable-workflow",

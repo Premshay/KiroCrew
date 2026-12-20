@@ -51,6 +51,13 @@ export interface DecisionsConsentData {
    */
   nudge_evidence?: boolean
   /**
+   * Whether the owner consented to sending WHAT IS SAID NEAR THE DESKTOP AGENT -- an
+   * utterance its hands-free session heard, the agent's last line and the name of the
+   * app in front -- which `voice.addressed` judges. Absent reads as not consented: the
+   * talk may be between people, so none of the yeses above stands for it.
+   */
+  desktop_text?: boolean
+  /**
    * The two `browser.step` scopes, page outlines and screenshots. Both are reported
    * true when the keystone does not mention them -- on by default once consent
    * stands -- and false only for an explicit no.
@@ -126,6 +133,8 @@ export interface DecisionsLocalModel {
   download_bytes: number
   /** Weights and environment are already on this machine. Absent on an older gateway. */
   installed?: boolean
+  /** Every weight file is verified on this machine, even when its environment never built. Absent on an older gateway. */
+  downloaded?: boolean
 }
 
 /** What the gateway is doing with the local model it runs (`decisions/local_runtime.py`). */
@@ -150,6 +159,8 @@ export interface DecisionsLocalRuntimeData {
 
 export interface DecisionsProviderData {
   presets: DecisionsLocalModel[]
+  /** This host's glibc and the one the presets' torch needs, when it is older; `null` otherwise. Absent on an older gateway. */
+  host_glibc?: { found: string; required: string } | null
   /** `jev`, `none` (no decision model), a preset id, or `custom` for an address set by hand in config.json. */
   active: string
   configured_endpoint: string

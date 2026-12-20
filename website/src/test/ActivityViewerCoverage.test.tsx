@@ -1464,7 +1464,7 @@ describe('ActivityViewer — subagent tool-call timeline', () => {
     const items = within(list).getAllByRole('listitem')
     expect(items).toHaveLength(2)
     expect(items[0]).toHaveTextContent('Reading src/a.ts')
-    expect(items[1].textContent?.trim()).toBe('npm test')
+    expect(items[1].textContent?.trim()).toBe(i18nT('utils.toolCallTitle.run_tests'))
     expect(items[1]).toHaveAttribute('aria-current', 'step')
   })
 
@@ -1480,9 +1480,9 @@ describe('ActivityViewer — subagent tool-call timeline', () => {
       />,
     )
     const items = within(screen.getByTestId('subagent-tool-calls')).getAllByRole('listitem')
-    expect(items[0].textContent?.trim()).toBe('git status')
+    expect(items[0].textContent?.trim()).toBe(i18nT('utils.toolCallTitle.git', { sub: 'status' }))
     expect(items[0]).toHaveAttribute('title', 'git status')
-    expect(items[1].textContent?.trim()).toBe('npm test')
+    expect(items[1].textContent?.trim()).toBe(i18nT('utils.toolCallTitle.run_tests'))
     expect(items[1]).toHaveAttribute('aria-current', 'step')
   })
 
@@ -1500,7 +1500,7 @@ describe('ActivityViewer — subagent tool-call timeline', () => {
     // A finished card starts collapsed; open it.
     fireEvent.click(screen.getByRole('button', { expanded: false }))
     const items = within(screen.getByTestId('subagent-tool-calls')).getAllByRole('listitem')
-    expect(items[0].textContent?.trim()).toBe('npm test')
+    expect(items[0].textContent?.trim()).toBe(i18nT('utils.toolCallTitle.run_tests'))
     expect(items[0]).not.toHaveAttribute('aria-current')
   })
 

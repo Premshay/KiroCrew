@@ -7,12 +7,12 @@ which the cluster must provide, and what the defaults restrict.
 ## Install
 
 The chart is published as an OCI artifact on GitHub Container Registry. It is
-versioned on its own: chart `0.1.0` runs Kiro Crew `0.14.0` (its `appVersion`),
-pinned by digest in `image.digest`.
+versioned on its own: chart `0.2.0` runs Kiro Crew `0.15.0` (its `appVersion`),
+pinned by digest in `image.digest`. Chart `0.1.0` runs Kiro Crew `0.14.0`.
 
 ```bash
-helm show chart oci://ghcr.io/kirodotdev/charts/kiro-crew --version 0.1.0
-helm install <release> oci://ghcr.io/kirodotdev/charts/kiro-crew --version 0.1.0 \
+helm show chart oci://ghcr.io/kirodotdev/charts/kiro-crew --version 0.2.0
+helm install <release> oci://ghcr.io/kirodotdev/charts/kiro-crew --version 0.2.0 \
   --namespace <namespace> --create-namespace -f <your-values.yaml>
 ```
 
@@ -39,6 +39,12 @@ Label the namespace `pod-security.kubernetes.io/enforce=restricted` (see
   (see [Network policy](#network-policy) for excluding the Kubernetes API).
 - Agent commands run in Kiro Crew's inner sandbox under the chart's Localhost
   seccomp profile. `allowUnsandboxedAgentExec` is false.
+- Chats run on Kiro Crew's own KAS engine; the chart names no kiro-cli binary.
+  An image that carries the engine (the Kiro Crew image from `0.17.0` on)
+  starts chats with no download. On an image without it, such as `0.15.0`,
+  the gateway downloads the pinned engine (about 55 MB) into the data home
+  over TCP 443 at its first start, and again after every pod restart, since
+  the data home is an emptyDir.
 - Remote Control is off: with `relay.enabled=false` the seed `config.json`
   stores `tunnel.relay_enabled: false`, so the Crew does not host through the
   Kiro relay even after someone signs in to Kiro inside the pod (Kiro Crew
@@ -61,8 +67,14 @@ Label the namespace `pod-security.kubernetes.io/enforce=restricted` (see
 
 A prod Region outside Kiro Crew's lease table fails the render instead of
 leasing from another Region's control plane; set `relay.leaseUrl` for it.
-`tunnel.relay_lease_region` needs Kiro Crew 0.14.0 or later, the chart's
-default image; with an older image, set `relay.leaseUrl`.
+`tunnel.relay_lease_region` needs Kiro Crew 0.14.0 or later; with an older
+image, set `relay.leaseUrl`. From 0.15.0, the chart's default image, Kiro Crew
+sends the lease credential only to its built-in lease hosts and to the hosts
+`KIROCREW_RELAY_LEASE_HOSTS` names, so whenever the chart sets
+`tunnel.relay_lease_url` (alpha, gamma or `relay.leaseUrl`) it also sets
+`KIROCREW_RELAY_LEASE_HOSTS` on crew-hub to that URL's host. Kiro Crew sends
+the credential to such a host only on the default https port, so a
+`relay.leaseUrl` that names another port fails the render.
 `workloadIdentity.audience`, `relay.leaseUrl` and `kiroEndpoints` override the
 derived values. An unknown stage, a malformed Region, or no Region where one
 is needed fails the render.
@@ -372,7 +384,10 @@ kubectl get endpointslice -n default -l kubernetes.io/service-name=kubernetes \
 ```
 
 Crew needs DNS and HTTPS to the Kiro runtime and control plane and, with the
-relay, to the relay host. The svid-fetcher reaches the EKS Pod Identity agent
+relay, to the relay host. If you replace the 443 rule with your own allowlist,
+include the relay issuer's key set host too; see
+[Behind a firewall or proxy](../../../src/kiro_crew/docs/remote-crew.md#behind-a-firewall-or-proxy).
+The svid-fetcher reaches the EKS Pod Identity agent
 over its Unix socket, which NetworkPolicy does not affect. Crew does not use
 the agent's credentials endpoint (`169.254.170.23` and `fd00:ec2::23`, TCP 80);
 set `networkPolicy.podIdentityAgentCredentials=true` only when agent tools need

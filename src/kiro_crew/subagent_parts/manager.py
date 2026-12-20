@@ -31,6 +31,7 @@ from kiro_crew.subagent_parts import run_surface as _run_surface
 from kiro_crew.subagent_parts import terminal_surface as _terminal_surface
 from kiro_crew.subagent_parts.run_limits import (
     _MAX_CONCURRENT,
+    _MAX_CREDITS,
     _STALL_IDLE_SECS,
     _TIMEOUT_SECS,
     _TURN_LIMIT,
@@ -152,6 +153,8 @@ class SubagentManager:
         memory_mode_for_session: Callable[[str], str] | None = None,
         defer_queue_dispatch: bool = False,
         hold_orphan_notices: bool = False,
+        default_max_credits: float = _MAX_CREDITS,
+        on_health_notice: Callable[..., Awaitable[bool]] | None = None,
     ):
         self._sessions = sessions
         # Run ids a parent-end teardown stopped, read by the delivery gate. Keyed by
@@ -210,6 +213,7 @@ class SubagentManager:
         self._cap_raise_listener: Callable[[], object] | None = None
         self._default_turn_limit = default_turn_limit
         self._default_timeout = default_timeout if default_timeout > 0 else _TIMEOUT_SECS
+        self._default_max_credits = max(0.0, float(default_max_credits))
         # A positive value pins the window; 0 derives it from the budget.
         self._startup_timeout_override = startup_timeout if startup_timeout > 0 else None
         self._stall_idle_secs = stall_idle_secs if stall_idle_secs > 0 else _STALL_IDLE_SECS
@@ -223,6 +227,9 @@ class SubagentManager:
         # success); ``on_orphan_dm`` is the owner-DM / notification fallback.
         self._on_orphan_notify = on_orphan_notify
         self._on_orphan_dm = on_orphan_dm
+        #: Delivers a run's health notice to its parent (``subagent_manager/health_notice``);
+        #: None where no gateway installed one, which sends none.
+        self._on_health_notice = on_health_notice
         # Set by cancel_all() so shutdown-driven task cancellations never
         # trigger the one-shot unexpected-cancel auto-continue.
         self._shutting_down = False
@@ -740,8 +747,8 @@ class SubagentManager:
         "agent.subagent_mem_buffer_pct",
         "agent.subagent_cost_gb",
         "session.pool_size",
-        "agent.subagent_max_turns",
         "agent.subagent_timeout_secs",
+        "agent.subagent_max_credits",
         "agent.subagent_stall_idle_secs",
         "agent.subagent_spawn_stagger_secs",
         "agent.subagent_result_ttl_secs",
@@ -831,10 +838,54 @@ class SubagentManager:
         pending += len(self._abandoned_state_writers)
         return pending
 
+    @property
+    def restart_unresumable_count(self) -> int:
+        """``pending_work_count`` less the runs the overnight restart may cut.
+
+        A run executing its turn (started, not done) with a parent and persistent
+        memory is cut, and the next start resumes it or tells its parent it was
+        interrupted (``subagent_restart_resume``, the orphan sweep), so it does
+        not wait (the maintainer's ruling). A run with no parent or no persistent
+        record gets neither, so it waits, and so does every other item
+        ``pending_work_count`` counts: a queued spawn, a run parked at its spawn
+        approval or done and still finishing, an announce, follow-up watchers,
+        terminal reports, the orphan reconciliation and abandoned state writers.
+        """
+        executing = {
+            run_id
+            for run_id, info in list(self._agents.items())
+            if not info.done
+            and info._exec_started is not None
+            and info.parent_session_key
+            and info.memory_mode == "persistent"
+        }
+        waiting = {
+            id(task)
+            for key, task in list(self._tasks.items())
+            if not task.done() and key not in executing
+        }
+        # The running-slot floor, less the runs that may be cut.
+        held = len(self._queue) + max(
+            max(0, int(self._running_count)) - len(executing), len(waiting)
+        )
+        seen = {id(task) for task in self._tasks.values()}
+        extra = [*self._report_tasks, *self._followup_watchers.values()]
+        reconcile = getattr(self, "_reconcile_task", None)
+        if reconcile is not None:
+            extra.append(reconcile)
+        for task in extra:
+            if id(task) not in seen:
+                seen.add(id(task))
+                held += 0 if task.done() else 1
+        return held + len(self._abandoned_state_writers)
+
     # Bounds for the follow_up watcher: poll cadence, post-done busy retries
-    # (finalization may briefly hold the conversation), and a hard deadline so
-    # a wedged run can never leave an immortal watcher behind.
+    # (finalization may briefly hold the conversation), and the grace it gives past
+    # a run's deadline, or past the end of a run that has none, so a wedged teardown
+    # can never leave an immortal watcher behind.
     _FOLLOWUP_POLL_SECS = 2.0
+
+    _FOLLOWUP_TEARDOWN_GRACE_SECS = 300.0
 
     _FOLLOWUP_BUSY_RETRIES = 10
 

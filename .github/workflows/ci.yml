@@ -255,6 +255,8 @@ jobs:
               - 'website/electron/home-dir.js'
               # Loaded by the feed lane: shell-quotes the manual install command.
               - 'website/electron/sandbox-profile.js'
+              # Loaded by the managed update path: resolves the Windows system root.
+              - 'website/electron/find-bin.js'
               - 'packaging/build-desktop.sh'
               # Sourced by build-desktop.sh; its coverage gate runs on Linux too.
               - 'packaging/desktop-bytecode.sh'
@@ -1224,7 +1226,11 @@ jobs:
         # uv resolves/installs the heavy deps far faster than pip and caches
         # across runs. --system targets the setup-python interpreter (no venv);
         # --group pulls [dependency-groups].dev from pyproject.
-        run: uv pip install --system -e ".[voice]" --group dev
+        # voice-codex brings aiortc and PyAV, which ship typed stubs; without
+        # them mypy reads every av/aiortc name as Any, and a stub change there
+        # breaks mypy for anyone with the extra while this job stays green.
+        # This job runs on Linux only, where both publish wheels.
+        run: uv pip install --system -e ".[voice,voice-codex]" --group dev
 
       # Python vulnerability visibility. The repository had none: the step this
       # replaces ran an unpinned `pip install pip-audit`, and pip-audit is now
@@ -3433,7 +3439,10 @@ jobs:
           for pass in $(seq 1 "$LEAF_REPEAT"); do
             echo "::group::stability pass $pass/$LEAF_REPEAT"
             rc=0
-            pytest -q -n auto --timeout=${{ matrix.pytest_timeout }} --no-cov -m "not ipv6_required and not real_venv" \
+            # pytest walks test/ once per file argument; the plugin skips that
+            # sibling walk and keeps the same node ids in the same order
+            # (scripts/explicit_file_targets.py).
+            pytest -p scripts.explicit_file_targets -q -n auto --timeout=${{ matrix.pytest_timeout }} --no-cov -m "not ipv6_required and not real_venv" \
               --max-worker-restart=0 \
               ${TARGETS[@]+"${TARGETS[@]}"} || rc=$?
             echo "::endgroup::"
@@ -3552,6 +3561,8 @@ jobs:
             test/test_cron_store_sandbox_seal.py \
             test/test_app_sources_seal_real_sandbox.py \
             test/test_pinned_order_real_sandbox.py \
+            test/test_update_approval_real_sandbox.py \
+            test/test_channel_host_state_real_sandbox.py \
             test/test_md_notebook_real_sandbox.py \
             test/test_app_backend_secret_files_real_sandbox.py \
             test/test_app_backend_spawns_real_sandbox_secret_files.py \
@@ -3570,6 +3581,8 @@ jobs:
             test/test_scratch_root_seal_real_sandbox.py \
             test/test_scratch_root_seal_locked_flags_real_sandbox.py \
             test/test_sandbox_launcher_ssh_includes_real_sandbox.py \
+            test/test_sandbox_session_bus_real_sandbox.py \
+            test/test_desktop_peer_real_userns.py \
             src/kiro_crew/apps/builtins/auto_improvement/tests/test_dogfood_learnings.py \
             src/kiro_crew/apps/builtins/auto_improvement/tests/test_dogfood_learnings_clone.py \
             src/kiro_crew/apps/builtins/auto_improvement/tests/test_dogfood_learnings_commit.py \
@@ -5100,6 +5113,9 @@ jobs:
   # managed-exec-real-tree.test.js runs a real command under the pinned cmd.exe
   # to prove a managed update timeout ends the whole tree; it also needs only
   # the stdlib.
+  # gateway-stop.test.js holds the Windows-only check that a SIGTERM-ignoring
+  # gateway child is gone once stopGatewayGracefully resolves; no other job
+  # runs that case.
   electron-test-windows:
     name: Electron Shell Tests (Windows port identity)
     needs: [changes, await-fast-gate, lint-gate]
@@ -5121,7 +5137,7 @@ jobs:
 
       - name: Windows port-identity tests
         working-directory: website/electron
-        run: node --test test/windows-port.test.js test/windows-port-junction.test.js test/windows-port-real-junction.test.js test/find-bin-real-ssh.test.js test/managed-exec-real-tree.test.js
+        run: node --test test/windows-port.test.js test/windows-port-junction.test.js test/windows-port-real-junction.test.js test/find-bin-real-ssh.test.js test/managed-exec-real-tree.test.js test/gateway-stop.test.js
 
   frontend-test:
     name: Frontend Tests
@@ -5345,10 +5361,12 @@ jobs:
         # full picture; skipped only if the run itself was cancelled. The blob
         # carries this shard's results AND its coverage data; the merge job
         # unions them. .vitest-reports is a dot dir -> include-hidden-files.
+        # The attempt in the name keeps a re-run shard's blob apart from the
+        # failed attempt's, which stays in the run; the merge job keeps the newest.
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: frontend-blob-${{ matrix.shard }}
+          name: frontend-blob-${{ matrix.shard }}-${{ github.run_attempt }}
           path: website/.vitest-reports/*
           include-hidden-files: true
           if-no-files-found: error
@@ -5399,9 +5417,27 @@ jobs:
       - name: Download shard blob reports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: website/.vitest-reports
+          path: ${{ runner.temp }}/frontend-blobs
           pattern: frontend-blob-*
-          merge-multiple: true
+
+      - name: Keep each shard's newest attempt
+        # One folder per artifact, frontend-blob-<shard>-<attempt>: copy only the
+        # highest attempt of each shard, so a passing re-run replaces the failed
+        # blob. A lone artifact is unpacked without its folder: copy it as is.
+        env:
+          BLOBS: ${{ runner.temp }}/frontend-blobs
+          REPORTS: ${{ github.workspace }}/website/.vitest-reports
+        run: |
+          mkdir -p "$REPORTS"
+          cd "$BLOBS"
+          shopt -s nullglob
+          blobs=(frontend-blob-*/)
+          [ "${#blobs[@]}" -gt 0 ] || { cp -R . "$REPORTS/"; exit 0; }
+          printf '%s\n' "${blobs[@]%/}" | sort -t- -k3,3n -k4,4nr | awk -F- '!seen[$3]++' |
+            while read -r name; do
+              echo "Using $name"
+              cp -R "$name/." "$REPORTS/"
+            done
 
       - name: Normalize blob paths to this runner's workspace
         # A blob stores every path absolute, and vitest's coverage map is keyed
@@ -6450,8 +6486,9 @@ jobs:
 
       - name: Check the Crew API contract on a real gateway
         # Linux only: the contract does not differ by OS, and the step above is
-        # what proves each OS boots. One gateway serves every case, so this adds
-        # one boot. See test/e2e/crew_api_contract_spec.py.
+        # what proves each OS boots. One gateway serves every contract case and
+        # one headless gateway serves the stock OpenAI client's cases, so this
+        # adds two boots. See test/e2e/crew_api_contract_spec.py.
         if: runner.os == 'Linux'
         env:
           KIROCREW_E2E: "1"
@@ -6462,6 +6499,7 @@ jobs:
           echo "::remove-matcher owner=python::"
           pytest -v -n0 --no-cov -p no:cacheprovider --timeout=420 \
             test/e2e/test_crew_api_contract.py \
+            test/e2e/test_crew_api_openai_client.py \
             | tee crew-api-contract.log
           # `pytest` exits 0 on a fully skipped module. The case count grows with
           # every operation, so the canary is "some passed and none skipped"

@@ -12,6 +12,7 @@ import { namedCeiling } from './namedCeiling'
 import { LAZY_ROUTE_CHUNK } from './lazyRouteChunk'
 import { readIndexCss } from './indexCssSource'
 import App, { NavBadge } from '../App'
+import { api } from '../api/client'
 import { sseConnected, sseDisconnected, markSlotUnread } from '../store/dashboardSlice'
 import { openActivityPanel, sseSubagentQueued } from '../store/chatSlice'
 import { SHORTCUTS_ENABLED_KEY } from '../hooks/useKeyboardShortcuts'
@@ -1116,9 +1117,9 @@ describe('App routing', () => {
     renderWithProviders(<App />, { route: '/chat' })
     const toggle = await screen.findByTitle(/more app/i)
     // Hover -> the portaled label mounts (collapsed rows carry no inline text).
-    // Ten apps plus Task Runner's row, which the Apps group lists with them.
+    // Ten apps; Task Runner's row is off on a new install, so it is not among them.
     fireEvent.mouseEnter(toggle)
-    expect(await screen.findByText('5 more')).toBeInTheDocument()
+    expect(await screen.findByText('4 more')).toBeInTheDocument()
     // Press it the way a mouse does: pointerdown -> focus -> click. Neither the
     // focus the press produces nor the surviving hover state may leave a label
     // on screen — and the dismissal must be immediate, with no fade-out: the
@@ -1127,7 +1128,7 @@ describe('App routing', () => {
     fireEvent.pointerDown(toggle)
     fireEvent.focus(toggle)
     act(() => { toggle.click() })
-    expect(screen.queryByText('5 more')).toBeNull()
+    expect(screen.queryByText('4 more')).toBeNull()
     expect(screen.queryByText('Show less')).toBeNull()
     // ...and the press still did its job: dismissing the label must not swallow
     // the toggle's own activation (the title flips once the list is expanded).
@@ -1194,18 +1195,24 @@ describe('App routing', () => {
     }
   })
 
-  it('opens Search Everywhere from the glass header trigger', () => {
-    renderWithProviders(<App />, { route: '/chat' })
-    const trigger = screen.getByRole('button', { name: 'Search sessions, files, and commands' })
-    // The trigger IS the Liquid Glass pane (components/Glass.tsx, rendered as
-    // the button): the material carries the edge, so the control has no border,
-    // fill or utility radius of its own -- only the hover tint step and the
-    // neutral rest shadow every pane wears.
-    expect(trigger).toHaveClass('liquid-glass', 'glass-hover', 'glass-shadow')
-    expect(trigger).not.toHaveClass('border-border', 'bg-card', 'rounded-md', 'rounded-full')
-    fireEvent.click(trigger)
-    expect(screen.getByRole('dialog', { name: 'Search everywhere' })).toBeInTheDocument()
-    return shellSettled()
+  describe('with the Command Bar off', () => {
+    afterEach(() => { vi.mocked(api.kirocrewConfig).mockResolvedValue({ agent: { acp_backend: 'claude' } } as never) })
+    it('opens Search Everywhere from the glass header trigger', async () => {
+      // Command Bar off: the palette loads on the first open, after the setting is read.
+      vi.mocked(api.kirocrewConfig).mockResolvedValue({ dashboard: { command_bar_enabled: false } } as never)
+      renderWithProviders(<App />, { route: '/chat' })
+      const trigger = screen.getByRole('button', { name: 'Search sessions, files, and commands' })
+      // The trigger IS the Liquid Glass pane (components/Glass.tsx, rendered as
+      // the button): the material carries the edge, so the control has no border,
+      // fill or utility radius of its own -- only the hover tint step and the
+      // neutral rest shadow every pane wears.
+      expect(trigger).toHaveClass('liquid-glass', 'glass-hover', 'glass-shadow')
+      expect(trigger).not.toHaveClass('border-border', 'bg-card', 'rounded-md', 'rounded-full')
+      fireEvent.click(trigger)
+      // Waits across QuickSearchSurface's lazyRetry import of CommandPalette.
+      expect(await screen.findByRole('dialog', { name: 'Search everywhere' }, { timeout: 5000 })).toBeInTheDocument()
+      return shellSettled()
+    })
   })
 
   it('renders the search trigger in the header centre track, not as a positioned overlay', () => {

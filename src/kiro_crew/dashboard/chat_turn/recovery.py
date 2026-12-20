@@ -24,9 +24,11 @@ from kiro_crew.dashboard.chat_utils import (
     SESSION_START_FAILED_KIND,
     TRANSIENT_RETRY_KIND,
     USAGE_LIMIT_KIND,
+    RecoveryProvenance,
     ResetCause,
     _remove_queued_by_id,
     build_recovery_requeue,
+    has_recovery_provenance,
     is_synthetic_payload_item,
     payload_for_replay,
 )
@@ -48,6 +50,7 @@ if TYPE_CHECKING:
         logger,
         model_is_unusable,
     )
+    from kiro_crew.dashboard.chat_turn.turn_locals import _ChatTurn
     from kiro_crew.dashboard.chat_turn.turn_stats import _emit_recovery_outcome
     from kiro_crew.dashboard.recovery_replays import ConsumePhase, LiveSlot, ReplayFamily
 
@@ -380,6 +383,13 @@ def _terminal_error_meta(exc: BaseException) -> dict[str, object] | None:
             }
         return {"kind": SIGN_IN_REQUIRED_KIND}
     if getattr(exc, "usage_limit", False):
+        # The turn ends on its limit row; background passes wait for the reset too
+        # (the usage_limit_pause rule, a no-op with the preview off).
+        from kiro_crew.usage_limit_pause import limit_reset_at, note_hold
+
+        reset_at = limit_reset_at(exc)
+        if reset_at is not None:
+            note_hold(reset_at)
         return {"kind": USAGE_LIMIT_KIND, **_limit_reset_meta(exc)}
     if getattr(exc, "image_dimension_wedge", False) is True:
         return {"kind": IMAGE_REPAIR_KIND}
@@ -434,18 +444,27 @@ def _terminal_error_meta(exc: BaseException) -> dict[str, object] | None:
 
 
 def _limit_reset_meta(exc: BaseException) -> dict[str, object]:
-    """``reset_at``, the ISO instant a usage limit opens again, for the card to show.
+    """``reset_at``, the ISO instant a usage limit opens again, for the card to show,
+    and ``window``, the Kiro window it is (``five_hour``, ``weekly``, ``monthly``).
 
     Empty unless the error read one (``AcpError.usage_limit_reset_at``), so a
-    limit row with no readable reset clause keeps exactly ``{"kind": ...}``.
+    limit row with no readable reset clause keeps exactly ``{"kind": ...}``. The
+    window is only ever set while the ``usage_limit_windows`` preview is on, and an
+    ``unknown`` one is left out.
     """
+    from kiro_crew.usage_limit_contract import UsageWindow
+
+    meta: dict[str, object] = {}
+    window = getattr(exc, "usage_limit_window", None)
+    if isinstance(window, UsageWindow) and window is not UsageWindow.UNKNOWN:
+        meta["window"] = window.value
     at = getattr(exc, "usage_limit_reset_at", None)
     if isinstance(at, bool) or not isinstance(at, (int, float)):
-        return {}
+        return meta
     try:
-        return {"reset_at": datetime.fromtimestamp(at, tz=timezone.utc).isoformat()}
+        return {"reset_at": datetime.fromtimestamp(at, tz=timezone.utc).isoformat(), **meta}
     except (OverflowError, OSError, ValueError):
-        return {}
+        return meta
 
 
 def _relay_takes_crew_sign_in(text: str) -> bool | None:
@@ -543,20 +562,29 @@ def _shared_dependency_delay(exc: BaseException, local_delay: float, *, slot_key
     return max(0.0, delay)
 
 
-async def _discard_unanswered_attempt(client: Any, slot_key: str) -> None:
+async def _discard_unanswered_attempt(turn: _ChatTurn) -> None:
     """Drop a failed attempt's prompt from the backend's history before re-sending it.
 
     Without it KAS keeps the failed copy and the model reads every attempt as
     another queued request. Fail-soft: when the backend cannot or will not, the
-    retry still goes out and the failed copy stays.
+    retry still goes out and the failed copy stays. A dropped prompt that sent the
+    session's agentSpawn output took the model's copy with it, so the session owes
+    the kept copy to its next prompt, the re-send, while it still runs this turn's
+    provider (a successor under the key owes nothing for it). Any other answer
+    leaves the session's marks as they are: a rewind the backend declines may be of
+    an attempt it never stored.
     """
+    slot_key = turn.slot.key
     try:
-        discarded = await client.discard_unanswered_prompt() is True
+        discarded = await turn.client.discard_unanswered_prompt() is True
     except Exception:
         logger.info("Could not drop the failed prompt in slot %s", slot_key, exc_info=True)
         return
     if discarded:
         logger.info("Dropped the failed prompt from slot %s before re-sending it", slot_key)
+        key = turn.session_key
+        if turn._agent_spawn_context_sent and turn.state.sessions.get_provider(key) is turn.client:
+            turn.state.sessions.mark_agent_spawn_context_owed(key)
 
 
 def _count_turn_retry(slot: _ChatSlot, exc: BaseException) -> None:
@@ -886,19 +914,34 @@ async def _purge_superseded_continuations(state: DashboardState, slot: _ChatSlot
     # rebind signal.
     revocation = replays.revalidate(ReplayFamily.CONTINUATION, live)
     if _should_suppress_requeue(slot) or revocation.revoked:
-        # Both auto-continuations carry the same hazard and the same fix: the
-        # post-compaction resume would re-drive a request the user has since
-        # stopped or replaced. Purge either one, and reset whichever one-shot
-        # budget was spent (both resets are idempotent, so no need to tell them
-        # apart per item).
+        # Every head-inserted auto-continuation carries the same hazard and the
+        # same fix: the resume would re-drive a request the user has since
+        # stopped or replaced. Purge whichever one is queued, and reset whichever
+        # one-shot budget was spent (the resets are idempotent, so no need to
+        # tell them apart per item). The provider-budget banner recovery shares
+        # its text with the post-token transient retry, so it is identified by
+        # its host-minted provenance tag, never by content.
         _purgeable = (_PROMISE_ONLY_CONTINUE_MSG, _COMPACTION_CONTINUE_MSG)
         superseded = [
             q
             for q in slot._queue
             if q.get("kind") == FALSE_TOOL_BLOCKER_REPLAY_KIND
-            or (is_synthetic_payload_item(q) and q.get("content") in _purgeable)
+            or (
+                is_synthetic_payload_item(q)
+                and (
+                    q.get("content") in _purgeable
+                    or has_recovery_provenance(q, RecoveryProvenance.PROVIDER_BUDGET_ARTIFACT)
+                )
+            )
         ]
         if superseded:
+            if any(
+                has_recovery_provenance(q, RecoveryProvenance.PROVIDER_BUDGET_ARTIFACT)
+                for q in superseded
+            ):
+                # The banner recovery spent the post-token one-shot at enqueue; a
+                # later unrelated turn must not inherit the spent allowance.
+                slot._posttoken_retry_used = False
             for q in superseded:
                 _drop_queued_replay(state, slot, q["id"])
             # The one-shot budget was spent at enqueue but never dispatched — the
@@ -1011,6 +1054,7 @@ async def _requeue_auth_retry(
     _turn_actor: str,
     _consumed_reported: bool,
     _current_message: dict | None,
+    _provenance: RecoveryProvenance | None,
     _queue_recovery: Callable[..., str],
     _queued_entries: "tuple[dict, ...]" = (),
     _put_back_row: dict | None = None,
@@ -1073,6 +1117,7 @@ async def _requeue_auth_retry(
             kind=_auth_retry_kind,
             payload=_auth_retry_payload,
             extra_meta=_current_meta,
+            provenance=_provenance,
         )
 
 
@@ -1083,6 +1128,7 @@ async def _requeue_after_prompt_busy(
     _prompt_depth: int,
     _turn_emitted: bool,
     _is_synthetic: bool,
+    _provenance: RecoveryProvenance | None,
     _queue_recovery: Callable[..., str],
     _stop_pressed: Callable[[], bool],
     turn: Any = None,
@@ -1125,6 +1171,7 @@ async def _requeue_after_prompt_busy(
             _requeue_text,
             kind=SYNTHETIC_RECOVERY_KIND,
             payload=_requeue_payload,
+            provenance=_provenance if not _turn_emitted else None,
         )
     elif slot._prompt_busy_retries > 3:
         slot.append(

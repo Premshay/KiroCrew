@@ -85,7 +85,8 @@ from fnmatch import fnmatch
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
-from kiro_crew import platform_compat  # noqa: F401 — preserve the facade surface
+from kiro_crew import platform_compat
+from kiro_crew.kiro_cli_bundle import powershell_single_quoted
 from kiro_crew.platform.context import redact_via_context
 from kiro_crew.sandbox import (  # noqa: F401 — preserve the facade surface
     run_limited,
@@ -1003,13 +1004,24 @@ class PytestBugRunner(_EnvironmentAdapter):
     def agent_test_hint(self, worktree: Path) -> str:
         """The exact test command the gate itself uses, handed to the fix-authoring
         agent. Without it the agent burns ~20 minutes per candidate hunting for an
-        interpreter that has the dependencies — this one already does."""
+        interpreter that has the dependencies — this one already does.
+
+        On Windows the agent's shell is PowerShell: 5.1 has no ``&&``, so ``if ($?)``
+        gates the run on the folder change, and a quoted command word runs only
+        behind the call operator ``&``."""
         root = _repo_root(Path(worktree) / "src")
         environment = self._environment(root)
-        command = shlex.join(environment.python_argv("-m", "pytest", "-q"))
+        if platform_compat.IS_WINDOWS:
+            python_exe = environment.python_argv()[0]
+            command = (
+                f"Set-Location -LiteralPath {powershell_single_quoted(str(root))}; "
+                f"if ($?) {{ & {powershell_single_quoted(python_exe)} -m pytest -q <test_path> }}"
+            )
+        else:
+            command = f"{shlex.join(environment.python_argv('-m', 'pytest', '-q'))} <test_path>"
         return (
             f"Test environment: {json.dumps(environment.identity)}. "
-            f"Checked-out source: {root}. Inside this selected environment, run: {command} <test_path>. "
+            f"Checked-out source: {root}. Inside this selected environment, run: {command}. "
             "Do not fall back to the gateway interpreter or install dependencies. "
             "Repository runners receive this exact source path and own service setup and cleanup."
         )

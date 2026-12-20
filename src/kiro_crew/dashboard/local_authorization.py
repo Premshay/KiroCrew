@@ -33,6 +33,9 @@ four routes are in :mod:`kiro_crew.dashboard.routes.local_authorization`.
   can be revoked, and ``crew_api_auth`` refuses them with ``grant_paused``. A revoke
   ends a paused grant as it ends an active one, ``grant.revoked`` included, and a
   pause stops no clock. A pause or a resume is announced on no stream.
+* The owner can set the requests a minute a grant may make (:data:`RATE_LIMIT`, through
+  :meth:`LocalAuthorization.update`). :meth:`LocalAuthorization.verify` reads it with the
+  grant, so ``crew_api_auth`` counts against it from the next request.
 
 Requests and grants are one JSON record under ``member-records/local-grants/``, which no
 sandbox can read or write. Codes are stored as SHA-256 digests only, and no refresh token
@@ -61,7 +64,11 @@ from urllib.parse import urlencode, urlsplit
 from kiro_crew import platform_compat
 from kiro_crew.atomic_write import atomic_write, fsync_dir, read_bytes_with_retry
 from kiro_crew.crew_teams import TEAM_MEMBERS_MAX
-from kiro_crew.dashboard import crew_api_chat_names
+from kiro_crew.dashboard import (
+    crew_api_chat_names,
+    crew_api_knowledge_terms,
+    crew_api_memory_terms,
+)
 from kiro_crew.dashboard.crew_api_instance_events import (
     GRANT_REVOKED,
     InstanceLog,
@@ -91,10 +98,13 @@ PAUSED_BY_USER = "user"
 #: The ``pause.by`` of an installed App's grant while the App is turned off. Only
 #: turning the App on again resumes it (:mod:`local_authorization_installed`).
 PAUSED_BY_APP_OFF = "app_off"
-#: A grant's ``kind``. Only :mod:`local_authorization_installed` writes
-#: :data:`KIND_INSTALLED`; a record without the key is a grant local authorization made.
+#: A grant's ``kind`` (:func:`_kind`); the installed and entry modules write the last two.
 KIND_LOCAL = "local"
 KIND_INSTALLED = "installed"
+KIND_ENTRY = "entry"
+#: The record key, and the contract field, of the requests a minute the owner lowered a
+#: grant to; a grant recorded without it was never lowered.
+RATE_LIMIT = "rate_limit_per_minute"
 #: The scopes that need no entitlement. Local authorization gives these and, only with
 #: their entitlement, those in :data:`ENTITLED_SCOPES`.
 SCOPES: tuple[str, ...] = (
@@ -121,10 +131,14 @@ ENTITLED_SCOPES: Mapping[str, str] = MappingProxyType(
         "bots:create": "bots.create",
     }
 )
-#: The entitlements an app may ask for here and the owner may give. ``memory.global``
-#: and ``quota.elevated`` are not among them: the grant setting and the quota they
-#: unlock are not built, so local authorization gives them to no app yet.
-ENTITLEMENTS: tuple[str, ...] = tuple(ENTITLED_SCOPES.values())
+#: The entitlement that lets the owner turn on a grant's Global memory switch
+#: (``memory_global``), which ``memory:read`` needs before recall answers. It unlocks no
+#: scope by itself.
+MEMORY_GLOBAL = crew_api_memory_terms.ENTITLEMENT
+#: The entitlements an app may ask for here and the owner may give. ``quota.elevated``
+#: is not among them: the quota it unlocks is not built, so local authorization gives
+#: it to no app yet.
+ENTITLEMENTS: tuple[str, ...] = (*ENTITLED_SCOPES.values(), MEMORY_GLOBAL)
 BOTS_CHAT = "bots:chat"
 CHATS_LIST = crew_api_chat_names.SCOPE
 #: Which meaning of ``bots:chat`` the owner gave it under: 2 is the meaning the Crew
@@ -172,6 +186,8 @@ CHAT_TITLES_DEFAULT = True
 def _scope_notices(scopes: Any) -> dict[str, str]:
     """What each requested scope the owner must be told about means."""
     notices = {BOTS_CHAT: BOTS_CHAT_NOTICE, CHATS_LIST: CHATS_LIST_NOTICE}
+    notices[crew_api_knowledge_terms.SCOPE] = crew_api_knowledge_terms.NOTICE
+    notices[crew_api_memory_terms.SCOPE] = crew_api_memory_terms.NOTICE
     return {scope: text for scope, text in notices.items() if scope in scopes}
 
 
@@ -198,8 +214,8 @@ MAX_REQUESTED_BOTS = TEAM_MEMBERS_MAX
 PRESENTED_MAX = 4096
 
 _STATE_MAX_BYTES = 4 * 1024 * 1024
-_CHALLENGE_RE = re.compile(r"^[A-Za-z0-9._~-]{43,128}$")
-_PRINTABLE_RE = re.compile(r"^[\x20-\x7e]+$")
+_CHALLENGE_RE = re.compile(r"^[A-Za-z0-9._~-]{43,128}\Z")
+_PRINTABLE_RE = re.compile(r"^[\x20-\x7e]+\Z")
 # ``lr_<grant id>.<rotation>.<MAC>``; ASCII digits only, and no leading zero, so each
 # (grant, rotation) has exactly one spelling.
 _REFRESH_RE = re.compile(r"lr_(grt_[A-Za-z0-9_-]{16})\.(0|[1-9][0-9]{0,15})\.([A-Za-z0-9_-]{43})")
@@ -207,6 +223,12 @@ _USER_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ23456789"
 # shortcut: one lock, so one gateway process owns the record. Take a file lock when a
 # second process serves these routes.
 _LOCK = threading.Lock()
+#: Per record path, the grants the last record this process encoded holds stopped:
+#: paused, revoked or dropped. Set in memory, under :data:`_LOCK`, as the write is made,
+#: so a check that must not read the file (``crew_api_unattended``, under a transport's
+#: write lock) still sees a stop this process wrote at once; one another process wrote
+#: is seen at the next file read.
+_STOPPED: dict[str, frozenset[str]] = {}
 
 
 class AuthError(Exception):
@@ -248,6 +270,11 @@ class MemorySettingUnknown(Exception):
     """The owner named a memory setting that is not one of :data:`MEMORY_SETTINGS`."""
 
 
+class MemoryGlobalNotGiven(Exception):
+    """The owner turned on the Global memory switch without giving the entitlement
+    :data:`MEMORY_GLOBAL` and the scope ``memory:read`` in the same decision."""
+
+
 class BotsNotRequested(Exception):
     """The owner gave Bots that are not a subset of what the app asked, or one twice."""
 
@@ -281,6 +308,11 @@ class LocalCredential:
     paused: bool = False
     #: The entitlements both the token's ``ent`` and the grant's record hold now.
     entitlements: frozenset[str] = frozenset()
+    #: The grant record's kind and, for :data:`KIND_INSTALLED`, its App: never a claim.
+    kind: str = KIND_LOCAL
+    app: str = ""
+    #: The requests a minute the owner lowered the grant to; ``None`` when not lowered.
+    rate_limit_per_minute: int | None = None
 
     def allows(self, scope: str) -> bool:
         return scope in self.scopes
@@ -305,13 +337,9 @@ def _digest(secret: str) -> str:
 
 
 def _revoke(grant: dict[str, Any], now: float | None = None) -> None:
-    """Reduce *grant* to what keeps refusing it until its absolute expiry.
-
-    An installed App's grant has no expiry of its own, so its record is kept only until
-    the last access token it issued has run out, when *now* is given.
-    """
+    """Keep a refusal until expiry; given *now*, a non-local grant's ends with its last token."""
     expires_at = grant["expires_at"]
-    if grant.get("kind") == KIND_INSTALLED and now is not None:
+    if _kind(grant) != KIND_LOCAL and now is not None:
         expires_at = min(expires_at, now + ACCESS_TTL_SECS)
     grant.clear()
     grant.update(status="revoked", expires_at=expires_at)
@@ -370,6 +398,11 @@ def _effective_scopes(grant: Mapping[str, Any]) -> list[str]:
     return [scope for scope in stored if scope in approved]
 
 
+def _kind(grant: Mapping[str, Any]) -> str:
+    # Only the gateway writes ``installed`` and ``entry``; any other record is local's.
+    return kind if (kind := grant.get("kind")) in (KIND_INSTALLED, KIND_ENTRY) else KIND_LOCAL
+
+
 def _live(grant: Any) -> TypeGuard[dict[str, Any]]:
     """Whether *grant*'s status is one a grant keeps working under: active or paused.
 
@@ -410,6 +443,15 @@ def _pause_view(grant: Mapping[str, Any]) -> dict[str, Any] | None:
     if grant.get("status") != PAUSED or not isinstance(pause, dict):
         return None
     return {"by": pause.get("by"), "at": pause.get("at")}
+
+
+def _rate_limit(grant: Mapping[str, Any]) -> int | None:
+    """The requests a minute the owner lowered *grant* to (:meth:`LocalAuthorization.update`),
+    ``None`` for a grant never lowered, which ``crew_api_auth`` gives its own number."""
+    value = grant.get(RATE_LIMIT)
+    # Only the validated PATCH writes it; a record holding anything else reads as never lowered.
+    usable = isinstance(value, int) and not isinstance(value, bool) and value >= 1
+    return value if usable else None
 
 
 def _require_subject(caller: str) -> None:
@@ -494,6 +536,8 @@ def _request_for_owner(request_id: str, rec: Mapping[str, Any]) -> dict[str, Any
         view["granted_memory"] = rec.get("granted_memory")
         # Only with the chat list scope: whether its rows carry titles.
         view["granted_chat_titles"] = rec.get("granted_chat_titles")
+        # Whether the owner turned on the Global memory switch; never on by default.
+        view["granted_memory_global"] = rec.get("granted_memory_global") is True
     return view
 
 
@@ -509,8 +553,7 @@ def _grant_view(grant_id: str, grant: Mapping[str, Any]) -> dict[str, Any]:
     installed = grant.get("kind") == KIND_INSTALLED
     return {
         "grant_id": grant_id,
-        # Only the gateway writes ``installed``; any other record is local authorization's.
-        "kind": KIND_INSTALLED if installed else KIND_LOCAL,
+        "kind": _kind(grant),
         "namespace": grant["namespace"],
         "client_id": grant["client_id"],
         "client_name": grant["client_name"],
@@ -527,8 +570,12 @@ def _grant_view(grant_id: str, grant: Mapping[str, Any]) -> dict[str, Any]:
         "memory": memory if memory in MEMORY_SETTINGS else None,
         # ``None`` for a grant without the chat list scope, which has no such setting.
         "chat_titles": _chat_titles(grant),
+        # The Global memory switch; a grant recorded without the key has it off.
+        "memory_global": grant.get("memory_global") is True,
         "status": grant["status"],
         "pause": _pause_view(grant),
+        # ``None`` until the owner lowers it.
+        RATE_LIMIT: _rate_limit(grant),
         "created_at": int(grant["created_at"]),
         # An installed App's grant lasts while the App is installed.
         "expires_at": None if installed else int(grant["expires_at"]),
@@ -676,6 +723,9 @@ class LocalAuthorization:
         kept = {gid: g for gid, g in state["grants"].items() if g["expires_at"] > now}
         self._pruned = [gid for gid in state["grants"] if gid not in kept]
         state["grants"] = kept
+        _STOPPED[str(self._path)] = frozenset(self._pruned) | {
+            gid for gid, grant in kept.items() if grant.get("status") != ACTIVE
+        }
         state["requests"] = {
             rid: rec for rid, rec in state["requests"].items() if _kept(rec, state["grants"], now)
         }
@@ -719,9 +769,11 @@ class LocalAuthorization:
         redirect_uri = query.get("redirect_uri", "")
         state_param = query.get("state", "")
         challenge = query.get("code_challenge", "")
-        if not (0 < len(client_id) <= CLIENT_ID_MAX and _PRINTABLE_RE.match(client_id)):
+        if not (0 < len(client_id) <= CLIENT_ID_MAX and _PRINTABLE_RE.fullmatch(client_id)):
             raise AuthError("invalid_request", "client_id is missing or malformed")
-        if sent_name and not (len(sent_name) <= CLIENT_NAME_MAX and _PRINTABLE_RE.match(sent_name)):
+        if sent_name and not (
+            len(sent_name) <= CLIENT_NAME_MAX and _PRINTABLE_RE.fullmatch(sent_name)
+        ):
             raise AuthError("invalid_request", "client_name is malformed")
         # The owner's view shows the full client_id next to this name.
         client_name = sent_name or client_id[:CLIENT_NAME_MAX]
@@ -729,7 +781,7 @@ class LocalAuthorization:
             raise AuthError("invalid_request", "redirect_uri must be a short loopback address")
         if query.get("response_type") != "code":
             raise AuthError("invalid_request", "response_type must be code")
-        if query.get("code_challenge_method") != "S256" or not _CHALLENGE_RE.match(challenge):
+        if query.get("code_challenge_method") != "S256" or not _CHALLENGE_RE.fullmatch(challenge):
             raise AuthError("invalid_request", "a PKCE S256 code_challenge is required")
         if not (0 < len(state_param) <= STATE_PARAM_MAX):
             raise AuthError("invalid_request", "state is missing or too long")
@@ -935,9 +987,27 @@ class LocalAuthorization:
             grant = self._load()["grants"].get(grant_id)
         return grant if _works_now(grant, now) else None
 
+    def stopped_in_memory(self, grant_id: str) -> bool:
+        """Whether the last record this process wrote holds grant *grant_id* stopped. No file."""
+        return grant_id in _STOPPED.get(str(self._path), frozenset())
+
     def works_now(self, grant_id: str) -> bool:
         """Whether grant *grant_id* is active and has not run out (:func:`_works_now`)."""
         return self._working_grant(grant_id) is not None
+
+    def active_now(self, grant_id: str) -> bool:
+        """Whether grant *grant_id* works now (:meth:`works_now`) and may be used: not
+        paused, and not an installed App's that is turned off (:func:`_app_off`). The
+        same test app token auth makes before it lets a grant's token act."""
+        grant = self._working_grant(grant_id)
+        return grant is not None and grant.get("status") == ACTIVE and not _app_off(grant)
+
+    def memory_global(self, grant_id: str) -> bool:
+        """Whether grant *grant_id*'s Global memory switch is on now. ``False`` for a
+        grant this store does not hold, one recorded without the switch, and one that does
+        not work now (:func:`_works_now`)."""
+        grant = self._working_grant(grant_id)
+        return grant is not None and grant.get("memory_global") is True
 
     def memory_setting(self, grant_id: str) -> str:
         """The memory setting of grant *grant_id*'s conversations with a Bot. ``none``
@@ -1008,6 +1078,7 @@ class LocalAuthorization:
         memory: str | None = None,
         chat_titles: bool | None = None,
         entitlements: list[str] | None = None,
+        memory_global: bool = False,
         caller: str,
     ) -> dict[str, Any]:
         """The owner's answer, audited under *caller*, the subject token auth gave whoever
@@ -1020,9 +1091,12 @@ class LocalAuthorization:
         grant that holds the chat list scope lists titles, yes when left out.
         *entitlements* left out gives none: an entitlement is never given by default. A
         scope that needs one is given only with it, so *scopes* left out also leaves out
-        each such scope whose entitlement is not given. Raises :class:`UnknownRequest`,
-        :class:`RequestAlreadyAnswered`, :class:`ScopesNotRequested`,
-        :class:`EntitlementsNotRequested`, :class:`ScopeNeedsEntitlement`,
+        each such scope whose entitlement is not given. *memory_global* turns on the
+        grant's Global memory switch; it is off when left out, and on only together with
+        the entitlement :data:`MEMORY_GLOBAL` and the scope ``memory:read``. Raises
+        :class:`UnknownRequest`, :class:`RequestAlreadyAnswered`,
+        :class:`ScopesNotRequested`, :class:`EntitlementsNotRequested`,
+        :class:`ScopeNeedsEntitlement`, :class:`MemoryGlobalNotGiven`,
         :class:`BotsNotRequested` or :class:`MemorySettingUnknown`; anything else means
         the record could not be used."""
         _require_subject(caller)
@@ -1057,6 +1131,15 @@ class LocalAuthorization:
                 raise ScopeNeedsEntitlement(
                     f"{missing} is given only with the entitlement {ENTITLED_SCOPES[missing]}"
                 )
+            if (
+                approve
+                and memory_global
+                and (MEMORY_GLOBAL not in given_ent or crew_api_memory_terms.SCOPE not in granted)
+            ):
+                raise MemoryGlobalNotGiven(
+                    f"{crew_api_memory_terms.SWITCH} is turned on only with the entitlement "
+                    f"{MEMORY_GLOBAL} and the scope {crew_api_memory_terms.SCOPE}"
+                )
             given = list(bots or ())
             if approve and (
                 len(set(given)) != len(given) or not set(given) <= set(rec.get("bots", ()))
@@ -1066,6 +1149,7 @@ class LocalAuthorization:
             rec["granted_scopes"] = granted if approve else []
             rec["granted_bots"] = given if approve else []
             rec["granted_entitlements"] = given_ent if approve else []
+            rec["granted_memory_global"] = bool(approve and memory_global)
             # Which Bot each name was when the owner gave it: its member id. Never in an
             # answer. One whose member id is unknown is kept as ``None``, which is never
             # in range.
@@ -1132,12 +1216,15 @@ class LocalAuthorization:
         bots: list[str] | None,
         caller: str,
         entitlements: list[str] | None = None,
+        rate_limit: int | None = None,
     ) -> tuple[dict[str, Any], bool] | None:
         """The owner tightens one grant, audited under *caller*: *pause* pauses it,
         *bots*, when given, is its new Bot list, which may only drop Bots, and
         *entitlements*, when given, is its new entitlement list, which may only drop
         entitlements. Dropping one keeps the scope it unlocks: a call that needs it is
-        refused ``entitlement_required`` from the next request.
+        refused ``entitlement_required`` from the next request. *rate_limit*, when given,
+        is the grant's requests a minute from the next request; the caller keeps it
+        within ``crew_api_auth.REQUESTS_PER_MINUTE``.
 
         Returns the grant as :meth:`grants` lists it, and whether this call is the one
         that paused it; ``None`` when no grant works now under that id (revoked,
@@ -1148,7 +1235,12 @@ class LocalAuthorization:
         is written and synced before this returns, and nothing else is done under the
         lock: the caller stops the grant's turns after it."""
         changed = self._update_record(
-            grant_id, pause=pause, bots=bots, caller=caller, entitlements=entitlements
+            grant_id,
+            pause=pause,
+            bots=bots,
+            caller=caller,
+            entitlements=entitlements,
+            rate_limit=rate_limit,
         )
         if changed is None:
             return None
@@ -1164,6 +1256,7 @@ class LocalAuthorization:
         bots: list[str] | None,
         caller: str,
         entitlements: list[str] | None,
+        rate_limit: int | None,
     ) -> tuple[dict[str, Any], bool] | None:
         """:meth:`update`'s write under the lock: the grant's record and whether this call paused it."""
         _require_subject(caller)
@@ -1187,8 +1280,10 @@ class LocalAuthorization:
             ent_kept = (
                 ent_held if entitlements is None else [e for e in ent_held if e in entitlements]
             )
+            rate_held = _rate_limit(grant)
+            rate_kept = rate_held if rate_limit is None else rate_limit
             newly_paused = pause and grant["status"] == ACTIVE
-            if not newly_paused and kept == held and ent_kept == ent_held:
+            if not newly_paused and (kept, ent_kept, rate_kept) == (held, ent_held, rate_held):
                 return grant, False
             if newly_paused:
                 grant["status"] = PAUSED
@@ -1200,12 +1295,16 @@ class LocalAuthorization:
                     grant["bot_member_ids"] = {n: m for n, m in members.items() if n in kept}
             if ent_kept != ent_held:
                 grant["entitlements"] = ent_kept
+            if rate_kept != rate_held:
+                grant[RATE_LIMIT] = rate_kept
             if newly_paused:
                 operation = "local_auth.pause"
             elif kept != held:
                 operation = "local_auth.update_bots"
-            else:
+            elif ent_kept != ent_held:
                 operation = "local_auth.update_entitlements"
+            else:
+                operation = "local_auth.update_rate_limit"
             serialized = self._encode(state, now)
             sel().log_api_access(
                 caller=caller,
@@ -1223,9 +1322,12 @@ class LocalAuthorization:
 
         Returns the grant as :meth:`grants` lists it, or ``None`` when no grant works
         now under that id. An active grant is answered as it is, with nothing written
-        or audited. A revoked or expired grant is never made active again."""
+        or audited. A revoked or expired grant is never made active again. A resumed
+        grant that lists chats has its instance stream marked lost, so its next read is
+        ``410 resync_required``: the chat events of the pause were not written to it."""
         _require_subject(caller)
         now = self._clock()
+        resumed = False
         with self._revocations(announce=False), _LOCK:
             state = self._load()
             grant = state["grants"].get(grant_id)
@@ -1249,6 +1351,11 @@ class LocalAuthorization:
                     critical=True,
                 )
                 self._write(serialized)
+                resumed = True
+        events = self._instance_events
+        if resumed and events is not None and _lists_chats(grant):
+            # Without _LOCK, as every stream write here is (_remove_streams).
+            events.lost(grant_id)
         # The view reads the App's live approval, so it is built with the lock let go.
         return _grant_view(grant_id, grant)
 
@@ -1291,7 +1398,7 @@ class LocalAuthorization:
             if not (
                 rec["client_id"] == client_id
                 and rec["redirect_uri"] == redirect_uri
-                and _CHALLENGE_RE.match(verifier)
+                and _CHALLENGE_RE.fullmatch(verifier)
                 and _ct_eq(rec["code_challenge"], challenge)
             ):
                 raise AuthError(
@@ -1310,6 +1417,8 @@ class LocalAuthorization:
                 "memory": rec.get("granted_memory"),
                 "chat_titles": rec.get("granted_chat_titles"),
                 "chats_list_terms": rec.get("chats_list_terms"),
+                # Off unless the owner turned it on in the decision.
+                "memory_global": rec.get("granted_memory_global") is True,
                 "status": ACTIVE,
                 "created_at": now,
                 "expires_at": now + REFRESH_MAX_SECS,
@@ -1338,12 +1447,11 @@ class LocalAuthorization:
             # A paused grant refreshes too: refusing would make the app drop its token,
             # and a resume would then find an app with none. Its new access token is
             # refused on every route but its own grant's while the pause lasts.
-            # An installed App's grant is never given a refresh token, so none refreshes it.
             if (
                 parts is not None
                 and grant is not None
                 and _live(grant)
-                and grant.get("kind") != KIND_INSTALLED
+                and _kind(grant) == KIND_LOCAL
             ):
                 grant_id, rotation = parts
                 if rotation < grant["refresh_n"]:
@@ -1493,6 +1601,7 @@ class LocalAuthorization:
             # An installed App turned off, with the feature preview off, or reinstalled is
             # refused as paused even when no pause was written.
             paused = grant["status"] == PAUSED or _app_off(grant)
+            installed = grant.get("kind") == KIND_INSTALLED
             # A paused credential may do nothing, so its scopes only name what it was
             # given; they never read the App's live state, which may be another install's.
             usable = grant["scopes"] if paused else _effective_scopes(grant)
@@ -1505,6 +1614,10 @@ class LocalAuthorization:
                 # Both must hold it: an owner who took one back refuses the next request.
                 entitlements=frozenset(_entitlements(claims.get("ent")))
                 & frozenset(_entitlements(grant.get("entitlements"))),
+                kind=_kind(grant),
+                app=str(grant.get("app", "")) if installed else "",
+                # Read with the grant on every request, so a lowered limit holds from the next.
+                rate_limit_per_minute=_rate_limit(grant),
             )
         except (OSError, ValueError, KeyError, TypeError):
             return None
@@ -1560,6 +1673,7 @@ __all__ = [
     "EntitlementsNotHeld",
     "EntitlementsNotRequested",
     "InstalledGrantField",
+    "KIND_ENTRY",
     "KIND_INSTALLED",
     "KIND_LOCAL",
     "LocalAuthorization",

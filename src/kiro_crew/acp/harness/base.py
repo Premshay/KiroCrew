@@ -90,9 +90,7 @@ class SpawnContext:
     """Capture native member context sources for session delivery deduplication."""
 
     harness_pin: str = field(default="", kw_only=True)
-    """The session's own Bot pin as stored (``agents.<name>.acp_backend``), ``""`` for none.
-
-    Read by KAS's route rule 2 (:func:`kiro_crew.acp.kas_route.automatic_switch_allowed`)."""
+    """The session's own Bot pin as stored (``agents.<name>.acp_backend``), ``""`` for none."""
 
     sandbox_mode: str = "auto"
     """The sandbox tier this spawn will use, as configured.
@@ -197,6 +195,8 @@ class ProcessSession(Protocol):
     _pi_gate_nonce: str
     _pi_mcp_handoff: tuple[str, bytes]
     _pi_mcp_server_names: tuple[str, ...]
+    _pi_mcp_refused: tuple[tuple[str, str], ...]
+    _pi_switched_off_tools: frozenset[tuple[str, str]]
     _pi_steer_channel: Any
     _unasked_shell_tripwire: bool
     _copilot_mcp_config_path: str
@@ -298,12 +298,20 @@ class SpawnPlan:
     running process reads, not the current configuration.
     """
 
+    sandbox_mode: str | None = field(default=None, kw_only=True)
+    """The tier this plan's process is wrapped at, when the harness sets one.
+
+    ``None``, the default, is the session's own ``sandbox_mode``. KAS sets it only
+    where its engine takes over the confinement kiro-cli's internal sandbox gave
+    the relay (``kas.kiro_cli_confinement_carried_mode``); it never loosens a tier.
+    """
+
     kiro_cli_internal_sandbox: bool = field(default=False, kw_only=True)
     """kiro-cli's internal sandbox confines this spawn.
 
     Stated by the harness that built the argv: the argv runs kiro-cli's ACP relay
-    AND that sandbox confines it on this host (for KAS, macOS with kiro-cli's switch
-    on; see ``harness.kas._kiro_cli_sandbox_owns_relay``). A relay Crew still wraps
+    AND that sandbox confines it on this host. KAS runs no kiro-cli, so its plans
+    leave it False. A relay Crew still wraps
     leaves it False, so no delegated-only guard refuses a workspace Crew's own layer
     would have sealed. It moves the sandbox only for
     a harness in ``ACP_BACKENDS_RELAY_INTERNAL_SANDBOX``
@@ -602,8 +610,9 @@ class TeardownPolicy:
     ``None`` means the verb, or the kiro-cli transcript sweep the shared runtime
     already runs, answers for the record. codex evicts and keeps the rollout under
     ``CODEX_HOME``, so its harness names the rollout delete here. The shared
-    runtime calls it for an incognito or temporary session with the session id
-    and the runtime's ``extra_env``, which can move the store the child wrote.
+    runtime calls it for an incognito or temporary session, and for Crew's own
+    background one-liner (``crew_background``), with the session id and the
+    runtime's ``extra_env``, which can move the store the child wrote.
     Returns whether the cleanup completed.
     """
 
@@ -859,9 +868,9 @@ class HarnessAdapter(LaunchAdapter):
         shadow the keyed one. Empty extras is the normal answer for a host that
         took its agent at spawn time.
 
-        ``worker_stub_names`` is handed in only for a KAS crewmate worker: the
-        names of the stubs ``session/new`` injects for that session, from the
-        caller's one overlay lookup. A host that projects nothing ignores it.
+        ``worker_stub_names`` is handed in for a KAS session: the names of the
+        stubs ``session/new`` injects for that session, from the caller's one
+        overlay lookup. A host that projects nothing ignores it.
 
         ``ssh_auth_sock_forwarded`` is the verdict the launch tail applied to the
         running engine's own environment, for a host that starts the session's
@@ -1101,14 +1110,18 @@ class HarnessAdapter(LaunchAdapter):
         """
         return False
 
-    async def adopt_session_spec(self, state: Any, spec: dict[str, Any] | None) -> None:
+    async def adopt_session_spec(
+        self, state: Any, spec: dict[str, Any] | None, *, crew_wrapped: bool = False
+    ) -> None:
         """Take what this session enforces from *spec*, the spec its MCP projection read.
 
         Called once per start or load, after the projection and before the request's
         envelope (:meth:`session_meta`) is built, on a host with per-session state
         only, so the envelope and the handle (:meth:`bind_session_handle`) read the
         same spec the array was built from. *spec* is None when the projection
-        carried none (a withheld array).
+        carried none (a withheld array). *crew_wrapped* is whether Kiro Crew's own
+        sandbox wrapped the process serving the session, as the runtime recorded it
+        off the argv its wrap returned.
         """
 
     def bind_session_handle(self, state: Any, handle: Any) -> None:

@@ -34,8 +34,6 @@ from kiro_crew.agent_discovery import (
     spec_is_toolless,
 )
 from kiro_crew.config.loader import KiroCrewConfig
-from kiro_crew.config.sections import SUBAGENT_MAX_TURNS_CEILING
-from kiro_crew.constants import DEFAULT_SUBAGENT_MAX_TURNS
 from kiro_crew.execution_context import read_session_execution
 from kiro_crew.mcp_core_parts.identity import _resolve_session_key
 from kiro_crew.mcp_listing_relay import built_for_a_tool_server
@@ -43,7 +41,6 @@ from kiro_crew.mcp_tools.catalog import loaded_binding
 from kiro_crew.spawn_label import SPAWN_LABEL_MAX_CHARS
 from kiro_crew.validation import (
     MAX_LONG_STRING,
-    MAX_MEDIUM_STRING,
     SPAWN_STATUS_LIMIT_MAX,
     SPAWN_STATUS_OFFSET_MAX,
 )
@@ -378,12 +375,15 @@ def schemas(*, names_only: bool = False) -> list[dict[str, Any]]:
                 "Returns immediately. "
                 "Results arrive as [Subagent completion event] messages."
                 + _cap_hint
-                + " Validate results before calling the task done. Follow the parent-work boundary. "
-                "Avoid polling or duplicating child work. Process every result before spawning again. "
-                "Model or effort pins start a dedicated process (~3-5s, 0.55 GB). Check "
-                "resource_status before a wide wave. On memory refusal, take a lighter path. "
-                "For unknown agents, use the returned roster. For awaiting_approval, "
-                "tell the user and end the turn."
+                + " Validate all results before declaring the user task complete."
+                " Follow the returned parent-work boundary; do not poll or duplicate child work."
+                " A shared-session spawn costs about 200ms and little memory; a per-spawn"
+                " model or reasoning_effort can run each subagent in its own process"
+                " (~3-5s, ~0.55 GB), so check resource_status before a wide wave."
+                " A memory-pressure refusal means take a lighter path; an unknown agent"
+                " name means pick from the returned roster. awaiting_approval means the"
+                " run launched and waits on the parent's approval surface, not that it"
+                " failed: tell the user and end your turn."
             ),
             "inputSchema": {
                 "type": "object",
@@ -417,6 +417,10 @@ def schemas(*, names_only: bool = False) -> list[dict[str, Any]]:
                                 "label": {"type": "string"},
                                 "check": {"type": "string"},
                                 "light": {"type": "boolean"},
+                                "task_kind": {
+                                    "type": "string",
+                                    "description": "Overrides task_kind for this task.",
+                                },
                             },
                             "required": ["task"],
                             "additionalProperties": False,
@@ -424,7 +428,7 @@ def schemas(*, names_only: bool = False) -> list[dict[str, Any]]:
                         "description": (
                             "Multiple tasks to run in parallel as one wave. Each entry is a "
                             "prompt string, or an object {task, model?, "
-                            "reasoning_effort?, backend?, label?, check?, light?} whose fields "
+                            "reasoning_effort?, backend?, label?, check?, light?, task_kind?} whose fields "
                             "override the "
                             "call's batch-wide value for that task only, e.g. the same review "
                             "prompt on two models or two backends, delivered together."
@@ -468,11 +472,9 @@ def schemas(*, names_only: bool = False) -> list[dict[str, Any]]:
                     "max_turns": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": SUBAGENT_MAX_TURNS_CEILING,
                         "description": (
-                            "Override tool-call budget for this spawn "
-                            f"(0-{SUBAGENT_MAX_TURNS_CEILING}; 0 or omitted uses the "
-                            f"config default, {DEFAULT_SUBAGENT_MAX_TURNS} when unset)"
+                            "Tool-call limit for this spawn; its partial result is kept "
+                            "(0 or more; 0 or omitted is no limit)"
                         ),
                     },
                     "cwd": {
@@ -550,6 +552,15 @@ def schemas(*, names_only: bool = False) -> list[dict[str, Any]]:
                             "agent.subagent_light_tier is on, and only for a "
                             "model or reasoning_effort this call leaves unset. Batch-wide; a "
                             "tasks[] object's own true or false wins for that task."
+                        ),
+                    },
+                    "task_kind": {
+                        "type": "string",
+                        "enum": ["coding", "research", "writing", "review"],
+                        "description": (
+                            "Optional. What the work is. Picks the owner's default model "
+                            "and effort for that kind, if set; only this call's own pick "
+                            "outranks it."
                         ),
                     },
                     "label": {
@@ -632,11 +643,9 @@ def schemas(*, names_only: bool = False) -> list[dict[str, Any]]:
                     "max_turns": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": SUBAGENT_MAX_TURNS_CEILING,
                         "description": (
-                            "Override tool-call budget for this turn "
-                            f"(0-{SUBAGENT_MAX_TURNS_CEILING}; 0 or omitted uses the "
-                            "config default)"
+                            "Tool-call limit for this turn; its partial result is kept "
+                            "(0 or more; 0 or omitted is no limit)"
                         ),
                     },
                     "model": {"type": "string", "description": "Model override"},
@@ -826,14 +835,11 @@ def schemas(*, names_only: bool = False) -> list[dict[str, Any]]:
                                 },
                                 "prompt": {
                                     "type": "string",
-                                    # The handler keeps only this many characters of a
-                                    # prompt (``spawn_sub_agents`` in ``wave.py``), so the
-                                    # model is told the bound before it writes, as
-                                    # ``_BRIEF_LIMIT`` tells it for spawn_run's brief.
-                                    "maxLength": MAX_MEDIUM_STRING,
-                                    "description": "Task/prompt for the sub-agent. HARD "
-                                    f"LIMIT: {MAX_MEDIUM_STRING} characters; put a longer "
-                                    "brief in a file.",
+                                    # A brief, held to the bound spawn_run's are: the
+                                    # handler refuses a longer prompt (``spawn_sub_agents``
+                                    # in ``wave.py``).
+                                    "maxLength": MAX_LONG_STRING,
+                                    "description": "Task/prompt for the sub-agent." + _BRIEF_LIMIT,
                                 },
                             },
                             "required": ["prompt"],

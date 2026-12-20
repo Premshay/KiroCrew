@@ -59,7 +59,6 @@ export const BUILTIN_COMPONENT_REGISTRY: Record<string, BuiltinAppEntry> = {
   '/code-review-sage': { component: lazy(() => import('./code-review-sage/CodeReviewSagePage')), appId: 'code-review-sage' },
   '/design-critique': { component: lazy(() => import('./design-critique/DesignCritiquePage')), appId: 'design-critique' },
   '/workflows': { component: lazy(() => import('./workflows/WorkflowsPage')), appId: 'workflows' },
-  '/dev-fleet': { component: lazy(() => import('./dev-fleet/DevFleetPage')), appId: 'dev-fleet' },
 }
 
 /**

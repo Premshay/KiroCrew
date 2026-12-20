@@ -211,10 +211,6 @@ spec:
               value: {{ .Values.port | quote }}
             - name: TMPDIR
               value: /tmp
-            {{- with .Values.kiroCliBin }}
-            - name: KIROCREW_KIRO_BIN
-              value: {{ . | quote }}
-            {{- end }}
             # Pod logs are readable by anyone with log access: print no login link.
             - name: KIROCREW_STARTUP_LOGIN_LINK
               value: "off"
@@ -227,6 +223,13 @@ spec:
               value: {{ .Values.workloadIdentity.profileArn | quote }}
             - name: KIROCREW_WORKLOAD_IDENTITY_SVID_FILE
               value: {{ $svidFile | quote }}
+            {{- end }}
+            {{- with $kiro.leaseUrl }}
+            # Kiro Crew sends the lease credential only to its built-in lease
+            # hosts and the hosts named here: name the lease URL's host,
+            # without a port (an entry with one is dropped).
+            - name: KIROCREW_RELAY_LEASE_HOSTS
+              value: {{ regexReplaceAll ":[0-9]*$" (urlParse .).host "" | quote }}
             {{- end }}
           ports:
             - name: dashboard

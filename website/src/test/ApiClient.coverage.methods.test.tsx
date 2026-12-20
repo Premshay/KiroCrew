@@ -648,6 +648,7 @@ describe('every api method issues one well-formed /api request', () => {
     'projectTree',
     'sessionFiles',
     'sessionFileDiff',
+    'desktopAgentAddressed',
   ])
   const CALLER_SIGNAL = new AbortController().signal
 
@@ -696,6 +697,9 @@ describe('every api method issues one well-formed /api request', () => {
     // `chatHistoryPrompts(slot, limit, signal)`: `limit` is a count.
     chatHistoryPrompts: ['sw-1', 20, CALLER_SIGNAL],
     spawnStatus: ['sw-1', { signal: CALLER_SIGNAL }],
+    backgroundTasks: ['sw-1', CALLER_SIGNAL],
+    // `backgroundTaskOutput(slot, taskId, lines, signal)`: `lines` is a count.
+    backgroundTaskOutput: ['sw-1', 'sw-2', 100, CALLER_SIGNAL],
     fileSearch: ['sw-1', 'sw-2', CALLER_SIGNAL],
     pathComplete: ['sw-1', 'sw-2', 'sw-3', CALLER_SIGNAL],
     browseFiles: ['sw-1', CALLER_SIGNAL],
@@ -707,6 +711,10 @@ describe('every api method issues one well-formed /api request', () => {
     sessionArchiveRead: ['sw-1', CALLER_SIGNAL],
     // `removeMcpBodyField(row)`: the query string is the row's three fields.
     removeMcpBodyField: [{ server: 'sw-1', tool: 'sw-2', field: 'sw-3' }],
+    // `setSlackSharedPerson(userId, change)`: the body is the change, a role or a name.
+    setSlackSharedPerson: ['sw-1', { name: 'sw-2' }],
+    // `unpublishArtifact(slug, confirmed)`: the query names the confirmed publication.
+    unpublishArtifact: ['sw-1', { artifact_id: 'sw-2', published_at: 'sw-3' }],
   }
 
   it('covers the whole surface (guards against the table silently shrinking)', () => {
@@ -742,6 +750,10 @@ describe('every api method issues one well-formed /api request', () => {
     if (init?.signal !== undefined) {
       if (DEADLINE_WRAPPED_METHODS.has(name)) {
         expect(init.signal, `${name} dropped its deadline signal`).toBeInstanceOf(AbortSignal)
+      } else if ((init.method ?? 'GET').toUpperCase() === 'GET') {
+        // A read goes out with the transport's own signal, which follows the caller's,
+        // so a socket reconnect can send it again (`api/readResend`).
+        expect(init.signal, `${name} dropped the caller signal`).toBeInstanceOf(AbortSignal)
       } else {
         expect(init.signal, `${name} did not forward the caller signal`).toBe(CALLER_SIGNAL)
       }

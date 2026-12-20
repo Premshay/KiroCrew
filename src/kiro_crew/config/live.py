@@ -139,9 +139,9 @@ def watch_document(cfg: Any) -> dict[str, Any]:
     Subscribers still need to see that change.
 
     An ``agent.acp_backend`` that loads as Kiro CLI also says whether it is the
-    stored pick or the floor (``config.loader_builders.KIRO_CLI_PICK_STORED_ATTR``):
-    both read ``"kiro"``, and only the pick gets the gateway's start check
-    (``process_entry._watch_saved_kiro_pick``).
+    stored pick or the floor (``config.loader_builders.KIRO_CLI_PICK_STORED_ATTR``).
+    No load answers Kiro CLI any more (a stored ``"kiro"`` reads as KAS), so this
+    marks only a document a caller built by hand.
     """
     from kiro_crew.acp_backends import STORED_BACKEND_KIRO
     from kiro_crew.config.loader_builders import (
@@ -388,6 +388,23 @@ def _keep_last_valid(
         _base_unreadable=cfg._base_unreadable,
         _overlay_unreadable=cfg._overlay_unreadable,
     )
+
+
+def load_last_valid(prev: "KiroCrewConfig | None") -> "KiroCrewConfig":
+    """Load the config files now, keeping *prev*'s values while one of them is torn.
+
+    For a caller that loads the files itself rather than reading
+    :func:`snapshot` (the MCP broker's applies, which must see a stub change
+    saved a moment ago): the watcher's own reload rule, :func:`_keep_last_valid`,
+    so a torn file never hands such a caller the loader's defaults. BLOCKING.
+
+    The load's own per-read flags count as torn too: a save that lands between
+    the load and the probe leaves the probe reading a whole file while the load
+    holds the defaults it answered for the torn one.
+    """
+    cfg = ConfigWatch._load()
+    torn = cfg._base_unreadable or cfg._overlay_unreadable or ConfigWatch._document_is_torn()
+    return _keep_last_valid(prev, cfg, torn_now=torn)
 
 
 class ConfigWatch:
@@ -1573,6 +1590,7 @@ __all__ = [
     "current",
     "diff_config_docs",
     "flatten_config",
+    "load_last_valid",
     "notify_config_written",
     "reset_for_tests",
     "snapshot",

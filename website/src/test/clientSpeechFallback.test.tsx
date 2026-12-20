@@ -18,12 +18,14 @@ import { useWebSocket } from '../hooks/useWebSocket'
 import { store as globalStore } from '../store'
 import chatReducer, { setActiveSlot, clearMessages } from '../store/chatSlice'
 import { recentErrors } from '../utils/errorReport'
+import { _resetSpoken, noteSpoken, playedSince } from '../lib/spokenLines'
 import { ACTIVE, WS_INSTANCES, MockWebSocket, mirrorVoiceFlagsToSingleton } from './UseWebSocketCoverageTestUtils'
 
 // ── Web Speech fake ───────────────────────────────────────────────────
 
 class FakeUtterance {
   rate = 1
+  onstart: (() => void) | null = null
   onend: (() => void) | null = null
   onerror: ((e: { error: string }) => void) | null = null
   constructor(public text: string) {}
@@ -183,6 +185,29 @@ function captureEvents(types: string[]) {
 }
 
 describe('voiceSynthesize start/fail contract', () => {
+  it('requests a direct Pocket clip for manual playback and delivers its bytes', async () => {
+    const audio = new Uint8Array([82, 73, 70, 70])
+    const jfetch = vi.fn().mockResolvedValue(new Response(audio, {
+      headers: { 'Content-Type': 'audio/wav' },
+    }))
+    const j = vi.fn()
+    const transport = { j, jfetch } as unknown as Parameters<typeof createVoiceEndpoints>[0]
+    const cap = captureEvents(['voice-synthesis-audio'])
+    try {
+      await createVoiceEndpoints(transport).synthesis.voiceSynthesize('chat-a', 'speak me', {
+        clientFallback: true, request_id: 'clip-id',
+      })
+      expect(JSON.parse(jfetch.mock.calls[0][1].body)).toMatchObject({ pocket_http_audio: true })
+      expect(cap.seen).toEqual([{
+        type: 'voice-synthesis-audio',
+        detail: { slot: 'chat-a', request_id: 'clip-id', audio: audio.buffer, mime: 'audio/wav' },
+      }])
+      expect(j).not.toHaveBeenCalled()
+    } finally {
+      cap.dispose()
+    }
+  })
+
   it('carries clientFallback and text on the start event so the owner can decide', () => {
     const synthesis = makeEndpoints(null)
     const cap = captureEvents(['voice-synthesis-start'])
@@ -283,6 +308,19 @@ describe('playback owner client fallback (#22710)', () => {
     act(() => { window.dispatchEvent(new Event('voice-stop')) })
     act(() => { ws.simulateMessage({ type: 'voice_error', data: { slot: ACTIVE, request_id: 'rq-stop', code: 'voice_unavailable' } }) })
     expect(spoken.map(u => u.text)).not.toContain('cancelled reply')
+  })
+
+  it('notes what it speaks as playing once the engine starts saying it, until it ends', () => {
+    _resetSpoken()
+    const { spoken } = installSpeechSynthesis()
+    const ws = mount({ slot: ACTIVE, request_id: 'rq-heard', clientFallback: true, text: 'The reply said on the client.' })
+    act(() => { ws.simulateMessage({ type: 'voice_error', data: { slot: ACTIVE, request_id: 'rq-heard', code: 'voice_unavailable' } }) })
+    for (let i = 1; i <= 9; i++) noteSpoken(`Queued line ${i}.`)
+    expect(playedSince(Infinity)).not.toContain('The reply said on the client.')
+    act(() => { spoken[0].onstart?.() })
+    expect(playedSince(Infinity)).toContain('The reply said on the client.')
+    act(() => { spoken[0].onend?.() })
+    expect(playedSince(Infinity)).not.toContain('The reply said on the client.')
   })
 
   it('speaks the gateway-cleaned text when the error carries speakable', () => {

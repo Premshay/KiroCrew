@@ -524,6 +524,29 @@ async def _close_member_thread_workers(state: Any, name: str, cfg: KiroCrewConfi
         logger.warning("could not close the workers of removed Bot %r", name, exc_info=True)
 
 
+async def _revoke_bot_messaging_keys(name: str, cfg: Any) -> None:
+    """Drop a deleted Bot's bot messaging keys now, so its model tools stop at once.
+
+    *cfg* is the config read while the record was still in it, for the slug. A slug
+    another Bot record holds now is left alone. Best-effort: a running server that
+    cannot be told still loses the keys when it restarts without them.
+    """
+    try:
+        from kiro_crew.channel_host import bot_messaging
+        from kiro_crew.members import member_slug
+
+        chat = bot_messaging.running()
+        if chat is None:
+            return
+        slug = member_slug(name, cfg)
+        now = await asyncio.to_thread(lambda: bot_messaging.bots_of(KiroCrewConfig.load()))
+        if slug in now:
+            return
+        await chat.forget_bot(slug)
+    except Exception:
+        logger.warning("could not revoke the bot messaging keys of %r", name, exc_info=True)
+
+
 async def _delete_crew_member(
     state: Any,
     name: str,
@@ -659,6 +682,12 @@ async def _delete_crew_member(
             # The asked-once page offer, under the same hold and on the same slug:
             # it sits in ``crew-panels``, which no other step here reaches.
             _reclaim_deleted_member_page_offer(name, cfg)
+            # The Bot page's record of apps' wakes is by name: a Bot made later under
+            # the same name must not list this one's, a wake still running included.
+            # Under the same hold, so no replacement can wake before it.
+            from kiro_crew.dashboard import crew_api_bot_wake_view
+
+            crew_api_bot_wake_view.forget_bot(name)
             return retired_store
 
         try:
@@ -707,6 +736,7 @@ async def _delete_crew_member(
 
                 await agent_folders.announce_written(state)
     await _close_member_thread_workers(state, name, cfg)
+    await _revoke_bot_messaging_keys(name, cfg)
     return "deleted"
 
 

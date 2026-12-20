@@ -18,7 +18,8 @@ and steering), ``member`` (member identity and the V2 essentials envelope),
 ``turn`` (follow-up turn additions and the user's own turn text) and
 ``output_contract`` (the critical rules and the UI-language steer). The builder's
 methods are composed from ``session_start`` (``build_session_context``),
-``turn_message`` (``build_message``), ``agent_spec`` (the agent prompt, its templates
+``turn_message`` (``build_message``, with its triggered skills in
+``turn_message_skills``), ``agent_spec`` (the agent prompt, its templates
 and the agent-spec reads), ``delivery_records`` (what each session was already sent)
 and ``member_gates`` (the member desk and dispatch gates and the member entry
 points). Their names stay importable from here, and the names callers rebind on
@@ -74,6 +75,7 @@ from kiro_crew.config.paths import kiro_agents_dir  # noqa: F401
 from kiro_crew.context_assembly import agent_spec as _agent_spec
 from kiro_crew.context_assembly import aws_access as _aws_access  # noqa: F401 - loaded eagerly
 from kiro_crew.context_assembly import budget as _budgets  # noqa: F401 - loaded eagerly
+from kiro_crew.context_assembly import cancelled_turn_rows as _cancelled_turn_rows
 from kiro_crew.context_assembly import delivery_records as _delivery_records
 from kiro_crew.context_assembly import inclusion as _inclusion  # noqa: F401 - loaded eagerly
 from kiro_crew.context_assembly import markers as _markers  # noqa: F401 - loaded eagerly
@@ -88,6 +90,7 @@ from kiro_crew.context_assembly import store_admission as _store_admission  # no
 from kiro_crew.context_assembly import tool_names as _tool_names  # noqa: F401 - loaded eagerly
 from kiro_crew.context_assembly import turn as _turn  # noqa: F401 - loaded eagerly
 from kiro_crew.context_assembly import turn_message as _turn_message  # noqa: F401 - loaded eagerly
+from kiro_crew.context_assembly import turn_message_skills as _turn_message_skills  # noqa: F401
 from kiro_crew.context_assembly import worker_mcp as _worker_mcp  # noqa: F401 - loaded eagerly
 from kiro_crew.context_assembly.agent_spec import (  # noqa: F401
     _load_seat_resources,
@@ -769,6 +772,7 @@ async def _open_store_vectors(name: str, generation: int) -> "VectorMemoryStore 
     from kiro_crew.embeddings import (
         make_sync_embed_fn,
         model_file_present,
+        ollama_backend_selected,
         reconcile_store_embedding_space,
     )
     from kiro_crew.memory_stores import UnknownMemoryStore, require_memory_store, resolve_store_path
@@ -801,7 +805,7 @@ async def _open_store_vectors(name: str, generation: int) -> "VectorMemoryStore 
             if cancelled.is_set():
                 return None
             store.embed_fn_factory = make_sync_embed_fn
-            if model_file_present():
+            if model_file_present() or ollama_backend_selected():
                 store.embed_fn = _shared_embed_fn()
             if declaration.memory_version != 2:
                 try:
@@ -1270,18 +1274,14 @@ def build_cancelled_turn_preamble(
     )
 
 
+_newest_turn_rows = _cancelled_turn_rows.newest_turn_rows
+
+
 # ── Provider-Agnostic Session Replay ──
 
 
 def _without_warm_task_brief_messages(messages: list[dict]) -> list[dict]:
     return [row for row in messages if not is_warm_task_brief_message(row)]
-
-
-def _newest_turn_rows(rows: Iterator[dict]) -> list[dict]:
-    """The newest 20 rows that are not warm task briefs, oldest first, from *rows* newest first."""
-    kept = list(itertools.islice((r for r in rows if not is_warm_task_brief_message(r)), 20))
-    kept.reverse()
-    return kept
 
 
 def _rows_since_clear(rows: Iterator[dict]) -> Iterator[dict]:
@@ -1449,12 +1449,38 @@ def build_session_replay(
     return replay.translate(_MULTIBYTE_TABLE)
 
 
+def background_compaction_text(rows: list[dict]) -> str:
+    """*rows* as replay text, credential-redacted, for a background compaction.
+
+    Lives here, beside the replay it mirrors, so the output seam stays in this
+    registered sink (``dashboard/background_compaction_rows.py`` reads the rows).
+    """
+    text = "\n\n".join(f"{m['role'].title()}: {m.get('content', '')}" for m in rows)
+    with redaction_seams.output_seam(redaction_seams.ACP_PROMPT):
+        text, _ = redact_credentials(text)
+    return text.translate(_MULTIBYTE_TABLE)
+
+
+def seed_prompt_text(text: str) -> str:
+    """*text* for a seeded session start (a summary, a ledger snapshot), redacted.
+
+    A model-written summary or an agent-written ledger may repeat a credential or a
+    signed URL, so it gets the same URL and credential passes as the tool pointers
+    before a prompt carries it.
+    """
+    text, _ = redact_exfiltration_urls(text)
+    with redaction_seams.output_seam(redaction_seams.ACP_PROMPT):
+        text, _ = redact_credentials(text)
+    return text
+
+
 def build_tool_pointers(conversation_log: "ConversationLog | None", session_key: str) -> str:
     """The tool-result pointer list a context-cap trim's seed carries, redacted, or ``""``.
 
     Read through the guarded derivation seam with each key's rotated archive, so an id
     listed before a rotation stays fetchable, and a private or busy transcript lists
-    nothing; see ``context_assembly.replay.tool_pointer_text``.
+    nothing; see ``context_assembly.replay.tool_pointer_text``. Only rows after the
+    last ``/clear`` are listed: a call the person cleared away is not named again.
     """
     from kiro_crew.history import TranscriptBusy, TranscriptWithheld
 
@@ -1464,6 +1490,10 @@ def build_tool_pointers(conversation_log: "ConversationLog | None", session_key:
         rows, _keys = conversation_log.derive_messages_chained_full_with_keys(session_key)
     except (TranscriptBusy, TranscriptWithheld):
         return ""
+    for i in range(len(rows) - 1, -1, -1):
+        if is_clear_command_row(rows[i]):
+            rows = rows[i + 1 :]
+            break
     text = _replay.tool_pointer_text(rows, session_key)
     if not text:
         return ""
@@ -1740,6 +1770,11 @@ class ContextBuilder:
         self.tab_notices_for_session: (
             Callable[[str], tuple[list[str], Callable[[bool], None]] | None] | None
         ) = None
+        # Installed by the dashboard: its own state, handed to the `[DASHBOARD]` block's
+        # page read (`member_dashboard.read_fields`) so the block reads the session
+        # folds of the unit the Dashboard tab draws, the live session's. None (a CLI,
+        # a test) reads the slot's newest unit.
+        self.dashboard_state: Any = None
         # Installed by the gateway: the MCP servers a session cannot use right now,
         # by state, for the turn's `[MCP SERVERS]` block (`context_assembly.mcp_servers`),
         # and what each session was last told of them. In memory and bounded.
@@ -1758,6 +1793,11 @@ class ContextBuilder:
         # the turn that built them landed. In memory and bounded.
         self._worker_mcp_told: OrderedDict[str, tuple[str, bool]] = OrderedDict()
         self._worker_mcp_lock = threading.Lock()
+        # A digest of the `[SLACK SENDER]` block each Slack sender was sent in each
+        # session's current context window (`delivery_records.slack_sender_due`),
+        # with whether the turn that built it landed. In memory and bounded.
+        self._slack_sender_told: OrderedDict[str, dict[str, tuple[str, bool]]] = OrderedDict()
+        self._slack_sender_lock = threading.Lock()
         # Lessons each session has already been shown, keyed by the fixed-size
         # digest of its session key: its session-start block plus every per-message
         # block since, so `memory.inject_lessons_per_turn` skips them. In memory
@@ -1766,6 +1806,12 @@ class ContextBuilder:
         # The same, for `shadow` mode: what `enforce` would have sent, never
         # what was sent, so turning `enforce` on later skips nothing unsent.
         self._lessons_shadow_shown: OrderedDict[str, _ShownLessons] = OrderedDict()
+        # Each session's last request a person sent (up to the message cap), under
+        # the same key, lock and session bound: a turn that matches no skill ranks a
+        # re-send after a compaction by it (`store_admission.lesson_query`). In memory only.
+        # The count is how many requests that bound has dropped since start.
+        self._lesson_queries: OrderedDict[str, str] = OrderedDict()
+        self._lesson_queries_dropped = 0
         self._lessons_shown_lock = threading.Lock()
         # Per-session record of triggered-skill BODIES injected, so a later match
         # in the same provider window sends the cheap pointer line instead of the

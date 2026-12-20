@@ -688,15 +688,25 @@ def test_only_the_dashboard_turn_skips_the_check_and_it_runs_its_own() -> None:
 
     # Any other caller passing it would acquire with no check at all.
     assert skipping == [("dashboard/chat_turn/turn_admission.py", "_turn_admit/_claim_session")]
-    gates = [
-        call
-        for call in ast.walk(_function("dashboard/chat_turn/turn_admission.py", "_turn_admit"))
-        if isinstance(call, ast.Call)
-        and isinstance(call.func, ast.Name)
-        and call.func.id == "_retire_sessions_on_identity_change"
-    ]
-    # The turn's own check is the attended one: it is why the claim may skip.
-    assert [ast.unparse(call) for call in gates] == ["_retire_sessions_on_identity_change(state)"]
+
+    def calls(path: str, function: str, callee: str) -> list[str]:
+        return [
+            ast.unparse(call)
+            for call in ast.walk(_function(path, function))
+            if isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Name)
+            and call.func.id == callee
+        ]
+
+    # The turn's own check is the attended one: it is why the claim may skip. The
+    # turn runs it in the live-session settle it awaits before the claim.
+    settle = calls("dashboard/chat_turn/turn_admission.py", "_turn_admit", "_settle_live_session")
+    assert len(settle) == 1
+    assert calls(
+        "dashboard/chat_turn/live_session_settle.py",
+        "_settle_live_session",
+        "_retire_sessions_on_identity_change",
+    ) == ["_retire_sessions_on_identity_change(state)"]
 
 
 @pytest.mark.parametrize(
@@ -819,7 +829,8 @@ async def test_an_acquire_joining_a_check_runs_its_own_while_a_process_of_unknow
 ) -> None:
     clock = ManualClock()
     live = kp._combine_identity_fingerprints("store", "vault", "new-key")
-    stamp = kp._combine_identity_fingerprints("store", "vault", "old-key")
+    # A store source empty on one side proves no other credential, so the sweep skips it busy.
+    stamp = kp._combine_identity_fingerprints("", "vault", "new-key")
     async with _manager() as manager:
         prerequisites = _HeldReadsPrerequisites(changed=True, live=live)
         await _manager_with_a_pending_sweep(manager, prerequisites, clock)
@@ -1417,6 +1428,19 @@ def test_holds_kiro_process_of_unknown_account_counts_a_changed_key_the_holder_r
     assert keyless.holds_kiro_process_of_unknown_account(live) is False
 
 
+@pytest.mark.parametrize("slot", ["companion", "background"])
+def test_holds_kiro_process_of_unknown_account_counts_a_busy_runtime_handed_a_replaced_key(
+    slot: str,
+) -> None:
+    stamp = kp._combine_identity_fingerprints("store", "vault", "old-key")
+    live = kp._combine_identity_fingerprints("store", "vault", "new-key")
+    manager = SessionManager(KiroCrewConfig())
+    _hold_runtime(manager, slot, _identity_runtime(stamp, active=True))
+
+    # The sweep parks a busy runtime handed the replaced key, so it counts while busy.
+    assert manager.holds_kiro_process_of_unknown_account(live) is True
+
+
 @pytest.mark.parametrize("busy", ["active", "initializing"])
 @pytest.mark.parametrize("slot", ["companion", "background"])
 def test_holds_kiro_process_of_unknown_account_leaves_out_a_busy_runtime_until_it_is_idle(
@@ -1485,11 +1509,6 @@ async def test_an_unstamped_companion_runtime_forces_a_sweep_inside_the_retry_in
             kp._combine_identity_fingerprints("store", "vault"),
             kp._combine_identity_fingerprints("", "vault"),
             id="store_dropped",
-        ),
-        pytest.param(
-            kp._combine_identity_fingerprints("store", "vault", "old-key"),
-            kp._combine_identity_fingerprints("store", "vault", "new-key"),
-            id="api_key_changed",
         ),
     ],
 )

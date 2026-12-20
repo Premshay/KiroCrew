@@ -1068,6 +1068,8 @@ _EXPECTED_CALL_SITE_LABELS: dict[str, list[tuple[str, str]]] = {
     ],
     # The zero-tool confirmation reads the published alias file the harness loaded
     # after start; a link or an oversized file at the alias reads as unconfirmed.
+    # A claude session's pinned spec, read for the prompt its envelope carries.
+    "kiro_crew/acp/claude_spec_prompt.py": [("agent_prompt", "acp")],
     "kiro_crew/acp/client_mcp_array.py": [("zero_tool_confirmation", "acp")],
     # Three reads, deliberately labelled apart: the session-MCP translation resolves
     # the PROJECT checkout first (kiro-cli resolves --agent there before the user
@@ -1190,6 +1192,7 @@ _EXPECTED_CALL_SITE_LABELS: dict[str, list[tuple[str, str]]] = {
     "kiro_crew/dashboard/handlers/connections.py": [("connections_mint", "dashboard")],
     "kiro_crew/dashboard/handlers/mcp_agent_sync.py": [("mcp_app_owned_servers", "dashboard")],
     "kiro_crew/dashboard/handlers/mcp_config_entries.py": [("mcp_find_server_spec", "dashboard")],
+    "kiro_crew/dashboard/handlers/mcp_custom.py": [("mcp_restart_notice", "dashboard")],
     "kiro_crew/dashboard/handlers/mcp_gateway_routes.py": [
         ("mcp_server_rows", "dashboard"),
         ("mcp_stub_eligibility", "dashboard"),
@@ -1209,6 +1212,8 @@ _EXPECTED_CALL_SITE_LABELS: dict[str, list[tuple[str, str]]] = {
     # The doctor row naming each allowedCommands entry Kiro Crew's own gate cannot read.
     "kiro_crew/doctor_checks/agents.py": [("doctor", "cli")],
     "kiro_crew/mcp_discovery_config.py": [("mcp_discovery_agent_config", "unknown")],
+    # The broker start keeps the shared backends of the servers an enabled app mounts.
+    "kiro_crew/mcp_gateway/auto_share.py": [("mcp_app_keep_alive", "unknown")],
     # The installed spec as an OAuth discovery trust anchor; any chat interface
     # can raise the banner that triggers it.
     "kiro_crew/mcp_oauth_discovery.py": [("mcp_oauth_discovery", "unknown")],
@@ -1511,6 +1516,8 @@ _EXPECTED_SCOPE_GUARD_CALL_SITE_LABELS: dict[str, list[tuple[str, str]]] = {
 
 
 _EXPECTED_TEMPLATE_SPEC_CALL_SITE_LABELS: dict[str, list[tuple[str, str]]] = {
+    # The spec a claude session's envelope prompt comes from, chosen as the block chooses it.
+    "kiro_crew/acp/claude_spec_prompt.py": [("agent_prompt", "acp")],
     "kiro_crew/shared_context_resources.py": [("shared_resources", "context")],
     # The agent prompt, and the ``includeCrossSessionContext`` key of the same spec.
     "kiro_crew/context_assembly/agent_spec.py": [

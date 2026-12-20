@@ -37,7 +37,6 @@ const APPS = [
   ['auto-improvement', 'auto_improvement', 'auto-improvement', '/auto-improvement'],
   ['code-review-sage', 'code_review_sage', 'code-review-sage', '/code-review-sage'],
   ['command-bar', 'command_bar', 'command-bar', '/chat'],
-  ['dev-fleet', 'dev_fleet', 'dev-fleet', '/dev-fleet'],
   ['workflows', 'workflows', 'workflows', '/workflows'],
 ]
 

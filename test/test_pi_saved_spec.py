@@ -199,10 +199,10 @@ def test_a_missing_member_spec_mounts_no_stub(agents_dir, tmp_path) -> None:
 
 
 def test_every_session_composition_uses_the_bound_roster() -> None:
-    from kiro_crew.acp import client_claude_session
+    from kiro_crew.acp import client_claude_session_reissue
 
     bind = "asyncio.to_thread(self._bound_session_mcp_servers)"
-    for module, expected in ((client_start, 2), (client_claude_session, 1)):
+    for module, expected in ((client_start, 2), (client_claude_session_reissue, 1)):
         source = Path(module.__file__).read_text(encoding="utf-8")
         assert source.count(bind) == expected
         assert "self._pooled_mcp_servers" not in source

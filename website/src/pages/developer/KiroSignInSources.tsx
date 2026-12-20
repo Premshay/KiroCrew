@@ -11,7 +11,7 @@ import { useViewerIsNotOwner } from '../../hooks/sharedCrew/useSharedCrew'
 import { clearCachedModels } from '../../providers/adapters/acp'
 import ErrorNotice from '../../components/ErrorNotice'
 import { SettingsLink } from '../../components/SettingsLink'
-import { SettingRef } from '../../components/settingRef/SettingRef'
+import { SettingRef } from '../../components/settingRef/LazySettingRef'
 import { RELAY_VIEWER_CREWS_KEY, closeRelayCrews } from '../../hooks/useRelayViewerCrews'
 import { i18nT } from '../../i18n/t'
 import { AGENT_HARNESS_SETTINGS_TAB } from './kiroSignInLink'
@@ -76,19 +76,6 @@ export function ApiKeyIgnoredText({ signedIn }: { signedIn: boolean }) {
       i18nKey="pages.developer.kiroSignInCard.api_key_ignored"
       // The command the reference opens carries the value to set, not a blank.
       components={{ settingRef: <SettingRef configKey={KAS_API_KEY_SETTING} valuePlaceholder="true" /> }}
-    />
-  )
-}
-
-/**
- * How to stop using a `KIRO_API_KEY` the engine signs in with. The key is not a
- * sign-in stored here, so no Sign out turns it off; the setting does.
- */
-export function ApiKeyStopText() {
-  return (
-    <Trans
-      i18nKey="pages.developer.kiroSignInCard.api_key_in_use_stop"
-      components={{ settingRef: <SettingRef configKey={KAS_API_KEY_SETTING} valuePlaceholder="false" /> }}
     />
   )
 }

@@ -1079,6 +1079,7 @@ def worker_session_spec(
     mcp_tool_limits_carried: bool = False,
     native_tool_limits_carried: bool = False,
     mounted: bool | None = None,
+    channel: bool = True,  # False: the caller applies the bot messaging channel rewrite
 ) -> dict[str, Any]:
     """The spec a crewmate's worker session on *session_key* runs: base plus its kit.
 
@@ -1153,7 +1154,7 @@ def worker_session_spec(
     if app_turn:
         kit["app_turn"] = True
     if refuse_tool_limits or refuse_spec_policy:
-        return resolve_worker_spec(
+        spec = resolve_worker_spec(
             literal_base,
             member_id,
             refuse_tool_limits=refuse_tool_limits,
@@ -1162,7 +1163,11 @@ def worker_session_spec(
             native_tool_limits_carried=native_tool_limits_carried,
             **kit,
         )
-    return resolve_worker_spec(literal_base, member_id, **kit)
+    else:
+        spec = resolve_worker_spec(literal_base, member_id, **kit)
+    from kiro_crew.channel_host.bot_messaging_session import channel_session_spec  # bot messaging
+
+    return channel_session_spec(spec, session_key) if channel else spec
 
 
 def crewmate_worker_backend(config: KiroCrewConfig, crewmate: str | None = None) -> str:
@@ -1264,10 +1269,7 @@ def worker_kit_backend_refusal(
         refusal += inherited_harness_remedy(config, worker_harnesses(config))
     kas_reason = _backends.host_unservable_reason(_backends.ACP_BACKEND_KAS)
     if kas_reason:
-        refusal += (
-            f". KAS cannot run on this host because {kas_reason}: update kiro-cli or "
-            "turn on agent.kas_bundle, then restart Kiro Crew"
-        )
+        refusal += f". KAS cannot run on this host because {kas_reason}"
     return refusal
 
 
@@ -1297,7 +1299,7 @@ def _pinned_worker_remedy(config: KiroCrewConfig, pin: CrewBackendPin, backend: 
     """The fix for a worker its Bot's harness pin *pin* put on *backend*.
 
     Clearing the pin helps only when the member route would carry the worker. A
-    ``kiro`` pin off the KAS bundle route resolves to KAS once kiro-cli is
+    ``kiro`` pin resolves to KAS once kiro-cli is
     confirmed to offer engine v3 (``CrewBackendPin.resolve``), so on the v2 launch
     a kiro-cli update is a fix too, unless policy denies KAS.
     """
@@ -1317,7 +1319,6 @@ def _pinned_worker_remedy(config: KiroCrewConfig, pin: CrewBackendPin, backend: 
     if (
         backend == _backends.ACP_BACKEND_KIRO
         and _backends.backend_from_stored(pin.stored) == _backends.ACP_BACKEND_KIRO
-        and not pin.kas_bundle
         and kas_not_denied
     ):
         remedy += (

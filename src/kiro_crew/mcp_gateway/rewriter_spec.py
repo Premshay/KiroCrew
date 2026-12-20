@@ -27,8 +27,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Collection, Mapping
 
 from kiro_crew import platform_compat
-from kiro_crew.agent_sdk.mcp_refs import parse_tools_refs
+from kiro_crew.agent_sdk.mcp_refs import parse_tools_refs, per_tool_grants
 from kiro_crew.mcp_cleanup import (
+    KIROCREW_BIN_MCP_SERVERS,
     include_mcp_json,
     mcp_entry_is_muted,
     mcp_entry_is_registry_governed,
@@ -105,6 +106,21 @@ _WINDOWS_CMD_LINE_LIMIT = 8191
 UNPOOLABLE_SERVERS: frozenset[str] = frozenset({"creds-agent", "local-creds-agent-mcp"})
 
 
+def _report_withheld_env(notes: _RewritePassNotes | None, name: str) -> bool:
+    """Whether this pass has yet to report *name*'s withheld env; marks it reported.
+
+    Keyed by the exact name: an alias is lossy (``foo/bar`` and ``foo-bar`` share
+    one), and two servers must not share one line. Without *notes* (a caller
+    outside a pass) every call reports.
+    """
+    if notes is None:
+        return True
+    if name in notes.withheld_env_logged:
+        return False
+    notes.withheld_env_logged.add(name)
+    return True
+
+
 def is_unpoolable(name: str) -> bool:
     """Whether *name*, or the alias it is injected under, is never pooled.
 
@@ -137,6 +153,7 @@ def _build_stub_entry(
     identity_keys: Collection[str] = (),
     notes: _RewritePassNotes | None = None,
     read_buffer_limit: int = 0,
+    spec_tools: Any = None,
 ) -> dict[str, Any]:
     """Return the rewritten ``mcpServers[name]`` entry.
 
@@ -155,6 +172,17 @@ def _build_stub_entry(
     ``env`` is cleared on the wrapper: the stub passes
     env separately through its flags so the gateway can hash the
     post-substitution env into the PoolKey.
+
+    ``spec_tools`` is the agent spec's ``tools``. When it grants this server one
+    tool at a time (``@<server_name>/<tool>``, read by
+    :func:`~kiro_crew.agent_sdk.mcp_refs.per_tool_grants`), the stub is told
+    those names (``--granted-tools``) and lists only them, as kiro-cli does for
+    a server the spec declares itself. Read under the name kiro-cli sees, the
+    stub's own. Crew's own servers keep their whole list: they read per-tool
+    refs themselves, under the managed tool policy. A mirrored host and pi,
+    which mount such a server whole, and KAS, which narrows each agent of a chat
+    sharing the stub itself, are handed the stub without the flag
+    (:func:`~kiro_crew.mcp_gateway.session_servers.whole_server_stubs`).
     """
     target_args: list[str] = _spec_args(original)
     auto_approve: list[str] = list(original.get("autoApprove", []) or [])
@@ -324,6 +352,15 @@ def _build_stub_entry(
         # autoapprove_set_hash. Same bug class already fixed for env. The stub's
         # _parse_auto_approve reads JSON (with a CSV back-compat fallback).
         stub_args.extend(["--auto-approve", json.dumps(sorted(auto_approve))])
+    granted_tools = (
+        None
+        if server_name in KIROCREW_BIN_MCP_SERVERS
+        else per_tool_grants(spec_tools, server_name)
+    )
+    if granted_tools is not None:
+        # Stub-local, like the read ceiling: never sent to the daemon, so the
+        # shared backend and its PoolKey are the same for every grant.
+        stub_args.extend(["--granted-tools", json.dumps(sorted(granted_tools))])
 
     # Preserve operator-set passthrough fields (timeout, type,
     # initializationOptions, disabledTools, vendor keys, ...) that kiro-cli
@@ -812,21 +849,23 @@ def _rewrite_single_spec(
             # Log NO value derived from applying the secret predicate to the
             # env block (CodeQL taints such expressions as clear-text logging
             # of sensitive information) — only the total declared count.
-            logger.warning(
-                "rewriter: opted-in server %r (agent %r) declares env "
-                "(%d keys) of which some would be withheld from a shared "
-                "backend (%s); leaving it unwrapped so the session launches "
-                "it with its declared env.",
-                name,
-                agent_name,
-                len(entry_env),
-                (
-                    "mcp_gateway.forward_declared_env is off — enable it to pool"
-                    if not forward_env
-                    else "rotating-secret/credential keys are never forwarded — "
-                    "the backend must read them from disk to pool"
-                ),
-            )
+            if _report_withheld_env(notes, name):
+                logger.warning(
+                    "rewriter: opted-in server %r (agent %r) declares env "
+                    "(%d keys) of which some would be withheld from a shared "
+                    "backend (%s); leaving it unwrapped so the session launches "
+                    "it with its declared env. Logged once per rewrite pass "
+                    "for this server.",
+                    name,
+                    agent_name,
+                    len(entry_env),
+                    (
+                        "mcp_gateway.forward_declared_env is off — enable it to pool"
+                        if not forward_env
+                        else "rotating-secret/credential keys are never forwarded — "
+                        "the backend must read them from disk to pool"
+                    ),
+                )
             new_servers[name] = {k: v for k, v in entry.items() if k != "poolable"}
             continue
         if not _admit_launch(
@@ -874,6 +913,7 @@ def _rewrite_single_spec(
             identity_keys=identity_keys,
             read_buffer_limit=read_buffer_limit,
             notes=notes,
+            spec_tools=spec.get("tools"),
         )
         wrapped += 1
 
@@ -1018,6 +1058,7 @@ def _rewrite_single_spec(
             identity_keys=identity_keys,
             read_buffer_limit=read_buffer_limit,
             notes=notes,
+            spec_tools=spec.get("tools"),
         )
         wrapped += 1
         seen_targets.add(inject_sig)
@@ -1153,19 +1194,21 @@ def _injectable_settings_servers(
             # Leave it raw.
             # Same CodeQL constraint as the per-agent site: log only the
             # total declared count, never the secret-predicate-derived one.
-            logger.warning(
-                "rewriter: opted-in settings server %r declares env "
-                "(%d keys) of which some would be withheld from a shared "
-                "backend (%s); leaving it to kiro-cli's own settings merge.",
-                name,
-                len(entry_env),
-                (
-                    "mcp_gateway.forward_declared_env is off — enable it to pool"
-                    if not forward_env
-                    else "rotating-secret/credential keys are never forwarded — "
-                    "the backend must read them from disk to pool"
-                ),
-            )
+            if _report_withheld_env(notes, name):
+                logger.warning(
+                    "rewriter: opted-in settings server %r declares env "
+                    "(%d keys) of which some would be withheld from a shared "
+                    "backend (%s); leaving it to kiro-cli's own settings merge. "
+                    "Logged once per rewrite pass for this server.",
+                    name,
+                    len(entry_env),
+                    (
+                        "mcp_gateway.forward_declared_env is off — enable it to pool"
+                        if not forward_env
+                        else "rotating-secret/credential keys are never forwarded — "
+                        "the backend must read them from disk to pool"
+                    ),
+                )
             continue
         out[name] = entry
     return out
@@ -1233,3 +1276,40 @@ def _admit_launch(
         )
         return False
     return True
+
+
+#: The overlay key that holds the broker stubs of the servers Crew adds to a
+#: custom agent at spawn (``acp.default_crew_servers``). Kept apart from
+#: ``mcpServers``, whose stubs every host is sent: a stub mounts its server
+#: whatever ``tools`` says, and only a host whose session spec gets these servers
+#: may mount them (``session_servers.pooled_session_servers``).
+CREW_ADDED_KEY = "crewAddedMcpServers"
+
+
+def crew_added_stubs(spec: dict[str, Any], wrap_kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Broker stubs for the servers Crew adds to custom agent *spec* at spawn.
+
+    Wrapped by :func:`_rewrite_single_spec` with *wrap_kwargs* (the pass's own
+    settings), under the agent's own ``--agent`` identity, so the stub set, the
+    approvals and the target env follow every rule a declared server does. Empty
+    for any agent Crew adds nothing to; a server the file declares in a shape of
+    its own is not one Crew adds.
+    """
+    from kiro_crew.agent_sdk import crew_added_server_entries
+
+    agent_name = str(spec.get("name") or "")
+    entries, tools = crew_added_server_entries(agent_name, spec)
+    # Only a server the pass stubs gets one; the rest are left to the spec as before.
+    entries = {name: e for name, e in entries.items() if name in wrap_kwargs["stub_servers"]}
+    if not entries:
+        return {}
+    wrapped, _count = _rewrite_single_spec(
+        {"name": agent_name, "mcpServers": entries, "tools": tools},
+        **wrap_kwargs,
+        inject_servers={},
+    )
+    return {
+        name: entry
+        for name, entry in (wrapped.get("mcpServers") or {}).items()
+        if isinstance(entry, dict) and entry.get(_WRAPPER_MARKER) is True
+    }

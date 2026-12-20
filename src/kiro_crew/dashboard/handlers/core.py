@@ -57,7 +57,6 @@ from kiro_crew.config.loader import (
     SOFT_STOP_BUDGET_MAX,
     SOFT_STOP_BUDGET_MIN,
     SUBAGENT_AUTO_MAX_CEILING,
-    SUBAGENT_MAX_TURNS_CEILING,
     SWEEP_CHUNK_BUDGET_MAX,
     ConfigReadError,
     ConfigWriteRefused,
@@ -118,6 +117,7 @@ from kiro_crew.effort import EFFORT_LEVELS
 from kiro_crew.executors import discovery_executor
 from kiro_crew.external_text import redact_external_text as _redact_external
 from kiro_crew.gateway_identity import cached_gateway_id, gateway_id
+from kiro_crew.log_gate import info_past_default_gate
 from kiro_crew.mcp_gateway.socketsec import PeerCredResult, check_peer_is_self
 from kiro_crew.security_posture import build_posture_snapshot_async, posture_counts_async
 from kiro_crew.session_workspace import is_valid_id
@@ -618,7 +618,7 @@ async def api_theme_config(request: web.Request) -> web.Response:
         # stored choice.
         if not isinstance(language, str):
             raise web.HTTPBadRequest(text="language must be a string")
-        if language and not _LANGUAGE_TAG_RE.match(language):
+        if language and not _LANGUAGE_TAG_RE.fullmatch(language):
             raise web.HTTPBadRequest(
                 text="language must be '' or a BCP-47 tag (e.g. 'en', 'zh-CN')"
             )
@@ -787,6 +787,8 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _preview,
         _selectable_acp_backends,
         _tier,
+        judge_pin_takes,
+        mark_judge_pin_refusals,
     )
     from kiro_crew.dashboard.handlers.core_config_view import (
         _AGENT_UNTRUSTED_TEXT_FIELDS,
@@ -1293,7 +1295,12 @@ async def api_shutdown(request: web.Request) -> web.Response:
         from kiro_crew import kept_grants
 
         await asyncio.to_thread(kept_grants.mark_user_stop, "desktop")
-    logger.info("shutdown requested via /api/shutdown — triggering graceful stop")
+    info_past_default_gate(
+        logger,
+        "shutdown requested via /api/shutdown — triggering graceful stop: restart=%s user_stop=%s",
+        restart,
+        user_stop,
+    )
 
     # Fire the shutdown only AFTER this 200 has flushed to the client, so the
     # desktop app receives a definitive ack before the gateway tears down.
@@ -1317,6 +1324,7 @@ async def api_app_token(request: web.Request) -> web.Response:
     """
     from kiro_crew import edition_locks
     from kiro_crew.apps.crew_api_grant import PREVIEW_NAME, install_digest
+    from kiro_crew.apps.manager import app_token_iat_floor
     from kiro_crew.dashboard import app_crew_api_token
     from kiro_crew.dashboard.token_auth import generate_token, validate_app_secret  # noqa: F811
     from kiro_crew.dashboard.token_auth_tokens import LINK_WINDOW_SECS
@@ -1370,7 +1378,7 @@ async def api_app_token(request: web.Request) -> web.Response:
             )
         # After the body read, the secret it proved must still be this App's, and the
         # App still on, when the App Kit token is minted. Off the loop: the check reads
-        # sealed records from disk, and nothing awaits between it and the mint.
+        # sealed records from disk, and only the cutoff read below awaits before the mint.
         if not await asyncio.to_thread(
             app_crew_api_token.still_this_install, app_name, presented_install
         ):
@@ -1385,7 +1393,10 @@ async def api_app_token(request: web.Request) -> web.Response:
                 {"error": "invalid secret", "code": "invalid_secret"}, status=403
             )
 
-    token = generate_token(app_name, app=app_name)
+    # ``iat`` just past the App's cutoff, which can be ahead of the clock. Off the loop: it
+    # reads the install record.
+    iat_floor = await asyncio.to_thread(app_token_iat_floor, app_name)
+    token = generate_token(app_name, app=app_name, iat_floor=iat_floor)
     sel().log_api_access(
         caller=app_name,
         operation="app_token_exchange",

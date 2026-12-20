@@ -6,9 +6,6 @@ BUILTIN_NAMES: list[str] = [
     "code_review_sage",
     # MERGE-REVIEW: The standalone pin lacks our saved reviews and scope builder.
     "design_critique",
-    # Spawned backend AND in-gateway routes: the live-target cutover must run in the
-    # gateway process (gateway_routes.py), so the package exports register_routes.
-    "dev_fleet",
 ]
 
 # Deploy-web lives in the core deploy module, not as a separate builtin.

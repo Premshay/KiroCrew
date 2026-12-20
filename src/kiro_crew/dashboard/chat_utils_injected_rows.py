@@ -2,8 +2,8 @@
 
 The synthetic recovery instructions the runner injects, the structural kinds of its
 notices, app messages, cron notifications and sub-agent deliveries, the recovery payload
-a replay carries, and the queue operations that pick the next message or edit and
-remove a queued placeholder.
+a replay carries and the host-minted provenance a recovery entry is authorized by, and
+the queue operations that pick the next message or edit and remove a queued placeholder.
 
 Served through :mod:`kiro_crew.dashboard.chat_utils`, which callers and tests import and
 patch; this module never imports it.
@@ -484,12 +484,25 @@ WORKFLOW_FOLLOWUP_KIND = "workflow_followup"
 #: drains as an ``inject`` row (``injectKind: heartbeat``), never the person's bubble.
 HEARTBEAT_PROMPT_KIND = "heartbeat_prompt"
 
+#: A running sub-agent's health notice to its parent's chat
+#: (``subagent_manager/health_notice``): the run stalled or has run long, and the
+#: parent decides whether to wait, steer or stop it. The gateway's words, so it
+#: drains as an ``inject`` row (``injectKind: subagent_health``), never the
+#: person's bubble. Not kept across a restart: the run it describes is gone.
+SUBAGENT_HEALTH_PROMPT_KIND = "subagent_health_prompt"
+
+#: Entry meta key of a queued health notice: ``{"id": <run id>, "reason": <reason>}``,
+#: the fact the notice states. The queue drain drops the entry once that fact has
+#: passed (``steer_queue._drop_stale_health_notices``).
+SUBAGENT_HEALTH_META = "subagentHealth"
+
 #: The gateway prompts ``_ChatSlot.enqueue_or_run_prompt`` can carry, each mapped
 #: to the ``injectKind`` of the row it writes on the run arm and drains to when
 #: queued, so both arms draw the same row.
 GATEWAY_PROMPT_INJECT_KINDS = {
     WORKFLOW_FOLLOWUP_KIND: "workflow",
     HEARTBEAT_PROMPT_KIND: "heartbeat",
+    SUBAGENT_HEALTH_PROMPT_KIND: "subagent_health",
 }
 
 #: Provenance banner wrapped around every app-originated message. Structural
@@ -571,6 +584,33 @@ def is_synthetic_recovery_item(item: dict) -> bool:
         SYNTHETIC_RECOVERY_KIND,
         FALSE_TOOL_BLOCKER_REPLAY_KIND,
     )
+
+
+class RecoveryProvenance(str, Enum):
+    """Host-minted ownership carried by a synthetic recovery queue entry.
+
+    Recovery text and payload describe what the next turn receives; neither can
+    identify why it was enqueued because independent retry mechanisms may use the
+    same continuation text. This tag is the authorization identity consumed at
+    queue drain. Its provider-budget value deliberately equals the corresponding
+    structural stop reason so the producer and consumer cannot drift.
+    """
+
+    PROVIDER_BUDGET_ARTIFACT = "provider_budget_artifact"
+    TRANSIENT_RETRY = "transient_retry"
+
+
+# Named by the path callers import it from: the facade that serves it.
+RecoveryProvenance.__module__ = "kiro_crew.dashboard.chat_utils"
+
+
+RECOVERY_PROVENANCE_META_KEY = "recoveryProvenance"
+
+
+def has_recovery_provenance(item: dict, provenance: RecoveryProvenance) -> bool:
+    """Return whether a queue entry carries one exact host-minted provenance."""
+    meta = item.get("meta")
+    return isinstance(meta, dict) and meta.get(RECOVERY_PROVENANCE_META_KEY) == provenance.value
 
 
 class RecoveryPayload(str, Enum):
@@ -693,6 +733,16 @@ TEXT_INJECTED_META_KEY = "textInjected"
 #: editor's own.
 MENTION_TYPED_WORDS_META_KEY = "mentionTypedWords"
 
+#: Queue-entry and row meta key: the one user segment of a message its producer
+#: marked as partly context (an API request's last user message), as a string. A
+#: recovery requeue and a Resume record of such a turn write it, and so does the
+#: API route on the request's row, because the text they keep is a plain string
+#: that does not say where that segment is. The drain runs the entry, and
+#: Regenerate the row, with ``_carried_user_segment``, which ``_turn_dispatch_prep``
+#: reads as what the person asked, so a replay of the request reads the earlier
+#: messages for no ``$skill`` and no skill trigger. An edit drops it.
+CARRIED_USER_SEGMENT_META_KEY = "carriedUserSegment"
+
 #: Queue-entry meta key: this entry is an AUTOMATION steer (a work-ledger wake)
 #: that the running turn ended before taking. Its value is the row's
 #: ``meta.nudge`` (``{"cycle", "loop_id"}``). The drain writes the entry as a
@@ -703,6 +753,14 @@ AUTOMATION_STEER_META = "automation_steer"
 #: entry carrying :data:`AUTOMATION_STEER_META`, so the client never draws its
 #: card as the person's own words.
 AUTOMATION_STEER_WIRE_KEY = "automationSteer"
+
+#: Queue-entry meta key: the entry is a turn the chat answers from its whole text
+#: (a Kiro Agent workflow launch, reconnect or observe marker,
+#: ``dashboard/handlers/kas_workflows.py``), so it drains alone. Merged with another
+#: message it would be part of the prompt, and the turn would go to the model as text.
+#: On another harness it is also what makes the turn the router's to answer, unless
+#: a person edited the entry (``kas_workflow_turn._router_sent``).
+DRAINS_ALONE_META = "drains_alone"
 
 
 def releases_past_subagent_hold(item: dict) -> bool:
@@ -827,7 +885,8 @@ def _dequeue_next_message(slot, merge_enabled: bool, *, selected: bool = False) 
     A merge run stops at a system injection, at an attachment-bearing entry
     (see :func:`carries_attachments`), at a possibly-delivered steer
     (``STEER_POSSIBLY_DELIVERED_META``), at a requeued automation steer
-    (:data:`AUTOMATION_STEER_META`), at an entry a decision steered
+    (:data:`AUTOMATION_STEER_META`), at a turn read from its whole text
+    (:data:`DRAINS_ALONE_META`), at an entry a decision steered
     (``meta.decisions_strip``) and where the stamped turn actor
     changes, so an app's queued send never folds into the user's own words, and
     where the stamped source channels change, so a turn admission refuses for one
@@ -858,6 +917,8 @@ def _dequeue_next_message(slot, merge_enabled: bool, *, selected: bool = False) 
                 or (item.get("meta") or {}).get(STEER_POSSIBLY_DELIVERED_META)
                 # Automation text, never folded into a person's row.
                 or (item.get("meta") or {}).get(AUTOMATION_STEER_META)
+                # A marker the chat's turn matches whole; merged, no run starts.
+                or (item.get("meta") or {}).get(DRAINS_ALONE_META) is True
                 # A decision's receipt names one message; a merged row has one meta.
                 or (item.get("meta") or {}).get("decisions_strip")
             ):
@@ -918,8 +979,21 @@ def _dequeue_next_system_message(slot, *, system_only: bool = False) -> tuple:
     person asked to drop. The successor's own admission consume does not allow
     discards, so nothing downstream would catch it.
 
-    An entry restored from disk that the user did not choose never drains here:
-    this path runs no containment sweep, and such a card waits for the user.
+    An entry restored from disk that the user did not choose never drains here
+    (:func:`released_by_hold`).
+    """
+    for i, item in enumerate(slot._queue):
+        if released_by_hold(item, system_only=system_only):
+            popped = slot.queue_pop(i)
+            return popped["content"], [popped]
+    return None, []
+
+
+def released_by_hold(item: dict, *, system_only: bool = False) -> bool:
+    """Whether the user hold in force lets *item* drain.
+
+    A restored card the user did not choose waits for the user: the hold's
+    dequeue runs no containment sweep.
     """
     # Local import: slot_queue_repository reaches this module at call time.
     from kiro_crew.dashboard.queue_edit_hold import edit_held
@@ -928,15 +1002,11 @@ def _dequeue_next_system_message(slot, *, system_only: bool = False) -> tuple:
         RESTORED_SEND_CHOSEN_KEY,
     )
 
+    if item.get(RESTORED_QUEUE_KEY) and not item.get(RESTORED_SEND_CHOSEN_KEY):
+        return False
+    # A steer that fell back to the queue passes the user hold, but not
+    # while the person has its card's editor open.
+    if edit_held(item):
+        return False
     release = is_system_injection_item if system_only else releases_past_subagent_hold
-    for i, item in enumerate(slot._queue):
-        if item.get(RESTORED_QUEUE_KEY) and not item.get(RESTORED_SEND_CHOSEN_KEY):
-            continue
-        # A steer that fell back to the queue passes the user hold, but not
-        # while the person has its card's editor open.
-        if edit_held(item):
-            continue
-        if release(item):
-            popped = slot.queue_pop(i)
-            return popped["content"], [popped]
-    return None, []
+    return release(item)

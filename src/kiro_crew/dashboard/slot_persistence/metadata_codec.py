@@ -63,6 +63,7 @@ from kiro_crew.dashboard.chat_utils import (
 from kiro_crew.dashboard.slot_buffers import (
     restore_deferred_note_hold,
     sanitize_restored_deferred_notes,
+    turn_prompt_for_line,
 )
 from kiro_crew.history import transcript_stem, transcript_stems
 from kiro_crew.memory_stores import named_store_or_empty
@@ -595,49 +596,17 @@ _CRON_CREATOR_PREFIX = "cron:"
 
 
 def _read_created_by(r: _Read) -> None:
-    # Creator attribution, so the member ownership boundary in session-control
-    # authorization survives a restart. A sandboxed shell can write this line, so
-    # ``created_by`` is only a claim. A claim naming a session is kept when the crew
-    # log's creation records, which no sandboxed process can write, name the same
-    # creator, and is otherwise ``UNVERIFIED_CREATOR`` (fenced, matching no caller),
-    # the rule a revive applies. A cron's stamp names no session, so the crew log
-    # holds no edge to check it against, and it is kept as written, except on a
-    # slot under a name the gateway gives its own tabs: no cron's chat route opens
-    # one there (``cron_creator_admission``), so that claim is fenced like any
-    # other the records do not back, and the tab stays its job's or run's.
-    # ``created_by_sid`` is never restored, and ``_lineage_minted`` stays False.
-    claimed = r.meta.get("created_by")
-    if claimed:
-        # circular import: session control imports the chat persistence facade.
-        from kiro_crew.dashboard.session_control_parts.caller_access import (
-            UNATTENDED_SLOT_PREFIXES,
-        )
-        from kiro_crew.dashboard.session_control_parts.session_revive import (
-            UNVERIFIED_CREATOR,
-            _creation_parent,
-        )
+    from kiro_crew.dashboard import chat_persistence as cp  # circular import: facade imports owners
 
-        claimed = str(claimed)
-        if claimed.startswith(_CRON_CREATOR_PREFIX):
-            verified = not r.slot.key.casefold().startswith(UNATTENDED_SLOT_PREFIXES)
-        else:
-            verified = _creation_parent(r.slot.key) == claimed
-        r.slot._created_by = claimed if verified else UNVERIFIED_CREATOR
-        # A fence here is a verdict on what the tree held at THIS moment. The tree can
-        # learn the creation record later in the same process, so the claim is kept for
-        # ``session_revive.reconfirm_restored_creators``, which re-checks it on each tree
-        # change and lifts the fence only when the crew log names this creator.
-        r.slot._unconfirmed_creator = "" if verified else claimed
-        # A worker a Bot's own thread created is thread-born (``members.worker_conducts``);
-        # only the verified creator says so, so an unverified claim marks nothing here,
-        # and ``reconfirm_restored_creators`` marks it if the tree confirms it later.
-        from kiro_crew import members as members_mod  # members imports artifacts: see cp
+    cp._restore_created_by(r.slot, r.meta)
 
-        members_mod.note_worker_lineage(r.slot.key, r.slot._created_by)
-        # A mode a person set on this session lived in memory and did not survive,
-        # so the session follows its creator's next mode change again. A raise
-        # still needs the crew log's creation record (``approval_inheritance``).
-        r.slot._posture_inherited = True
+
+def _read_nest_parent(r: _Read) -> None:
+    # The owner-named sidebar parent, kept as a CLAIM so the next save writes it back.
+    # ``_nest_minted`` stays False, so the lineage join never nests on it.
+    claimed = r.meta.get("nest_parent")
+    if isinstance(claimed, str) and claimed:
+        r.slot._nest_parent = claimed
 
 
 def _creator_line(slot: Any) -> str:
@@ -676,6 +645,9 @@ def _read_participants(r: _Read) -> None:
     from kiro_crew.shared_crew import participants as shared_crew_participants
 
     shared_crew_participants.restore_from_metadata(r.slot, r.meta)
+    # Who wrote before the restore is unknown, so its background turns keep the
+    # deny-rule refusal (``deny_override.note_turn_opener``).
+    r.slot._others_wrote = True
 
 
 def _participants_value(slot: Any, folds: SaveFolds) -> object:
@@ -889,9 +861,9 @@ def _read_queued_prompts(r: _Read) -> None:
         # the startup purposes do. Use the slot key for the log either way.
         name = slot.key if isinstance(r.purpose, Resume) else r.purpose.name
         logger.info("Restored %d queued prompt(s) for slot %s", len(queue), name)
-    # Stamped whatever was restored, so the first flush re-persists only a queue
-    # that actually changed.
-    slot._queue_persisted_sig = sqr.queue_persist_signature(slot.durable_queue_entries())
+    # Stamped as written, unless the line carried entries the writer would not
+    # keep: then the first flush rewrites it with what fits.
+    slot._queue_persisted_sig = sqr.restored_queue_signature(slot.durable_source())
 
 
 def _read_memory_mode(r: _Read) -> None:
@@ -919,6 +891,8 @@ def _read_forked_from(r: _Read) -> None:
     from kiro_crew.dashboard import chat_persistence as cp  # circular import: facade imports owners
 
     cp._restore_fork_lineage(r.slot, r.meta)
+    if "fork_copy_end_mid" in r.meta:
+        r.slot.fork_copy_end_mid = cp.fork_point_text(r.meta["fork_copy_end_mid"]) or ""
 
 
 # The line is agent-writable and the client draws a marker from these values, so a
@@ -1219,11 +1193,10 @@ FIELDS: tuple[Field, ...] = (
         _ALL,
         attr="_turn_in_flight_prompt",
         line=lambda s, f: (
-            s._turn_in_flight_prompt
-            if s._turn_in_flight_generation > 0 and s._turn_in_flight_prompt is not None
-            else OMIT
-        ),
-        merge=_always(lambda s: s._turn_in_flight_prompt),
+            s._turn_in_flight_generation > 0 and turn_prompt_for_line(s._turn_in_flight_prompt)
+        )
+        or OMIT,
+        merge=_always(lambda s: turn_prompt_for_line(s._turn_in_flight_prompt)),
         why="read with the generation",
     ),
     # The binding is written whole or not at all: a half binding (``executor`` remote
@@ -1284,6 +1257,15 @@ FIELDS: tuple[Field, ...] = (
             "RECENT keep it only when the crew log's creation records do, and an "
             "unconfirmed claim is written back as read"
         ),
+    ),
+    Field(
+        "nest_parent",
+        _STARTUP,
+        attr="_nest_parent",
+        line=_truthy(lambda s: s._nest_parent),
+        merge=_truthy(lambda s: s._nest_parent),
+        read=_read_nest_parent,
+        why="RESUME adopts a transcript with no parent; RESTORE and RECENT keep the claim",
     ),
     # Shared Crew session creator. Write-once: the slot holds the first value
     # stamped or read (``shared_crew.attribution``), and no writer owns the key,
@@ -1610,6 +1592,14 @@ FIELDS: tuple[Field, ...] = (
         merge=_truthy(lambda s: s.forked_from_created_at if s.forked_from is not None else ""),
         why="validated and restored with forked_from by its leading row",
     ),
+    Field(
+        "fork_copy_end_mid",
+        _ALL,
+        attr="fork_copy_end_mid",
+        line=lambda s, f: s.fork_copy_end_mid if s.fork_copy_end_mid is not None else OMIT,
+        merge=lambda s, f: s.fork_copy_end_mid if s.fork_copy_end_mid is not None else OMIT,
+        why="read with forked_from; an empty marker means an unprovable copy boundary",
+    ),
     # Where the fork was cut, kept beside the parent it names so a restored fork
     # still marks its point in the parent's transcript.
     Field(
@@ -1780,6 +1770,7 @@ LINE_ORDER: tuple[str, ...] = (
     "post_restart_continuation",
     "origin",
     "created_by",
+    "nest_parent",
     "attribution",
     "participants",
     "artifact",
@@ -1801,6 +1792,7 @@ LINE_ORDER: tuple[str, ...] = (
     "queued_prompts",
     "forked_from",
     "forked_from_created_at",
+    "fork_copy_end_mid",
     "fork_point_mid",
     "fork_point_ts",
     "fork_direction",
@@ -1859,12 +1851,14 @@ MERGE_ORDER: tuple[str, ...] = (
     "post_restart_continuation",
     "origin",
     "created_by",
+    "nest_parent",
     "attribution",
     "participants",
     "linked_session_key",
     "channel_origin",
     "forked_from",
     "forked_from_created_at",
+    "fork_copy_end_mid",
     "fork_point_mid",
     "fork_point_ts",
     "fork_direction",

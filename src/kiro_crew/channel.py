@@ -31,6 +31,7 @@ from kiro_crew.agent_sdk.drivers.acp_vocab import RefusalHopText, continue_timed
 from kiro_crew.approval_mode_policy import session_mode_permitted
 from kiro_crew.atomic_write import atomic_write  # noqa: F401 - preserved facade import
 from kiro_crew.channel_account_check import _session_agent_kwargs, session_after_account_check
+from kiro_crew.channel_departed import record_departure, restore_departed
 from kiro_crew.channel_policy import (  # noqa: F401 - compatibility surface
     _APPROVAL_FIELD_MAX_CHARS,
     _APPROVAL_SHELL_TITLE_PREFIX,
@@ -173,6 +174,7 @@ class Channel:
     topic: str
     orchestrator_id: str | None = None
     members: dict[str, ChannelAgent] = field(default_factory=dict)
+    departed: dict[str, dict[str, str]] = field(default_factory=dict)  # see channel_departed
     messages: list[ChannelMessage] = field(default_factory=list)
     _msg_index: dict[str, ChannelMessage] = field(default_factory=dict)
     exchange_counts: dict[tuple[str, str], int] = field(default_factory=dict)
@@ -264,10 +266,7 @@ class Channel:
         if is_orchestrator:
             # A channel has one canonical coordinator. Clear the prior display
             # flag as well so persisted membership cannot retain two of them.
-            for existing in self.members.values():
-                existing.is_orchestrator = False
-            agent.is_orchestrator = True
-            self.orchestrator_id = agent_id
+            self._make_sole_orchestrator(agent_id)
         self._broadcast(
             "channel_agent_joined",
             {
@@ -310,7 +309,7 @@ class Channel:
         )
         self.members[agent_id] = agent
         if is_orchestrator:
-            self.orchestrator_id = agent_id
+            self._make_sole_orchestrator(agent_id)
         self._broadcast("channel_agent_joined", {"channel_id": self.id, "agent": agent.to_dict()})
         self._save()
         return agent
@@ -373,14 +372,37 @@ class Channel:
             },
         )
 
+    def _make_sole_orchestrator(self, agent_id: str) -> None:
+        # Routing hands every top-level human post to each seat whose flag is set, so a
+        # second flagged seat answers every post a second time.
+        for member in self.members.values():
+            member.is_orchestrator = member.id == agent_id
+        self.orchestrator_id = agent_id
+
+    def _hand_orchestrator_to_earliest_seat(self, named: str | None = None) -> None:
+        # Only the orchestrator receives an unmentioned top-level human post, so a room left
+        # without one silently drops every such post. The earliest-joined seat still running
+        # takes over, since routing skips a finished or failed one. A restored room has every
+        # seat finished, so the seat its file names takes over, else its earliest seat.
+        seats = list(self.members.values())
+        running = [s for s in seats if s.state not in ("done", "failed")]
+        named_seat = self.members.get(named) if isinstance(named, str) else None
+        successor = named_seat or next(iter(running + seats), None)
+        if successor is None:
+            self.orchestrator_id = None
+            return
+        successor.listen_mode = ListenMode.ALL
+        self._make_sole_orchestrator(successor.id)
+
     def remove_agent(self, agent_id: str, reason: str = "dismissed") -> bool:
         agent = self.members.pop(agent_id, None)
         if not agent:
             return False
         if agent_id == self.orchestrator_id:
-            self.orchestrator_id = None
+            self._hand_orchestrator_to_earliest_seat()
             self._drop_foreign_attach_requests()
         agent.state = "done"
+        record_departure(self.departed, agent.id, agent.role, agent.agent_name)
         # Stop its loop as ``ChannelManager.close`` does. Left running, a working
         # member wrote "listening" back over "done", kept consuming, and held its
         # session until the gateway exited; close cannot reach it either, since it
@@ -664,6 +686,7 @@ class Channel:
             "orchestrator_id": self.orchestrator_id,
             "members": {k: v.to_dict() for k, v in self.members.items()},
             "attach_requests": [r.to_dict() for r in self.attach_requests.values()],
+            "departed": list(self.departed.values()),
             "message_count": len(self.messages),
             "created_at": self.created_at,
         }
@@ -676,6 +699,7 @@ class Channel:
             "orchestrator_id": self.orchestrator_id,
             "created_at": self.created_at,
             "members": {k: v.to_dict() for k, v in self.members.items()},
+            "departed": list(self.departed.values()),
             "messages": [m.to_dict() for m in self.messages],
             "exchange_counts": {f"{a}:{b}": c for (a, b), c in self.exchange_counts.items()},
             "attach_requests": [r.to_dict() for r in self.attach_requests.values()],
@@ -716,17 +740,24 @@ class Channel:
                 attached_session=bool(ad.get("attached_session")),
             )
             ch.members[aid] = agent
-        if ch.orchestrator_id not in ch.members:
-            # Attachment order is the only user-authored ownership signal in
-            # legacy session-only channels that were saved without a coordinator.
+        ch.departed = restore_departed(data.get("departed"), ch.members)
+        # ``orchestrator_id`` is the authority record. Older persisted channel
+        # data can retain an obsolete display flag after a coordinator transfer.
+        if ch.orchestrator_id in ch.members:
+            ch._make_sole_orchestrator(ch.orchestrator_id)
+        else:
+            flagged = [aid for aid, member in ch.members.items() if member.is_orchestrator]
             first_attached = next(
                 (member for member in ch.members.values() if member.attached_session), None
             )
-            ch.orchestrator_id = first_attached.id if first_attached is not None else None
-        # ``orchestrator_id`` is the authority record. Older persisted channel
-        # data can retain an obsolete display flag after a coordinator transfer.
-        for member in ch.members.values():
-            member.is_orchestrator = member.id == ch.orchestrator_id
+            if flagged:
+                ch._make_sole_orchestrator(flagged[0])
+            elif first_attached is not None:
+                # Attachment order is the only user-authored ownership signal in
+                # legacy session-only channels that were saved without a coordinator.
+                ch._make_sole_orchestrator(first_attached.id)
+            else:
+                ch._hand_orchestrator_to_earliest_seat(ch.orchestrator_id)
         for md in data.get("messages", []):
             msg = ChannelMessage(
                 id=md["id"],
@@ -1521,20 +1552,21 @@ async def _stream_task(
                 # A moved Bot's limit its worker could not carry exactly
                 # (``mate_held_rules``), or a call only a person may approve
                 # (``person_ask``): neither YOLO, channel trust nor a trusted
-                # command answers a call it covers; it reaches the card.
-                _web_held = bool(await person_ask.held_phrases(event))
-                _held = (
-                    bool(
-                        await asyncio.to_thread(
-                            mate_held_rules.held_for,
-                            event,
-                            session_key=agent.session_key,
-                            agent=agent.agent_name,
-                        )
-                    )
-                    or _web_held
+                # command answers a call it covers; it reaches the card. A plan
+                # handoff alone is the exception for YOLO and channel trust, and
+                # for their sweep of the waiting card (``held_past_trust``).
+                _person_phrases = await person_ask.held_phrases(event, soft_confirm=not _yolo)
+                _person_held = bool(person_ask.held_past_trust(_person_phrases))
+                _bot_rules = await asyncio.to_thread(
+                    mate_held_rules.held_for,
+                    event,
+                    session_key=agent.session_key,
+                    agent=agent.agent_name,
                 )
-                if not _held and (_yolo or (channel.trusted and session_mode_permitted("trust"))):
+                _held = bool(_bot_rules or _person_phrases)
+                if not (_bot_rules or _person_held) and (
+                    _yolo or (channel.trusted and session_mode_permitted("trust"))
+                ):
                     approval_outcome = (
                         "auto_approved_yolo" if _yolo else "auto_approved_channel_trust"
                     )
@@ -1765,6 +1797,9 @@ async def _stream_task(
                 if _ng_refusal is not None:
                     # ``log_text`` is a constant; ``detail`` is built from the unredacted command.
                     _prose += f"\nAsking again even though this is trusted: {_ng_refusal.log_text}."
+                _soft_line = await person_ask.soft_card_line(_person_phrases, event)
+                if _soft_line:
+                    _prose += f"\n{_soft_line}"
                 loop = asyncio.get_running_loop()
                 # Bind-target for a per-command trust decision on THIS
                 # approval: the canonical shell command ("" for non-shell
@@ -1776,7 +1811,7 @@ async def _stream_task(
                 approval_future = loop.create_future()
                 agent._pending_approval_command = _cmd if _command_grantable else ""
                 agent._approval_future = approval_future
-                agent._pending_approval_person_only = _web_held
+                agent._pending_approval_person_only = _person_held
                 # The card's structured facts, beside the prose. The
                 # server is the only side that can refuse a per-command tier
                 # (``handlers_channel.approve``), so it states here which
