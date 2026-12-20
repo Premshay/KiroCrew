@@ -24,6 +24,10 @@ AGY_IDS = [
     "gemini-4-argon-medium",
     "gemini-4-argon-high",
     "gemini-4-argon-low",
+    "gemini-helium-high",
+    "gemini-helium-xhigh",
+    "gemini-helium-medium",
+    "gemini-helium-low",
     "gemini-4-hydrogen-high",
     "gemini-4-hydrogen-xhigh",
     "gemini-4-hydrogen-medium",
@@ -324,8 +328,16 @@ class TestAntigravityTiers:
     def test_hydrogen_low_carbon_high_and_never_flash_or_argon(self):
         tiers = sr.advertised_tiers("antigravity", AGY_IDS)
         assert tiers["mini"] == ["gemini-4-hydrogen-low"]
-        assert tiers["small"] == ["gemini-4-hydrogen-medium", "gemini-4-neon-medium"]
-        assert tiers["large"] == ["gemini-4-hydrogen-high", "gemini-4-neon-high"]
+        assert tiers["small"] == [
+            "gemini-helium-medium",
+            "gemini-4-hydrogen-medium",
+            "gemini-4-neon-medium",
+        ]
+        assert tiers["large"] == [
+            "gemini-helium-high",
+            "gemini-4-hydrogen-high",
+            "gemini-4-neon-high",
+        ]
         assert tiers["top"] == ["gemini-4-carbon-high"]
         offered = [m for ids in tiers.values() for m in ids]
         assert not any(
