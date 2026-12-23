@@ -658,7 +658,7 @@ class _ClientWire:
         self.prompts: list[list[dict]] = []
         self._client = client
         client._session_id = "s1"
-        client._prompt_capabilities = {"image": True}
+        client._agent_accepts_image = True
         client._is_process_alive = MagicMock(return_value=True)
         client._send_request = self._send_request
 
@@ -728,8 +728,6 @@ class TestDirectClient:
         await wire.answer(req_id, JsonRpcMessage(id=req_id, result={"stopReason": "end_turn"}))
 
         client._reset_state()
-        assert client.supports_image_prompt is False
-        client._prompt_capabilities = {"image": True}
         client._session_id = "s1"
         await client._send_prompt(f"look {p}")
 

@@ -931,12 +931,13 @@ def _resumable_provider(created_sid: str) -> tuple[MagicMock, list[tuple[str, st
     async def start() -> None:
         started_modes.append((provider.kas_memory_mode, provider.kas_memory_new_mode))
         if provider.client._session_id:
-            provider.client.resumed = True
+            provider.client.resumed = provider.session_resumed = True
             return
         provider.client._session_id = created_sid
-        provider.client.resumed = False
+        provider.client.resumed = provider.session_resumed = False
 
     provider.client.set_resume_session_id = MagicMock(side_effect=set_resume_session_id)
+    provider.set_resume_session_id = provider.client.set_resume_session_id
     provider.start = AsyncMock(side_effect=start)
     return provider, started_modes
 

@@ -9,14 +9,15 @@ Each function here whose first parameter is ``self`` is an ``AcpClient`` method:
 class binds it by name, so it reads and writes the session's own state on the instance,
 and a patch of the method on the class or on an instance reaches every caller.
 
-Instance fields written: ``_activated_model``, ``_agent_accepts_image``,
-``_agent_env_snapshot``, ``_agent_version``, ``_agent_version_read``, ``_can_load_session``,
-``_child_pids``, ``_derived_spec_snapshot``, ``_fork_request``, ``_jsonl_pos``,
-``_kill_sent``, ``_last_activity``, ``_last_substitution_model``, ``_mode_frame_awaited``,
-``_mode_frame_superseded``, ``_native_skill_projection``, ``_pid``, ``_process``,
-``_process_adapter``, ``_process_instance``, ``_process_tree_confirmed_dead``,
-``_prompt_capabilities``, ``_prompt_capability_stale``, ``_resume_session_id``, ``_resumed``, ``_scope_unit``, ``_session_id``,
-``_spawn_start_token``, ``_spawned``, ``_start_time``, ``_stderr_task``, ``_work_dir_ready``.
+Instance fields written: ``_activated_model``, ``_agent_accepts_image``, ``_agent_env_snapshot``,
+``_agent_version``, ``_agent_version_read``, ``_can_load_session``, ``_chat_claude_code_mode``,
+``_child_pids``, ``_claude_code_mode_default``, ``_derived_spec_snapshot``, ``_fork_request``,
+``_jsonl_pos``, ``_kill_sent``, ``_last_activity``, ``_last_substitution_model``,
+``_mode_frame_awaited``, ``_mode_frame_superseded``, ``_native_skill_projection``, ``_pid``,
+``_process``, ``_process_adapter``, ``_process_instance``, ``_process_tree_confirmed_dead``,
+``_prompt_capability_stale``, ``_resume_session_id``, ``_resumed``, ``_scope_unit``,
+``_session_id``, ``_spawn_start_token``, ``_spawned``, ``_start_time``, ``_stderr_task``,
+``_work_dir_ready``.
 
 Instance fields read: ``_agent``, ``_available_mode_ids``, ``_batch_window``, ``_channel_id``,
 ``_extra_env``, ``_model``, ``_modes_advertised``, ``_sandbox_mode``, ``_scratch_dir``,
@@ -983,9 +984,6 @@ async def _initialize_session(self: AcpClient, *, new_session_only: bool = False
         prompt_capabilities = capabilities.get("promptCapabilities")
         self._agent_accepts_image = (
             isinstance(prompt_capabilities, dict) and prompt_capabilities.get("image") is True
-        )
-        self._prompt_capabilities = (
-            dict(prompt_capabilities) if isinstance(prompt_capabilities, dict) else {}
         )
         self._prompt_capability_stale = False
         # No harness this core drives narrows the session MCP array against the

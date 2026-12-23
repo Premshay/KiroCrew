@@ -12,8 +12,7 @@ Instance fields written: ``_active_run_id``, ``_active_tool_calls``,
 ``_between_turn_credits``, ``_cancelled``, ``_codex_compaction_pending``,
 ``_compaction_failed_at``, ``_compaction_failed_turn``, ``_last_stop_reason``,
 ``_native_child_redactors``, ``_oauth_emitted_servers``, ``_observed_tool_calls``,
-``_observed_tool_inputs``, ``_permission_options``, ``_prompt_capabilities``,
-``_prompt_capability_stale``, ``_prompt_or_tool_seen``, ``_sent_images_req``,
+``_observed_tool_inputs``, ``_permission_options``, ``_prompt_or_tool_seen``, ``_sent_images_req``,
 ``_sent_images_staged``, ``_skill_reads``, ``_stale_eligible``, ``_stale_idle_secs``,
 ``_steers_awaiting_echo``, ``_tool_call_diff_path``, ``_tool_call_harness_tool_name``,
 ``_tool_call_identity_unreadable``, ``_tool_call_input_redacted``, ``_tool_call_inputs``,
@@ -35,7 +34,7 @@ import asyncio
 import logging
 import time
 from contextlib import aclosing
-from typing import TYPE_CHECKING, Any, AsyncGenerator, AsyncIterator, Callable
+from typing import TYPE_CHECKING, AsyncGenerator, AsyncIterator, Callable
 
 from kiro_crew import platform_compat
 from kiro_crew.acp import (
@@ -1851,34 +1850,20 @@ async def _send_prompt(
         # reads and base64 encoding must not block the event loop.
         "prompt": blocks,
     }
-
-    async def _send_blocks(prompt_blocks: list) -> int:
-        params["prompt"] = prompt_blocks
-        if prompt_gate is None:
-            return await self._send_request(METHOD_PROMPT, params)
+    if prompt_gate is None:
+        req_id = await self._send_request(METHOD_PROMPT, params)
+    else:
 
         def _gate_under_lock() -> None:
             try:
                 prompt_gate()
             except BaseException:
+                # Nothing was sent: release a caller waiting on this turn's end.
                 self._turn_done.set()
                 raise
 
-        return await self._send_request(METHOD_PROMPT, params, before_write=_gate_under_lock)
-
-    try:
-        req_id = await _send_blocks(blocks)
-    except Exception as exc:
-        if not allow_image or not _blocks_carry_an_image(blocks) or not _is_image_refusal(str(exc)):
-            raise
-        self._prompt_capabilities = {"image": False}
-        self._prompt_capability_stale = False
-        logger.info("acp: image prompt refused by this connection; resending as text")
-        staged = None
-        blocks = await asyncio.to_thread(
-            build_prompt_blocks, message, allow_image=False, agent_accepts_image=False
-        )
-        req_id = await _send_blocks(blocks)
+        # Asked under the write lock, right before the frame goes out.
+        req_id = await self._send_request(METHOD_PROMPT, params, before_write=_gate_under_lock)
     self._sent_images_req = req_id
     self._sent_images_staged = staged
     return req_id
@@ -2005,16 +1990,3 @@ async def _read_prompt_response(self: AcpClient, req_id: int, timeout: float) ->
     self._last_stop_reason = ""
     self._turn_done.set()
     raise AcpTimeoutError(partial_output="".join(output))
-
-
-def _blocks_carry_an_image(blocks: Any) -> bool:
-    """Return whether a built prompt contains an inline image block."""
-    return any(isinstance(block, dict) and block.get("type") == "image" for block in blocks or ())
-
-
-def _is_image_refusal(message: str) -> bool:
-    """Return whether the harness rejected the image capability specifically."""
-    lowered = message.lower()
-    return (
-        "not advertised by this connection" in lowered or "does not declare image input" in lowered
-    )

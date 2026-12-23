@@ -21,7 +21,7 @@ Instance fields written: ``_background_launches``, ``_between_turn_credits``,
 ``_pi_mcp_handoff``, ``_pi_mcp_refused``, ``_pi_mcp_server_names``,
 ``_pi_switched_off_tools``, ``_pi_worker_stub_names``, ``_pid``, ``_process``,
 ``_process_adapter``, ``_process_instance``, ``_process_tree_confirmed_dead``,
-``_prompt_capabilities``, ``_prompt_capability_stale``,
+``_prompt_capability_stale``,
 ``_prompt_or_tool_seen``, ``_resume_session_id``, ``_resumed``, ``_retryable_stderr_line``,
 ``_sandbox_cleanup``,
 ``_scope_unit``, ``_session_agent_spec``, ``_session_harness_deny_rules``, ``_session_id``,
@@ -813,7 +813,6 @@ def _reset_state(self: AcpClient) -> None:
     # Same per-spawn freshness rule as the array above: an edited spec must be
     # what the next session's guard judges, not this one's.
     self._mcp_ref_spec = None
-    self._prompt_capabilities = {}
     self._prompt_capability_stale = False
     self._mcp_json_names = ()
     self._mcp_spec_dropped = ()

@@ -132,7 +132,7 @@ class AcpClient:
         """Report the negotiated image capability, or unknown after a model switch."""
         if self._prompt_capability_stale:
             return None
-        return self._prompt_capabilities.get("image") is True
+        return self._agent_accepts_image
 
     def note_model_changed(self) -> None:
         """Invalidate capabilities negotiated for the previous live model."""
@@ -388,7 +388,6 @@ class AcpClient:
         # over-strict, while a None substituted there would short-circuit the
         # re-check on any path that reached it. None = no spawn yet.
         self._derived_spec_snapshot: DerivedSpecSnapshot | None = None
-        self._prompt_capabilities: dict[str, Any] = {}
         self._prompt_capability_stale = False
         # The mirror's CLIENT OBLIGATION from the same spec parse as the array
         # (``SessionProjection.denied_tools``): ``(server, tool)`` pairs the spec

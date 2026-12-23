@@ -252,10 +252,6 @@ from kiro_crew.acp.client_transport import _is_safe_oauth_url  # noqa: F401
 from kiro_crew.acp.client_transport import _jsonrpc_error_code  # noqa: F401
 from kiro_crew.acp.client_turn import _TOOL_INTERRUPTED_MARKER  # noqa: F401
 from kiro_crew.acp.client_turn import _is_tool_interrupted_marker  # noqa: F401
-from kiro_crew.acp.client_turn import (  # noqa: F401 - preserved facade exports
-    _blocks_carry_an_image,
-    _is_image_refusal,
-)
 from kiro_crew.acp.client_turn_control import _CLIENT_STEERING_REQUEST_METHODS  # noqa: F401
 from kiro_crew.acp.client_turn_control import _GOOSE_SESSION_STEER  # noqa: F401
 from kiro_crew.acp.client_turn_control import _ConcurrentSteerTurn  # noqa: F401

@@ -237,6 +237,7 @@ def _quiet_end() -> list[LLMEvent]:
             title="nothing_to_do",
             tool_name="nothing_to_do",
             mcp_server_name=session_directive.CORE_MCP_SERVER,
+            mcp_identity_trusted=True,
         ),
         LLMEvent(
             kind=EVENT_TOOL_RESULT, tool_call_id="tc-quiet", tool_output=marker, tool_final=True

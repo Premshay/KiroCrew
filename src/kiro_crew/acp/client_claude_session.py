@@ -11,31 +11,25 @@ Each function here whose first parameter is ``self`` is a ``ClaudeAcpClient`` me
 class binds it by name, so it reads and writes the session's own state on the instance,
 and a patch of the method on the class or on an instance reaches every caller.
 
-Instance fields written: ``_claude_held_asks``, ``_claude_held_mcp``,
-``_claude_held_project_servers``, ``_claude_inline_project_asks``,
-``_claude_inline_settings``, ``_claude_local_memory_held``,
-``_claude_local_settings_excluded``, ``_claude_own_asks_past_budget``, ``_claude_own_prompt``,
-``_claude_project_mcp_unreadable``, ``_claude_project_memory_loaded``,
-``_claude_project_tier_by_hold``, ``_claude_rules_past_budget``,
-``_claude_sent_settings_fit_argv``, ``_claude_sent_settings_over_stdin``,
-``_claude_side_read_denies``, ``_claude_start_response``,
-``_claude_tools_withheld_reason``, ``_claude_denied_builtin_tools``,
-``_claude_worker_builtin_tools``, ``_harness_native_documents``,
-``_last_substitution_model``, ``_model``, ``_resolved_model_id``, ``_session_mcp_cache``,
-``claude_mode_pinned_notice``.
+Instance fields written: ``_claude_denied_builtin_tools``, ``_claude_held_asks``,
+``_claude_held_mcp``, ``_claude_held_project_servers``, ``_claude_inline_project_asks``,
+``_claude_inline_settings``, ``_claude_local_memory_held``, ``_claude_local_settings_excluded``,
+``_claude_own_asks_past_budget``, ``_claude_own_prompt``, ``_claude_project_mcp_unreadable``,
+``_claude_project_memory_loaded``, ``_claude_project_tier_by_hold``,
+``_claude_rules_past_budget``, ``_claude_sent_settings_fit_argv``,
+``_claude_sent_settings_over_stdin``, ``_claude_side_read_denies``, ``_claude_start_response``,
+``_claude_tools_withheld_reason``, ``_harness_native_documents``, ``claude_mode_pinned_notice``.
 
-Instance fields read: ``_agent``, ``_agent_version``, ``_agent_version_read``,
-``_allowed_tools``, ``_restricted_setting_sources``, ``_claude_code_pinned``,
-``_claude_credential_asks``, ``_claude_keeps_commands_in_own_sandbox``,
-``_claude_project_settings_hold``, ``_claude_project_settings_seed``,
-``_claude_stdin_settings_refused``, ``_claude_whole_settings_in_flag``,
-``_claude_write_asks``, ``_governance_app``,
-``_include_memory``, ``_launch_mcp_servers``, ``_mcp_mount_servers``, ``_model``,
-``_permission_mode``, ``_session_agent_spec``, ``_session_id``, ``_session_key``,
-``_session_mcp_cache``,
+Instance fields read: ``_agent``, ``_agent_version``, ``_agent_version_read``, ``_allowed_tools``,
+``_chat_claude_code_mode``, ``_claude_code_pinned``, ``_claude_credential_asks``,
+``_claude_keeps_commands_in_own_sandbox``, ``_claude_project_settings_hold``,
+``_claude_project_settings_seed``, ``_claude_stdin_settings_refused``,
+``_claude_whole_settings_in_flag``, ``_claude_write_asks``, ``_governance_app``,
+``_include_memory``, ``_model``, ``_permission_mode``, ``_restricted_setting_sources``,
+``_sandbox_wrapped_by_crew``, ``_session_agent_spec``, ``_session_key``, ``_session_mcp_cache``,
 ``_session_mcp_excludes_local``, ``_session_mcp_inline_settings``, ``_side_read_only``,
-``_spec_shell_allowlist``, ``_spec_write_allowlist``, ``_spec_zero_tools``,
-``_work_dir``, ``memory_mode``.
+``_spawn_sandbox_tier``, ``_spec_shell_allowlist``, ``_spec_write_allowlist``,
+``_spec_zero_tools``, ``_work_dir``, ``memory_mode``.
 """
 
 from __future__ import annotations
