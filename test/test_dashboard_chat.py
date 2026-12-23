@@ -1396,7 +1396,14 @@ class TestApiChatDurableAdmission:
         entered = asyncio.Event()
 
         async def fake_run_chat(
-            st, sl, msg, *, _directive_user_origin, _directive_owner_origin, _current_message
+            st,
+            sl,
+            msg,
+            *,
+            _directive_user_origin,
+            _directive_owner_origin,
+            _current_message,
+            _from_composer,
         ):
             assert _current_message["content"] == msg == "save this first"
             rows = st.conversation_log.read_messages_chained("dashboard:s1")

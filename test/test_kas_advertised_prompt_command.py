@@ -347,6 +347,7 @@ def _shared_handle(backend: str) -> AcpSessionHandle:
     runtime = MagicMock(spec=AcpRuntime)
     runtime.acp_backend = backend
     runtime._session_harness_states = {}
+    runtime._work_dir = ""
     return AcpSessionHandle("kas-session-1", asyncio.Queue(), runtime)
 
 

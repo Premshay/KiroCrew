@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from kiro_crew.config.fields import _meta, field_default
 from kiro_crew.effort import EFFORT_LEVELS
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("kiro_crew.config.loader")
 
 
 def _warn_once_per_read(msg: str, *args: object) -> None:

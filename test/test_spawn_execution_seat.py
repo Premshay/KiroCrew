@@ -247,7 +247,9 @@ def test_worker_requires_its_own_kit_support(monkeypatch, member_seat_config, wo
 async def test_member_seat_refuses_before_run_registration(monkeypatch, member_seat_config):
     manager = _mgr()
     monkeypatch.setattr(
-        type(manager._admission), "resolve_spawn_execution", lambda _self, **kw: _member_execution()
+        type(manager._admission),
+        "resolve_spawn_agent",
+        lambda _self, **kw: (kw["agent"], _member_execution()),
     )
     _seat_policy(monkeypatch, None)
     run = manager.spawn("hello", runtime_agent="crew-antigravity")

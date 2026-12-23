@@ -339,6 +339,7 @@ def _protocol_only_stream(*, refused: bool):
                 tool_call_id="tc-1",
                 tool_name="set_project",
                 mcp_server_name=session_directive.CORE_MCP_SERVER,
+                mcp_identity_trusted=True,
             )
         )
         await on_event(AcpEvent(kind=EVENT_TOOL_RESULT, tool_call_id="tc-1", tool_final=True))

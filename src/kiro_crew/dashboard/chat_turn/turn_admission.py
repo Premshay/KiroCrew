@@ -1360,9 +1360,14 @@ async def _turn_admit(turn: _ChatTurn) -> _Flow | None:
 
     pin_session_skill_spec(session_key, _pinned_spec)
     # Routing can select Claude even when the installation's provider is ACP.
-    # Reclassify against the claimed session before assembling the prompt.
-    is_slash = is_harness_slash_command(
-        first_word, cc_provider=is_claude_code(capabilities_of(client).provider_seam)
+    # Reclassify against the claimed session before assembling the prompt. This only
+    # adds commands: the gate above also forwards prompts the session advertised, and
+    # keeps the person's own quick prompts for expansion.
+    is_slash = turn.is_slash or (
+        is_harness_slash_command(
+            first_word, cc_provider=is_claude_code(capabilities_of(client).provider_seam)
+        )
+        and await asyncio.to_thread(user_quick_prompt, first_word) is None
     )
     turn.is_slash = is_slash
     _surface_startup_notice(state, slot, client)

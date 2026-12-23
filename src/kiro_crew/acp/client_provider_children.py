@@ -11,6 +11,7 @@ from kiro_crew.acp.types import (
     JsonRpcMessage,
     ProviderChildActivity,
 )
+from kiro_crew.acp.workflow_agent_calls import AGENT_STAMP
 from kiro_crew.security import redact_credentials, redact_exfiltration_urls
 
 if TYPE_CHECKING:
@@ -111,7 +112,8 @@ def _extract_provider_child_activity(
                 label=self._provider_child_label(update, "claude"),
             )
         parent_tool_use_id = self._provider_child_id(claude.get("parentToolUseId"))
-        if parent_tool_use_id:
+        # A workflow agent's calls already report their child (``workflow_agent_calls``).
+        if parent_tool_use_id and not parent_tool_use_id.startswith(AGENT_STAMP):
             return ProviderChildActivity(
                 provider="claude",
                 child_id=parent_tool_use_id,

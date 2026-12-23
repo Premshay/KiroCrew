@@ -175,6 +175,11 @@ async def test_the_restart_route_does_not_say_the_sync_applied(
                 new_callable=AsyncMock,
                 return_value=1,
             ),
+            patch(
+                "kiro_crew.dashboard.handlers.sessions_parts.restart._restart_barrier_status",
+                new_callable=AsyncMock,
+                return_value={"ready": True},
+            ),
         ):
             resp = await api_sessions_restart(_restart_request())
     body = json.loads(resp.body)
