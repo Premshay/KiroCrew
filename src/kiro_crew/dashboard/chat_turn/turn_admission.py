@@ -17,7 +17,6 @@ from kiro_crew.context import discard_memory_prefetch
 from kiro_crew.dashboard.chat_utils import (
     _KIRO_ONLY_BLOCKED_SLASH_COMMANDS,
     APP_AGENT_REFUSED_KIND,
-    _normalize_model,
     is_harness_slash_command,
     slot_history_key,
     tighten_live_slot_memory_mode,
