@@ -45,7 +45,9 @@ from kiro_crew import (
     speech_providers,
 )
 from kiro_crew import voice_reply_local as _local_voice
-from kiro_crew import voice_reply_polly_text
+from kiro_crew import (
+    voice_reply_polly_text,
+)
 from kiro_crew.constants import md_link_destination, strip_control_comments
 from kiro_crew.deploy.engine import resolve_aws_bin
 from kiro_crew.emoji_list import STANDARD_EMOJIS
@@ -57,6 +59,7 @@ from kiro_crew.sandbox import (
     cgroup_scope_argv,
     create_subprocess_limited,
     sandboxed_spawn_argv_async,
+    scrub_agent_denied_env,
     scrub_env,
     without_python_env,
     wrap_argv,
@@ -785,8 +788,9 @@ async def _run_tts_subprocess(
     """
     sandbox_cleanup: str | None = None
     try:
-        # Preparation includes the filesystem sandbox and the resource scope;
-        # both must stay off the event loop because they stat the host.
+        # The chokepoint stats the filesystem (the sandbox probe walks PATH, the
+        # cgroup wrap ensures the parent slice's limits), so it runs off the event
+        # loop. It already applies the cgroup scope; a second one nests and fails.
         cmd, child_env, sandbox_cleanup = await sandboxed_spawn_argv_async(
             cmd,
             mode="standard",
@@ -796,7 +800,6 @@ async def _run_tts_subprocess(
             child_env = {**(child_env or {}), **extra_env}
         if IS_WINDOWS:  # the engine there is Windows PowerShell 5.1 (resolve_system_tts)
             child_env = platform_compat.windows_powershell_env(child_env)
-        cmd = await asyncio.to_thread(cgroup_scope_argv, cmd)  # cgroup DoS ceiling
         proc = await create_subprocess_limited(
             *cmd,
             env=child_env,
@@ -1397,8 +1400,9 @@ async def _synthesize_polly(
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
-                # A Python AWS CLI must not load the gateway's packages.
-                env=without_python_env(),
+                # A Python AWS CLI must not load the gateway's packages, and the
+                # standard tier's launcher keeps the gateway-owned credentials.
+                env=scrub_agent_denied_env(without_python_env()),
             )
             try:
                 _, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)

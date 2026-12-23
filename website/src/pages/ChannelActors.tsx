@@ -418,9 +418,9 @@ export function MessageBubble({
         )}
         {/* Thread badge + reply */}
         <div className="flex items-center gap-2 mt-1">
-          {msg.replyCount > 0 && (
+          {msg.replyCount > 0 && onOpenThread && (
             <Btn
-              onClick={onOpenThread!}
+              onClick={onOpenThread}
               className="!p-0 !border-none !rounded-none text-[13px] text-accent hover:underline"
             >
               <MessageSquare className="lucide-inline" />{' '}

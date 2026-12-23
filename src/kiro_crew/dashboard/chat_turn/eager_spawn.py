@@ -1128,7 +1128,8 @@ async def _eager_spawn(
                 if await asyncio.to_thread(
                     _jev_preview_on, session_key
                 ) and await asyncio.to_thread(
-                    claude_seat_supports_code_mode, slot.runtime_agent or kiro_agent or slot.agent
+                    claude_seat_supports_code_mode,
+                    slot.runtime_agent or start.kiro_agent or slot.agent,
                 ):
                     return
             # ADMISSION, before the process exists: the live-population cap is

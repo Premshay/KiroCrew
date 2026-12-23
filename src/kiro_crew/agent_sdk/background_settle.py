@@ -1,7 +1,6 @@
 """A cron run's or a sub-agent's KAS background jobs: the run waits for them before it ends.
 
-With the ``kas_background_jobs`` Feature Preview on, a model cron run and a
-``spawn_run`` sub-agent start their KAS session with background jobs on, as a
+A model cron run and a ``spawn_run`` sub-agent start their KAS session with background jobs on, as a
 person's own chat does, so a long call moves to a job
 (``kas_background_jobs.jobs_settings``). Nobody reads such a session between
 turns, so the run reads it itself: after its turn ends, :func:`next_wake` waits while
@@ -12,8 +11,8 @@ still running are stopped (:func:`stop_running`) and the run says which.
 
 Only a session key a run admitted before its session started (:func:`admit`) gets
 jobs this way, so a cron sequence step, a KAS engine sub-agent and every other
-session keep what they had. With the preview off nothing here changes what a
-session states, and a run whose session started with jobs off waits for nothing.
+session keep what they had. A run whose session started with jobs off waits for
+nothing.
 """
 
 from __future__ import annotations
@@ -118,7 +117,7 @@ def track(session_key: str, provider: Any) -> bool:
 
     Called once the run holds its session, before its prompt, so a wake queued while
     the turn runs is seen when it ends. Nothing is registered for a session that
-    started with jobs off, which is every session while the preview is off.
+    started with jobs off.
     """
     if not admitted(session_key) or not bt.provider_jobs_on(provider):
         return False
@@ -396,9 +395,12 @@ async def stop_running(
             bt.STORE.clear_crew_stop(session_id, task_id)
     if results is not None:
         for t in running:
-            results[t.id] = (
-                "confirmed" if t.id in confirmed else "refused" if t.id in refused else "unanswered"
-            )
+            if t.id in confirmed:
+                results[t.id] = "confirmed"
+            elif t.id in refused:
+                results[t.id] = "refused"
+            else:
+                results[t.id] = "unanswered"
     names = [(t.id in confirmed, t.description or t.id) for t in running]
     return [n for ok, n in names if ok], [n for ok, n in names if not ok]
 
@@ -415,6 +417,11 @@ async def stop_after_run(provider: Any, text: str) -> str:
     why = "the scheduled run had already ended"
     note = stopped_note(await stop_running(provider, f"Stopped: {why}."), why=why)
     return "\n\n".join(p for p in (text, note) if p)
+
+
+def _named(jobs: list[str]) -> str:
+    """*jobs*, each quoted as ``bt.one_line`` prints it, comma-separated."""
+    return ", ".join(f'"{bt.one_line(name, bt.DESCRIPTION_MAX)}"' for name in jobs)
 
 
 def stopped_note(
@@ -434,26 +441,22 @@ def stopped_note(
     job's outcome may be missing even when no job was left to stop. *error*: why the
     last such turn could not be read.
     """
-
-    def named(jobs: list[str]) -> str:
-        return ", ".join(f'"{bt.one_line(name, bt.DESCRIPTION_MAX)}"' for name in jobs)
-
     done, unconfirmed = stopped
     parts: list[str] = []
     if done:
         parts.append(
             f"Kiro Crew stopped {len(done)} background job(s) still running ({why}): "
-            f"{named(done)}."
+            f"{_named(done)}."
         )
     if unconfirmed and asked:
         parts.append(
             f"Kiro Crew asked to stop {len(unconfirmed)} background job(s) ({why}), but the "
-            f"engine did not confirm it: {named(unconfirmed)}."
+            f"engine did not confirm it: {_named(unconfirmed)}."
         )
     elif unconfirmed:
         parts.append(
             f"{len(unconfirmed)} background job(s) were still running ({why}); Kiro Crew "
-            f"asks the engine to stop them as the run ends: {named(unconfirmed)}."
+            f"asks the engine to stop them as the run ends: {_named(unconfirmed)}."
         )
     if error:
         parts.append(
@@ -501,10 +504,9 @@ def lost_note(session_key: str, provider: Any) -> str:
     ]
     if not lost:
         return ""
-    names = ", ".join(f'"{bt.one_line(name, bt.DESCRIPTION_MAX)}"' for name in lost)
     return (
         f"The engine that ran {len(lost)} background job(s) stopped while they ran, so how "
-        f"they ended is not known: {names}."
+        f"they ended is not known: {_named(lost)}."
     )
 
 

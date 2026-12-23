@@ -333,8 +333,8 @@ class TestSynthesizeSystem:
     async def test_every_filesystem_step_runs_off_the_event_loop(self, monkeypatch) -> None:
         """No stat on the synthesis path may block the loop.
 
-        Three of them sit here and each stats a different tree: the sandbox probe
-        walks PATH, the cgroup wrap ensures the parent slice's limits, and the
+        Two of them sit here and each stats a different tree: the sandbox probe
+        walks PATH (and applies the cgroup scope, once), and the
         output check stats TMPDIR — which an operator can point at a network or
         FUSE mount. A stalled stat in any of them freezes every session and
         heartbeat this loop serves. Thread identity is asserted because it is the

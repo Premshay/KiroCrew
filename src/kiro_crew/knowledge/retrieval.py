@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from typing import Any, NamedTuple
 
 from .._sqlite_compat import fts5_cjk_match_groups, is_cjk_char, sqlite3
+from .audience import EVERYTHING, Scope, cite_readable_holders, hidden_item_sql, readable_walk
 from .embedder import embedder_signature
 from .store import KnowledgeStore
 
@@ -279,8 +280,14 @@ class HybridRetriever:
         source_id: str | None = None,
         namespace: str | None = None,
         status: str | None = "active",
+        scope: Scope = EVERYTHING,
     ) -> list[dict]:
         """Hybrid search with RRF fusion. Returns [{id, title, summary, content, score, source, match_type}].
+
+        ``scope`` is what the reader may not read
+        (:class:`kiro_crew.knowledge.audience.Scope`). It is a boundary: every leg,
+        the graph leg included, leaves out an item that every holder of it hides, and
+        the rows are checked once more before they are returned.
 
         ``source_id`` scopes every result leg: it stops another source from
         dominating a project-specific search when vocabularies collide across a
@@ -307,12 +314,25 @@ class HybridRetriever:
         # cannot be bound to SQLite and raised from every leg; swap it for
         # U+FFFD so the rest of the query still searches.
         query = query.encode("utf-8", "replace").decode("utf-8")
+        hidden = scope
         kw = self._keyword_search(
-            query, limit=limit * 2, source_id=source_id, namespace=namespace, status=status
+            query,
+            limit=limit * 2,
+            source_id=source_id,
+            namespace=namespace,
+            status=status,
+            scope=hidden,
         )
-        gr = self._graph_search(query, limit=limit * 2, source_id=source_id, status=status)
+        gr = self._graph_search(
+            query, limit=limit * 2, status=status, scope=hidden, source_id=source_id
+        )
         vec = self._vector_search(
-            query, limit=limit * 2, source_id=source_id, namespace=namespace, status=status
+            query,
+            limit=limit * 2,
+            source_id=source_id,
+            namespace=namespace,
+            status=status,
+            scope=hidden,
         )
 
         # Vector leg is weighted higher so semantic matches dominate when the
@@ -398,17 +418,36 @@ class HybridRetriever:
             row = _row(item_id, score)
             if row is not None:
                 results.append(row)
+        if hidden and results:
+            # The legs already left hidden items out; this is the last check,
+            # read after the rows, so a write between a leg and here cannot leak.
+            hidden_sql, hidden_params = hidden_item_sql("i", hidden)
+            ids = [r["id"] for r in results]
+            denied: set[str] = set()
+            for start in range(0, len(ids), _CANDIDATE_IN_CHUNK):
+                chunk = ids[start : start + _CANDIDATE_IN_CHUNK]
+                denied.update(
+                    row["id"]
+                    for row in self.store.db.execute(
+                        f"SELECT i.id FROM items i WHERE i.id IN ({','.join('?' * len(chunk))}) "  # noqa: S608
+                        f"AND {hidden_sql}",
+                        [*chunk, *hidden_params],
+                    ).fetchall()
+                )
+            results = [r for r in results if r["id"] not in denied]
+            cite_readable_holders(self.store.db, results, hidden, key="source")
 
-        self._attach_source_locations(results)
+        self._attach_source_locations(results, hidden)
         self._attach_citation_sources(results)
         return results
 
-    def _attach_source_locations(self, results: list[dict]) -> None:
+    def _attach_source_locations(self, results: list[dict], scope: Scope = EVERYTHING) -> None:
         """Enrich results in place with citation metadata (section + line range).
 
         Batch-fetches ``source_locations`` for every result item_id in one query
         (avoids N+1) and adds ``section_title``, ``chunk_range`` and ``anchor``.
-        Item == chunk is the norm, so the first location row per item_id is used.
+        Item == chunk is the norm, so the first location row per item_id is used,
+        leaving out a row of a *hidden* source (one the reader may not read).
         Results without a stored location are left unchanged (degrade to
         name-only display downstream).
         """
@@ -418,14 +457,17 @@ class HybridRetriever:
         placeholders = ",".join("?" for _ in item_ids)
         try:
             rows = self.store.db.execute(
-                "SELECT item_id, chunk_range, section_title, anchor "
+                "SELECT item_id, source_id, chunk_range, section_title, anchor "
                 f"FROM source_locations WHERE item_id IN ({placeholders})",  # noqa: S608
                 item_ids,
             ).fetchall()
         except sqlite3.OperationalError:
             return
+        hidden_set = scope.source_ids(self.store.db)
         loc_by_item: dict[str, sqlite3.Row] = {}
         for row in rows:
+            if row["source_id"] in hidden_set:
+                continue
             loc_by_item.setdefault(row["item_id"], row)
         for result in results:
             loc = loc_by_item.get(result["id"])
@@ -548,6 +590,7 @@ class HybridRetriever:
         source_id: str | None = None,
         namespace: str | None = None,
         status: str | None = "active",
+        scope: Scope = EVERYTHING,
     ) -> list[tuple[str, int]]:
         """FTS5 search. Returns [(item_id, rank)] where rank is position (1=best).
 
@@ -587,6 +630,10 @@ class HybridRetriever:
         if status is not None:
             sql += " AND i.status = ?"
             params.append(status)
+        if scope:
+            hidden_sql, hidden_params = hidden_item_sql("i", scope)
+            sql += f" AND NOT {hidden_sql}"
+            params.extend(hidden_params)
         sql += " ORDER BY fts.rank LIMIT ?"
         params.append(limit)
         try:
@@ -628,6 +675,7 @@ class HybridRetriever:
         query: str,
         limit: int = 20,
         status: str | None = "active",
+        scope: Scope = EVERYTHING,
         *,
         source_id: str | None = None,
     ) -> list[tuple[str, int]]:
@@ -651,18 +699,27 @@ class HybridRetriever:
 
         entity_ids = set()
         for term in candidates:
-            ent = self.store.find_entity(term)
+            ent = self.store.find_entity(term, scope=scope)
             if ent:
                 entity_ids.add(ent["id"])
 
-        if not entity_ids:
+        if scope:
+            # Seeds and the walk come from readable entities and relations only:
+            # a hidden relation must not pull Global documents into the results.
+            # Every scoped search walks this way, so a source made for one bot
+            # while the search runs is never walked unfiltered.
+            # Indexed, a hop at a time, like get_neighbors: no full-table read.
+            all_entity_ids = readable_walk(self.store.db, scope, entity_ids, 2)
+            if not all_entity_ids:
+                return []
+        elif not entity_ids:
             return []
-
-        # Expand via graph neighbors (depth=2)
-        all_entity_ids = set(entity_ids)
-        for eid in entity_ids:
-            for neighbor in self.store.get_neighbors(eid, depth=2):
-                all_entity_ids.add(neighbor["id"])
+        else:
+            # Expand via graph neighbors (depth=2)
+            all_entity_ids = set(entity_ids)
+            for eid in entity_ids:
+                for neighbor in self.store.get_neighbors(eid, depth=2):
+                    all_entity_ids.add(neighbor["id"])
 
         # Count item mentions.
         #
@@ -682,7 +739,7 @@ class HybridRetriever:
         # way -- so the search answers rather than failing outright.
         try:
             item_counts = self._count_item_mentions(
-                all_entity_ids, limit, status, source_id=source_id
+                all_entity_ids, limit, status, scope, source_id=source_id
             )
         except sqlite3.OperationalError:
             logger.warning(
@@ -699,6 +756,7 @@ class HybridRetriever:
         all_entity_ids: set[str],
         limit: int,
         status: str | None = "active",
+        scope: Scope = EVERYTHING,
         *,
         source_id: str | None = None,
     ) -> dict[str, int]:
@@ -717,27 +775,35 @@ class HybridRetriever:
         the counted ones.
         """
         entity_ids = sorted(all_entity_ids)
-        filters = []
-        params: list[str] = []
+        # The same per-item HAVING check carries the requested source and the reader's
+        # hidden sources, so an item outside them is not counted, before the cap.
+        conds: list[str] = []
+        status_params: tuple[str, ...] = ()
         if status is not None:
-            filters.append(
-                "EXISTS (SELECT 1 FROM items i WHERE i.id = mentions.item_id AND i.status = ?)"
-            )
-            params.append(status)
+            conds.append("i.status = ?")
+            status_params = (status,)
         if source_id is not None:
-            filters.append(
-                "(EXISTS (SELECT 1 FROM items i WHERE i.id = mentions.item_id AND i.source_id = ?)"
-                " OR EXISTS (SELECT 1 FROM source_locations sl"
-                " WHERE sl.item_id = mentions.item_id AND sl.source_id = ?))"
+            conds.append(
+                "(i.source_id = ? OR EXISTS (SELECT 1 FROM source_locations sl"
+                " WHERE sl.item_id = i.id AND sl.source_id = ?))"
             )
-            params.extend([source_id, source_id])
-        having = " HAVING " + " AND ".join(filters) if filters else ""
+            status_params = (*status_params, source_id, source_id)
+        if scope:
+            hidden_sql, hidden_params = hidden_item_sql("i", scope)
+            conds.append(f"NOT {hidden_sql}")
+            status_params = (*status_params, *hidden_params)
+        having = (
+            ""
+            if not conds
+            else " HAVING EXISTS (SELECT 1 FROM items i"
+            " WHERE i.id = mentions.item_id AND " + " AND ".join(conds) + ")"
+        )
         if _has_json1(self.store.db):
             rows = self.store.db.execute(
                 "SELECT item_id, COUNT(*) as cnt FROM mentions "  # noqa: S608
                 "WHERE entity_id IN (SELECT value FROM json_each(?)) "
                 f"GROUP BY item_id{having} ORDER BY cnt DESC, item_id LIMIT ?",
-                (json.dumps(entity_ids), *params, limit),
+                (json.dumps(entity_ids), *status_params, limit),
             ).fetchall()
             return {row["item_id"]: row["cnt"] for row in rows}
 
@@ -748,7 +814,7 @@ class HybridRetriever:
             rows = self.store.db.execute(
                 f"SELECT item_id, COUNT(*) as cnt FROM mentions "  # noqa: S608
                 f"WHERE entity_id IN ({placeholders}) GROUP BY item_id{having}",
-                (*batch, *params),
+                (*batch, *status_params),
             ).fetchall()
             for row in rows:
                 merged[row["item_id"]] += row["cnt"]
@@ -761,8 +827,12 @@ class HybridRetriever:
         source_id: str | None = None,
         namespace: str | None = None,
         status: str | None = "active",
+        scope: Scope = EVERYTHING,
     ) -> list[tuple[str, int]] | None:
         """Brute-force cosine similarity against stored embeddings. Returns None if no embedder.
+
+        ``scope`` is applied to the scored ids, not the candidate query,
+        so every reader shares the one cached matrix of the library.
 
         Candidate selection pins ``embedding_sig`` to the query's own embedding
         space (``embed_sig``, which the constructor requires alongside an
@@ -828,6 +898,7 @@ class HybridRetriever:
             ids, mat, norms = cached
             scored = _score_cached(ids, mat, norms, query_vec)
             scored.sort(key=lambda x: x[1], reverse=True)
+            scored = self._visible_top(scored, limit, scope)
             return [(item_id, rank + 1) for rank, (item_id, _) in enumerate(scored[:limit])]
 
         rows = self.store.db.execute(sql, params).fetchall()
@@ -862,7 +933,39 @@ class HybridRetriever:
             )
 
         scored.sort(key=lambda x: x[1], reverse=True)
+        scored = self._visible_top(scored, limit, scope)
         return [(item_id, rank + 1) for rank, (item_id, _) in enumerate(scored[:limit])]
+
+    def _visible_top(
+        self, ranked: list[tuple[str, float]], limit: int, hidden: Scope
+    ) -> list[tuple[str, float]]:
+        """The first *limit* rows of *ranked* that the reader may see, in order.
+
+        Only the best candidates are checked, a window at a time, so a search
+        pays for the rows it returns rather than for every hidden item. A
+        window binds at most ``_CANDIDATE_IN_CHUNK`` ids, under SQLite's
+        variable limit however large *limit* is.
+        """
+        if not hidden:
+            return ranked
+        hidden_sql, hidden_params = hidden_item_sql("i", hidden)
+        kept: list[tuple[str, float]] = []
+        window = min(max(limit * 4, 64), _CANDIDATE_IN_CHUNK)
+        for start in range(0, len(ranked), window):
+            chunk = ranked[start : start + window]
+            ids = [item_id for item_id, _ in chunk]
+            denied = {
+                row[0]
+                for row in self.store.db.execute(
+                    f"SELECT i.id FROM items i WHERE i.id IN ({','.join('?' * len(ids))}) "  # noqa: S608
+                    f"AND {hidden_sql}",
+                    [*ids, *hidden_params],
+                ).fetchall()
+            }
+            kept.extend(pair for pair in chunk if pair[0] not in denied)
+            if len(kept) >= limit:
+                break
+        return kept
 
     @staticmethod
     def _score_rows_python(

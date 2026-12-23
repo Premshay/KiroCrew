@@ -127,6 +127,7 @@ from kiro_crew.acp.agent_env import agent_env_overlay  # noqa: F401
 from kiro_crew.acp.child_env_defaults import apply_child_env_defaults  # noqa: F401
 from kiro_crew.acp.client_class import AcpClient  # noqa: F401
 from kiro_crew.acp.client_claude import ClaudeAcpClient  # noqa: F401
+from kiro_crew.acp.client_claude_mode_seams import _RetriedLoadRefusal  # noqa: F401
 from kiro_crew.acp.client_claude_seed import _claude_settings_usable  # noqa: F401
 from kiro_crew.acp.client_claude_tasks import (  # noqa: F401 - preserved facade exports
     _CLAUDE_SDK_MESSAGE_METHOD,
