@@ -629,7 +629,7 @@ export function ChannelListItem({
     >
       <div className="text-sm font-medium truncate">{ch.topic}</div>
       <div className="flex items-center gap-2 mt-1 text-[13px] text-muted">
-        <span>{i18nT('pages.channelPage.agent_2', { count: ch.agents.length })}</span>
+        <span>{i18nT('pages.channelPage.agent_2', { count: liveCount(ch.agents) })}</span>
         {working > 0 && (
           <Badge variant="ok">
             <span className="inline-block w-2.5 h-2.5 rounded-full bg-[var(--ok)]" /> {working}{' '}
@@ -643,6 +643,13 @@ export function ChannelListItem({
 
 // A crew's rooms (`channel/CrewRooms.tsx`) are read through the same mapper.
 export { mapChannel }
+
+/** A dismissed seat stays listed as done; the server's reads keep a record of it too. */
+const markDeparted = (agents: ChannelAgent[], id: string): ChannelAgent[] =>
+  agents.map((a) =>
+    a.id === id ? { ...a, state: 'done', departed: true } : a,
+  )
+const liveCount = (agents: ChannelAgent[]) => agents.filter((a) => !a.departed).length
 
 // ── Main Page ──
 
@@ -1016,12 +1023,18 @@ export default function ChannelPage() {
           ),
         )
       } else if (type === 'channel_agent_left') {
+        // A dismissed orchestrator's seat passes to another member, but only the
+        // departure is broadcast, so the successor's row is re-read.
+        const left = channelsRef.current
+          .find((c) => c.id === data.channel_id)
+          ?.agents.find((a) => a.id === data.agent_id)
+        if (left?.isCoordinator) reconcileChannel(data.channel_id, { agentsOnly: true })
         setChannels((prev) =>
           prev.map((c) =>
             c.id === data.channel_id
               ? {
                   ...c,
-                  agents: c.agents.filter((a) => a.id !== data.agent_id),
+                  agents: markDeparted(c.agents, data.agent_id),
                 }
               : c,
           ),
@@ -1201,13 +1214,14 @@ export default function ChannelPage() {
             ? c
             : {
                 ...c,
-                agents: c.agents.filter((a) => a.id !== agentId),
+                agents: markDeparted(c.agents, agentId),
               },
         ),
       )
     } catch (e) {
       // The server remains the source of truth; the member is retained and the
       // refusal is named rather than passing for a completed dismissal.
+      await reconcileChannel(channel.id, { agentsOnly: true })
       fail('pages.channelPage.failed_to_dismiss_agent', e)
     }
   }
@@ -1426,7 +1440,7 @@ export default function ChannelPage() {
                   >
                     <Users className="lucide-inline" />{' '}
                     {i18nT('pages.channelPage.agent_2', {
-                      count: channel.agents.length,
+                      count: liveCount(channel.agents),
                     })}
                     {channel.agents.some(
                       (a) => a.state === 'working' || a.state === 'tool_running',
@@ -1515,7 +1529,7 @@ export default function ChannelPage() {
                       icon={<Zap className="lucide-inline" />}
                       title={i18nT('pages.channelPage.setting_up_channel')}
                       subtitle={i18nT('pages.channelPage.agent_joining', {
-                        count: channel.agents.length,
+                        count: liveCount(channel.agents),
                       })}
                     />
                   )}
