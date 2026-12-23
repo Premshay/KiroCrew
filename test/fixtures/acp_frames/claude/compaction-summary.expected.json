@@ -3,18 +3,21 @@
     "action": "update",
     "events": [],
     "frame": "session/update",
+    "native_compaction_status": "started",
     "session_update": "compaction_update"
   },
   {
     "action": "update",
     "events": [],
     "frame": "session/update",
+    "native_compaction_status": "completed",
     "session_update": "compaction_update"
   },
   {
     "action": "update",
     "events": [],
     "frame": "session/update",
+    "native_compaction_status": null,
     "session_update": "compaction_update"
   },
   {
@@ -43,6 +46,7 @@
     "action": "update",
     "events": [],
     "frame": "session/update",
+    "native_compaction_status": "started",
     "session_update": "compaction_update"
   },
   {
@@ -67,6 +71,7 @@
     "action": "update",
     "events": [],
     "frame": "session/update",
+    "native_compaction_status": "completed",
     "session_update": "compaction_update"
   },
   {

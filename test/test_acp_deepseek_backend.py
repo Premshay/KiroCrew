@@ -1057,7 +1057,7 @@ def test_the_spawn_writes_the_patch_for_the_installed_dsh(monkeypatch, tmp_path)
         ("0.2.2-alpha.2", True),
         ("0.2.2-rc.1", True),
         ("0.2.3-alpha.2", True),
-        ("0.3.0", True),
+        ("0.3.0", False),
     ],
 )
 def test_executor_rows_start_at_dsh_022(version: str, executor: bool) -> None:

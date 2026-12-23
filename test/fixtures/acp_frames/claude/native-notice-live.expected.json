@@ -16,6 +16,15 @@
       }
     ],
     "frame": "session/update",
+    "harness_notice": {
+      "description": "[<hook-command>]: Measured native warning.\n\nOriginal prompt: Exercise the isolated measured-version warning.",
+      "kind": "adapter",
+      "mode_id": "",
+      "mode_name": "",
+      "severity": "warning",
+      "title": "UserPromptSubmit operation blocked by hook:",
+      "transcript": "\n\n> **UserPromptSubmit operation blocked by hook:** [<hook-command>]: Measured native warning.\n>\n> Original prompt: Exercise the isolated measured-version warning.\n\n"
+    },
     "session_update": "notice"
   }
 ]

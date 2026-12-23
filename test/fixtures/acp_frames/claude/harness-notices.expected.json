@@ -48,7 +48,14 @@
   },
   {
     "action": "update",
-    "events": [],
+    "events": [
+      {
+        "kind": "notice",
+        "notice_severity": "warning",
+        "text": "Its tools are unavailable in this session. Run /mcp for the error.",
+        "title": "MCP server \"probe\" failed to start"
+      }
+    ],
     "frame": "session/update",
     "harness_notice": {
       "description": "Its tools are unavailable in this session. Run /mcp for the error.",
@@ -63,7 +70,13 @@
   },
   {
     "action": "update",
-    "events": [],
+    "events": [
+      {
+        "kind": "notice",
+        "notice_severity": "warning",
+        "title": "Stop says: the test suite is still failing"
+      }
+    ],
     "frame": "session/update",
     "harness_notice": {
       "description": "",
@@ -90,7 +103,14 @@
   },
   {
     "action": "update",
-    "events": [],
+    "events": [
+      {
+        "kind": "notice",
+        "notice_severity": "info",
+        "text": "build watcher.",
+        "title": "Task stopped by user"
+      }
+    ],
     "frame": "session/update",
     "harness_notice": {
       "description": "build watcher.",
