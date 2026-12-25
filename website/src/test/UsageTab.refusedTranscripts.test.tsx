@@ -43,6 +43,7 @@ vi.mock('../providers', () => ({
 vi.mock('../api/client', () => ({
   api: {
     kirocrewConfig: vi.fn().mockResolvedValue({ agent: { acp_backend: 'kiro' } }),
+    usageLimits: vi.fn().mockResolvedValue({ rows: [], refreshing: false }),
     usageSeries: vi.fn().mockResolvedValue({ dates: [], series: [], total: 0, truncated: false, dropped_rows: 0, complete_from: null }),
   },
 }))

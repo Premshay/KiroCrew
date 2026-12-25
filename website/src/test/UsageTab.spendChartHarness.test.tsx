@@ -25,7 +25,7 @@ vi.mock('../providers', () => ({
     id: 'acp', displayName: 'Kiro', capabilities: { usageBilling: true }, fetchUsage,
   }),
 }))
-vi.mock('../api/client', () => ({ api: { kirocrewConfig, usageSeries } }))
+vi.mock('../api/client', () => ({ api: { kirocrewConfig, usageSeries, usageLimits: () => Promise.resolve({ rows: [], refreshing: false }) } }))
 vi.mock('../hooks/useSessionPalette', () => ({
   useSessionPalette: () => ({ paletteColors: ['#ff0000', '#00ff00', '#0000ff'] }),
 }))

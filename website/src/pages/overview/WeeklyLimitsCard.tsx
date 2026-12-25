@@ -8,13 +8,19 @@ import type { AccountLimit, AccountLimitRow } from '../../api/client/telemetry'
 import { failedWithNoData } from '../../api/queryState'
 import { reportForError } from '../../utils/errorReport'
 import { metricColor } from '../../utils/metricColor'
-import { fmtDateTime, fmtPercentFloor, fmtRelative } from '../../i18n/format'
+import { fmtDateFields, fmtPercentFloor, fmtRelative } from '../../i18n/format'
 import { i18nT } from '../../i18n/t'
+
+/** A reading older than this says its age; a fresher one is as good as now. */
+const AGE_SHOWN_AFTER_MS = 15 * 60_000
 
 /** The share left, floored so a nearly spent week never reads as more than it has. */
 function leftText(limit: AccountLimit): string {
   return i18nT('pages.overview.weeklyLimits.left', { left: fmtPercentFloor(leftOf(limit) / 100) })
 }
+
+/** Never more than a week away, so the weekday helps and the year does not. */
+const RESET_FIELDS = { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' } as const
 
 function leftOf(limit: AccountLimit): number {
   return Math.min(100, Math.max(0, 100 - limit.used_percent))
@@ -32,14 +38,14 @@ function LimitRow({ row, now }: { row: AccountLimitRow; now: number }) {
   const week = current.find(limit => !limit.scope)
   const left = week ? leftOf(week) : 0
   const notes = current.filter(limit => limit.scope).map(limit => `${limit.scope}: ${leftText(limit)}`)
-  if (row.as_of !== null) {
+  if (row.as_of !== null && now - row.as_of * 1000 > AGE_SHOWN_AFTER_MS) {
     notes.push(i18nT('pages.overview.planLimits.reported_at', { relative: fmtRelative(row.as_of * 1000, { now }) }))
   }
   return (
     <li className="flex flex-col gap-1">
       <div className="flex items-baseline justify-between gap-3 text-[13px]">
-        <span className="font-medium text-text">{name}</span>
-        <span className={`font-mono tabular-nums ${week ? metricColor(week.used_percent / 100) : 'text-muted'}`}>
+        <span className="min-w-0 break-words font-medium text-text">{name}</span>
+        <span className={`shrink-0 text-[15px] font-semibold tabular-nums ${week ? metricColor(week.used_percent / 100) : 'text-muted'}`}>
           {week ? leftText(week) : i18nT('pages.overview.planLimits.summary_no_reading')}
         </span>
       </div>
@@ -59,7 +65,7 @@ function LimitRow({ row, now }: { row: AccountLimitRow; now: number }) {
       <div className="flex flex-wrap justify-between gap-x-3 text-[11px] text-muted">
         <span>{notes.join(' · ')}</span>
         {week && week.resets_at !== null && (
-          <span>{i18nT('pages.overview.planLimits.resets_at', { time: fmtDateTime(week.resets_at * 1000) })}</span>
+          <span>{i18nT('pages.overview.planLimits.resets_at', { time: fmtDateFields(week.resets_at * 1000, RESET_FIELDS) })}</span>
         )}
       </div>
     </li>
@@ -74,6 +80,8 @@ export function WeeklyLimitsCard() {
   const query = useQuery({
     queryKey: ['usage-limits'],
     queryFn: () => api.usageLimits(),
+    // A phone picked up again shows the current week, not the one it was put down on.
+    refetchOnWindowFocus: 'always',
     refetchInterval: q => (q.state.data?.refreshing ? 3_000 : 60_000),
   })
   if (failedWithNoData(query)) {

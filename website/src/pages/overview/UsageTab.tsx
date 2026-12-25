@@ -53,7 +53,17 @@ function historyDate(value: string): string {
   return day ? fmtDate(day) : value
 }
 
+/** The Usage tab. The weekly limits read their own quick route, so they never wait for the report's session scan. */
 export default function UsageTab() {
+  return (
+    <div className="space-y-4">
+      <WeeklyLimitsCard />
+      <UsageReport />
+    </div>
+  )
+}
+
+function UsageReport() {
   const provider = useProvider()
   const { data, error: queryErr } = useQuery(providerUsageQuery(provider))
   const err = queryErr ? (queryErr instanceof Error ? queryErr.message : String(queryErr)) : ''
@@ -103,7 +113,6 @@ export default function UsageTab() {
 
   return (
     <div className="space-y-4">
-      <WeeklyLimitsCard />
       <WrappedUsageCard />
       {err && <ErrorNotice title={i18nT('pages.sessionsTab.could_not_refresh')} message={err} askAgent />}
       {/* The account plan windows Codex reports, apart from the token and
