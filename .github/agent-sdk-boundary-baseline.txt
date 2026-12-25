@@ -24,8 +24,6 @@
 #
 # Refresh (after removing something listed here):
 #   python3 scripts/check_agent_sdk_boundary.py --update-baseline
-1 src/kiro_crew/apps/builtins/code_review_sage/sage_lib/followup.py
-2 src/kiro_crew/apps/builtins/code_review_sage/sage_lib/review_pool.py
 1 src/kiro_crew/channel.py
 3 src/kiro_crew/cli_chat.py
 3 src/kiro_crew/cli_doctor.py

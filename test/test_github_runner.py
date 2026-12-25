@@ -2,9 +2,8 @@
 
 One module now owns trusted-binary resolution, the minimal child environment,
 and the SEL-audited spawn chokepoint for every ``gh``-spawning surface (the
-dashboard PR sidebar, the app registry's fetch, an app's ``ctx.github_cli``, and
-retained Code Review Sage). These tests lock in the properties that would otherwise
-drift between the callers:
+dashboard PR sidebar, the app registry's fetch, an app's ``ctx.github_cli``). These tests lock in
+the properties that would otherwise drift between the three callers:
 
 * resolver precedence (caller override → ``KIROCREW_GH_BIN`` → candidates),
   including the fail-loud rule for an override that is SET but empty or wrong

@@ -249,16 +249,7 @@ def test_prepare_pr_rest_fallback_uses_stdin() -> None:
     assert "--input /tmp/" not in skill
 
 
-def test_code_review_sage_poster_streams_its_payload_on_stdin(monkeypatch) -> None:
-    """The shipped poster prompt pipes its payload on stdin, which this gate allows."""
-    from pathlib import Path
-
-    app_root = Path(__file__).resolve().parents[1] / "src/kiro_crew/apps/builtins/code_review_sage"
-    monkeypatch.syspath_prepend(str(app_root))
-    from sage_lib.review_driver import build_post_task
-
-    src = build_post_task("https://github.com/o/r/pull/1")
-    assert "--input <tmpfile>" not in src
-    assert "reviews --input -" in src
+def test_a_review_payload_streamed_on_stdin_passes_the_gate() -> None:
+    """A ``gh api`` write that reads its payload on stdin is not refused as an upload."""
     command = "jq .payload r.json | gh api --method POST repos/o/r/pulls/1/reviews --input -"
     assert audit_bash_exfiltration(command) is None

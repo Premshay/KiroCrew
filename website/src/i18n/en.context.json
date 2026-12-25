@@ -837,6 +837,7 @@
     "pages.appDetailStartup.unsafe_name_hint": "Next-step paragraph only when startup needs approval or is denied and the app name is not a plain shell-safe slug. Not shown when startup is already admitted. No command is displayed or copied. The owner reviews the app in a terminal outside the dashboard on the host running {{productName}} before approving its startup module.",
     "pages.appPopoutFrame.app": "The OS window title of a popped-out app window, used in place of the app's name when the installed-apps list has not named it yet; the noun 'application' (as in the dashboard's Apps section), rendered as '{{label}} — Kiro Crew'.",
     "pages.appsPage.v": "The \"v\" that prefixes a version number, rendered immediately before the digits with no space (`v1.2.3`). Most languages leave this untranslated.",
+    "pages.arcBoard.you": "Arc board console: the label on the owner's own node on the live stage, meaning the person viewing the dashboard (the arc's owner).",
     "pages.artifactDeployPage.aws": "The literal name of the AWS CLI executable, `aws`. Do not translate: the user types it.",
     "pages.artifactDeployPage.col_type": "Column header in the Deployments table: the kind of deployment in each row (static site or webapp). A noun, not the verb \"type\".",
     "pages.artifactDeployPage.col_url": "Column header in the Deployments table over each deployment's public web address (a link).",
@@ -2013,15 +2014,6 @@
     "utils.toolCallTitle.print": "Tool-call row title in the chat transcript for a lone echo/printf that only writes text to the terminal. Verb, not a printer.",
     "utils.toolCallTitle.read_range": "Tool-call row title for reading part of a file. {{from}} and {{to}} are 1-based line numbers; keep the en dash between them.",
     "utils.toolCallTitle.request": "Tool-call row title for an HTTP call. {{method}} is an HTTP method such as POST (stays in English); {{host}} is the host name that was called.",
-    "utils.toolCallTitle.search_web": "Tool-call row title for a web search. {{query}} is the search text, shown inside the locale's quotation marks.",
-    "apps.codeReviewSage.components.addReposModal.add": "Button on the add-repositories dialog. A VERB: adds the typed repository to the app's pinned set. Not the noun 'an add'.",
-    "apps.codeReviewSage.components.bandChips.all": "Filter chip above the report's findings list. Means 'no band filter — show every severity', not 'all' as a quantity.",
-    "apps.codeReviewSage.components.leftRail.version": "Version chip in the app rail's identity row, e.g. \"v2.0\". `{{version}}` is the number — keep the prefix short, and drop it entirely if your locale does not prefix version numbers.",
-    "apps.codeReviewSage.components.prPickList.new": "Badge on a pull request in the picker, marking one that appeared since the last review of this repository. An ADJECTIVE describing the pull request.",
-    "apps.codeReviewSage.components.reviewChat.role_you": "Speaker label above the reader's own question in the Code Review Sage chat transcript, paired with \"Reviewer\" for the agent's replies; the second-person pronoun addressing the current user, not the possessive \"your\".",
-    "lib.scriptLabel.latin": "Names the writing system of one refused letter, shown in parentheses beside it with its code point, e.g. (Latin letter, U+00E9). A standalone noun phrase in the nominative, because it is inserted as is into the paper-name and namespace-name refusals.",
-    "lib.scriptLabel.other": "Label for a refused letter from a script with no label of its own, shown in parentheses beside it with its code point, e.g. (character, U+8BBA). A NOUN meaning one written character, not a person's character or a role.",
-    "apps.codeReviewSage.components.reportView.moved_to": "Code Review Sage report row, muted line next to the severity pills, shown only under a band filter after a dismissal changed the row's band: the row now belongs to the named band ({{band}} is the translated band label, e.g. \"Worth a glance\") but its POSITION in the list is kept until the user changes the band filter.",
-    "pages.arcBoard.you": "Arc board console: the label on the owner's own node on the live stage, meaning the person viewing the dashboard (the arc's owner)."
+    "utils.toolCallTitle.search_web": "Tool-call row title for a web search. {{query}} is the search text, shown inside the locale's quotation marks."
   }
 }

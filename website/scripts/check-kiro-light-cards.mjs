@@ -89,7 +89,6 @@ const ROUTES = [
   // an error boundary or a "could not reach the backend" notice.
   { path: '/channels', name: 'app-channels', ready: 'No channels yet' },
   { path: '/aws-control', name: 'app-aws-control', ready: 'sandbox-dev' },
-  { path: '/code-review-sage', name: 'app-code-review-sage', ready: 'Pick a repo to see its pull requests' },
   { path: '/workflows', name: 'app-workflows', ready: 'Run a workflow to see its phases' },
   { path: '/projects', name: 'app-task-runner', ready: 'No runs yet' },
 ]

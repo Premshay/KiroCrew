@@ -260,7 +260,6 @@ _CONVERTED: list[tuple[str, str]] = [
     ("eval/tasks.py", "_copy_transcript"),
     ("eval/tasks.py", "_write_record"),
     ("memory_provider/migration.py", "_atomic_write"),
-    ("apps/builtins/code_review_sage/sage_lib/store.py", "atomic_write_locked"),
     ("embeddings_download.py", "_install_file"),
     ("sel_rotation.py", "_prune_live_locked"),
     ("crewmate_stage.py", "_write_private"),

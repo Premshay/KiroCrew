@@ -87,7 +87,6 @@ DECLARED_SITES = frozenset(
         ),
         ("apps/builtins/aws_control/backend/backup_parts/restore.py", "restore_download"),
         ("apps/builtins/aws_control/backend/storage_staging.py", "staging_root"),
-        ("apps/builtins/code_review_sage/sage_lib/followup.py", "followup_dir"),
         ("apps/host_export_conversations.py", "store_location"),
         ("apps/host_exports_sdk.py", "_add_tree"),
         ("apps/manager_adopt.py", "_sweep_dead_leftovers"),

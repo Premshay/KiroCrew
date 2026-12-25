@@ -511,9 +511,8 @@ class TestCIProgress(unittest.TestCase):
         self.assertIn("by_mem=$(( (mem_mib - 2048) / 2560 ))", command)
         self.assertIn("WORKERS=$(( $(nproc) < by_mem ? $(nproc) : by_mem ))", command)
         self.assertEqual(command.count("-p scripts.ci_file_shards"), 3)
-        self.assertIn("--cov=kiro_crew --cov=sage_lib", command)
+        self.assertIn("--cov=kiro_crew", command.split())
         self.assertIn("--cov=src/kiro_crew/crew_packaging", command)
-        self.assertIn("--cov=src/kiro_crew/apps/builtins/code_review_sage/tests", command)
         # The full-suite run writes its data file and prints no terminal table;
         # the reduced and leaf runs carry --no-cov, so the flag appears once.
         full = command.rsplit("exit 0", 1)[1]

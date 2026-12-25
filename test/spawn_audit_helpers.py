@@ -364,12 +364,11 @@ BENIGN_OTHER_SPAWNS: frozenset[str] = frozenset(
         "apps/registry_pipeline/checkout.py::_config",
         # The SINGLE shared gh spawn chokepoint (github_runner.run_gh), serving
         # the app registry's private fetch (`gh_credential`), an app's
-        # `ctx.github_cli` (`github_cli_sdk`), Code Review Sage (`run_gh_json`,
-        # `current_login`, `pipeline.list_open_prs`), and any future gh caller.
+        # `ctx.github_cli` (`github_cli_sdk`), and any future gh caller.
         # A fixed `gh api`-style LIST argv (never shell=True): owner/repo
         # segments are charset-validated (^[A-Za-z0-9._-]+$) plus a github.com
-        # host allowlist by parse_github_repo_url / adapters.parse_repo_ref
-        # before they ever reach the argv; issue numbers are int()-coerced;
+        # host allowlist by parse_github_repo_url before they ever reach the
+        # argv; issue numbers are int()-coerced;
         # write bodies travel as JSON stdin (--input -), never argv; jq filters
         # are hardcoded module constants. NOT sandbox-routed because gh needs
         # the host's OWN authenticated session (~/.config/gh + the keychain),

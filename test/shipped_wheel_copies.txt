@@ -7,5 +7,4 @@
 # A pull request that deletes a wheel copy removes that app's line here. The list
 # only shrinks: Kiro Crew accepts no new built-in app.
 aws-control
-code-review-sage
 workflows

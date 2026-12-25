@@ -450,16 +450,7 @@ const FIXTURE_OVERRIDES = async (language, path, route) => {
   // reason, so a new app surface that dies here needs its shape declared, not the
   // surface dropped.
   //
-  // code-review-sage: `settings.models.map` / `nsData.namespaces.map` read arrays
-  // straight off the response with no optional chaining.
-  if (path.startsWith('/api/apps/code-review-sage/settings')) {
-    return done({ settings: {}, models: [], efforts: [], namespaces: [] })
-  }
-  if (path.startsWith('/api/apps/code-review-sage/namespaces')) {
-    return done({ namespaces: [], active: [] })
-  }
-  if (path.startsWith('/api/apps/code-review-sage/runs')) return done({ runs: [] })
-  // Two more panels read nested collections off a config payload with no optional
+  // Two panels read nested collections off a config payload with no optional
   // chaining, so the `{}` an objectish path falls back to is not enough:
   // `KiroCrewCfgTab` does `Object.entries(cfg.agents)` and `VoicePanel`'s provider
   // row does `Object.keys` on its own config. Same class as the two apps above.
@@ -516,8 +507,8 @@ const FIXTURE_OVERRIDES = async (language, path, route) => {
     return done({ apps: [], serverPlatform: { os: 'linux', arch: 'x64' } })
   }
   if (path === '/api/apps/registries') return done({ registries: [] })
-  // Exact ids, not a `/api/apps/` prefix: a prefix arm here would shadow the
-  // per-app sub-paths declared above (`/api/apps/code-review-sage/settings`).
+  // Exact ids, not a `/api/apps/` prefix: a prefix arm here would also answer an
+  // app's own sub-paths (`/api/apps/<name>/settings`) with its installed record.
   for (const app of FIXTURE_APPS) {
     if (path === `/api/apps/${app.name}`) return done(app)
   }

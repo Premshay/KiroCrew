@@ -60,22 +60,6 @@ class RouteAccess:
 # records it.
 ROUTES: Final[dict[tuple[str, str], RouteAccess]] = {
     ("GET", "/api/agents/{name}/models"): RouteAccess("agents.models.list", UNSTABLE),
-    ("DELETE", "/api/apps/code-review-sage/learnings/candidates"): RouteAccess(
-        "code_review_sage.candidates.clear", UNSTABLE
-    ),
-    ("GET", "/api/apps/code-review-sage/learnings/consolidation-previews"): RouteAccess(
-        "code_review_sage.consolidation.list", UNSTABLE
-    ),
-    ("POST", "/api/apps/code-review-sage/learnings/consolidation-previews/apply"): RouteAccess(
-        "code_review_sage.consolidation.apply", UNSTABLE
-    ),
-    (
-        "GET",
-        "/api/apps/code-review-sage/learnings/consolidation-previews/{preview_id}",
-    ): RouteAccess("code_review_sage.consolidation.read", UNSTABLE),
-    ("POST", "/api/apps/code-review-sage/learnings/rules/{action}"): RouteAccess(
-        "code_review_sage.rules.change", UNSTABLE
-    ),
     ("GET", "/api/arc-board/arcs"): RouteAccess("arc_board.list", UNSTABLE),
     ("POST", "/api/arc-board/arcs"): RouteAccess("arc_board.create", UNSTABLE),
     ("GET", "/api/arc-board/arcs/{arc_id}"): RouteAccess("arc_board.read", UNSTABLE),

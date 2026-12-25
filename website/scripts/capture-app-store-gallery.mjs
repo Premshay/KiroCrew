@@ -33,7 +33,6 @@ const SEEDED_CAPTURES = {
 }
 
 const APPS = [
-  ['code-review-sage', 'code_review_sage', 'code-review-sage', '/code-review-sage'],
   ['command-bar', 'command_bar', 'command-bar', '/chat'],
   ['workflows', 'workflows', 'workflows', '/workflows'],
 ]
@@ -70,9 +69,6 @@ const installed = APPS.map(([name]) => {
 
 /** Stable examples for components whose empty response has a richer envelope. */
 const FIXTURES = {
-  '/api/apps/code-review-sage/runs': { runs: [], pool: null, reviewer: null },
-  '/api/apps/code-review-sage/repos': { repos: [] },
-  '/api/apps/code-review-sage/settings': { settings: {}, models: [], efforts: [], namespaces: [] },
   '/api/apps/workflows/runs': { runs: [] },
   '/api/workflows': { workflows: [] },
   '/api/projects': { projects: [] },

@@ -9,7 +9,6 @@
 * /apps/{name}/api/{path}
 * /instance-pane/{tail}
 DELETE /api/agents/b64/{name_b64}
-DELETE /api/apps/code-review-sage/learnings/candidates
 DELETE /api/apps/code-review-sage/namespaces
 DELETE /api/apps/code-review-sage/repos
 DELETE /api/apps/code-review-sage/runs/{run_id}
@@ -78,8 +77,6 @@ GET /api/apps/aws-control/profiles/{name}/reconnect-plan
 GET /api/apps/aws-control/shares
 GET /api/apps/code-review-sage/chat
 GET /api/apps/code-review-sage/learnings
-GET /api/apps/code-review-sage/learnings/consolidation-previews
-GET /api/apps/code-review-sage/learnings/consolidation-previews/{preview_id}
 GET /api/apps/code-review-sage/my-repos
 GET /api/apps/code-review-sage/namespaces
 GET /api/apps/code-review-sage/recent-repos
@@ -371,8 +368,6 @@ POST /api/apps/aws-control/profiles/unregister
 POST /api/apps/aws-control/shares/{id}/forget
 POST /api/apps/code-review-sage/followup
 POST /api/apps/code-review-sage/learnings/consolidate
-POST /api/apps/code-review-sage/learnings/consolidation-previews/apply
-POST /api/apps/code-review-sage/learnings/rules/{action}
 POST /api/apps/code-review-sage/namespaces
 POST /api/apps/code-review-sage/repos
 POST /api/apps/code-review-sage/review

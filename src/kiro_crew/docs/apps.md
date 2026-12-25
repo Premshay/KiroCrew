@@ -2,9 +2,8 @@
 
 An **app** is a feature that ships as its own unit: it brings its own pages in the
 dashboard, and it may also bring agents, skills, MCP tools, scheduled jobs and a
-backend process. Three apps ship inside the Kiro Crew package (AWS Control, Code Review
-Sage and Workflows), and almost all of them are **off
-until you turn them on**. The App Store is where you turn them on, and where you
+backend process. Two apps ship inside the Kiro Crew package (AWS Control and
+Workflows), and both are **off until you turn them on**. The App Store is where you turn them on, and where you
 install apps that did not ship with your build.
 
 If you just want to look around: **sidebar → Apps**. Everything shipped is already
@@ -69,12 +68,6 @@ three, and change the setting.
 ## What ships
 
 Each line below is drawn from the app's own manifest description.
-
-### Build and ship software
-
-| App | What it does |
-|---|---|
-| **Code Review Sage** (`code-review-sage`) | Deep-reviews GitHub pull requests and tells you which changes actually deserve your attention. |
 
 ### Run work on its own
 

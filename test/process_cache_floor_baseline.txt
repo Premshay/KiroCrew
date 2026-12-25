@@ -45,9 +45,6 @@ apps/builtins/aws_control/backend/routes_parts/common.py::_drive_key_lock_refs
 apps/builtins/aws_control/backend/routes_parts/common.py::_drive_key_locks
 apps/builtins/aws_control/backend/routes_parts/common.py::_usage_cache
 apps/builtins/aws_control/hooks.py::_task
-apps/builtins/code_review_sage/backend/routes.py::_APP_STATE
-apps/builtins/code_review_sage/sage_lib/review_driver.py::_RESOLVED_BASE
-apps/builtins/code_review_sage/sage_lib/review_pool.py::_POOL
 apps/dev_mode.py::_dev_apps_cache
 apps/dev_mode.py::_watch_task
 apps/execution.py::_shipped_cache

@@ -942,7 +942,7 @@ class TestAcpClientToolHooks:
     async def test_pre_and_post_fire_when_audit_source_set(self, monkeypatch):
         store = self._Store()
         monkeypatch.setattr(acp_client, "get_global_hook_store", lambda: store)
-        client = AcpClient(session_key="sk", agent="code-review-sage", audit_source="subagent")
+        client = AcpClient(session_key="sk", agent="pool-worker", audit_source="subagent")
         # Pre-side: fire_tool_hooks (Pre-only) for the tool_call.
         await client._maybe_fire_pre_tool_hooks(self._call_ev())
         # Post-side: the result event has no title, so the name is recovered
@@ -979,7 +979,7 @@ class TestAcpClientToolHooks:
         """
         store = self._Store()
         monkeypatch.setattr(acp_client, "get_global_hook_store", lambda: store)
-        client = AcpClient(session_key="sk", agent="code-review-sage", audit_source="subagent")
+        client = AcpClient(session_key="sk", agent="pool-worker", audit_source="subagent")
         client._observed_tool_calls["tc1"] = ("Reading /x/SKILL.md", "read")
         # Credential near the front + padding to blow past the 2000-char bound.
         raw_output = f"secret: {_SECRET}\n" + ("x" * 3000)
@@ -998,7 +998,7 @@ class TestAcpClientToolHooks:
         """The hook is told whether ``output`` was cut and how long the text was."""
         store = self._Store()
         monkeypatch.setattr(acp_client, "get_global_hook_store", lambda: store)
-        client = AcpClient(session_key="sk", agent="code-review-sage", audit_source="subagent")
+        client = AcpClient(session_key="sk", agent="pool-worker", audit_source="subagent")
         client._observed_tool_calls["tc1"] = ("Reading /x/SKILL.md", "read")
         raw_output = "x" * length
         await client._maybe_fire_post_tool_hooks(self._result_ev(output=raw_output))
@@ -1037,7 +1037,7 @@ class TestAcpClientToolHooks:
         """
         store = self._Store()
         monkeypatch.setattr(acp_client, "get_global_hook_store", lambda: store)
-        client = AcpClient(session_key="sk", agent="code-review-sage", audit_source="subagent")
+        client = AcpClient(session_key="sk", agent="pool-worker", audit_source="subagent")
         raw_input = json.dumps({"cmd": f"gh auth login --with-token {_SECRET}"})
         await client._maybe_fire_pre_tool_hooks(self._call_ev(tool_input=raw_input))
 
@@ -1057,7 +1057,7 @@ class TestAcpClientToolHooks:
         """
         store = self._Store()
         monkeypatch.setattr(acp_client, "get_global_hook_store", lambda: store)
-        client = AcpClient(session_key="sk", agent="code-review-sage", audit_source="subagent")
+        client = AcpClient(session_key="sk", agent="pool-worker", audit_source="subagent")
         raw_input = {"cmd": f"gh auth login --with-token {_SECRET}"}
         await client._maybe_fire_pre_tool_hooks(self._call_ev(tool_input=raw_input))
 
@@ -1078,7 +1078,7 @@ class TestAcpClientToolHooks:
         """
         store = self._Store()
         monkeypatch.setattr(acp_client, "get_global_hook_store", lambda: store)
-        client = AcpClient(session_key="sk", agent="code-review-sage", audit_source="subagent")
+        client = AcpClient(session_key="sk", agent="pool-worker", audit_source="subagent")
         url = "https://example.com/a?token=" + "a1b2c3d4" * 4
         command = f'curl -s --url "{url}" -H "x: {_SECRET}"'
         display = "--- a\n+++ b\n"  # not JSON: alone it would carry no tool_input
@@ -1109,7 +1109,7 @@ class TestAcpClientToolHooks:
         """
         store = self._Store()
         monkeypatch.setattr(acp_client, "get_global_hook_store", lambda: store)
-        client = AcpClient(session_key="sk", agent="code-review-sage", audit_source="subagent")
+        client = AcpClient(session_key="sk", agent="pool-worker", audit_source="subagent")
         await client._maybe_fire_pre_tool_hooks(self._call_ev(title=None))
 
         pre = [c for c in store.calls if c["event"] == "PreToolUse"]
@@ -1126,7 +1126,7 @@ class TestAcpClientToolHooks:
         """
         store = self._Store()
         monkeypatch.setattr(acp_client, "get_global_hook_store", lambda: store)
-        client = AcpClient(session_key="sk", agent="code-review-sage", audit_source="subagent")
+        client = AcpClient(session_key="sk", agent="pool-worker", audit_source="subagent")
         # Deliberately do NOT populate _observed_tool_calls for this call_id.
         await client._maybe_fire_post_tool_hooks(self._result_ev(call_id="missing"))
 

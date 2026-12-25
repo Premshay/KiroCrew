@@ -4554,17 +4554,10 @@ In an LTS build ([rfc-crew-lts-edition](../../request-for-change/rfc-crew-lts-ed
 D6) no rule can remove the floor, and the baseline minimal set is `kas`. A KAS
 proven unable to start refuses the gateway start when the main backend runs KAS,
 and otherwise refuses each gateway session whose resolved backend is KAS
-(`lts_boot.require_kas_harness`, `lts_boot.refuse_unstartable_kas`). Two
-runtimes outside the provider factory fall back when their backend cannot serve
-them in `oss`: the knowledge model pool (`knowledge/llm_pool.py`) and Code
-Review Sage for a backend served neither by its shared review runtime nor by a
-per-task client (`code_review_sage/sage_lib/review_pool.py`; a backend
-`acp_client_spawnable` answers for, such as `claude`, runs each task on a client
-of its own). In an LTS build both refuse instead, before any process exists
-(`KnowledgeHarnessUnavailable`, `ReviewHarnessDenied`); Sage with no backend
-configured runs on the governed default, KAS, and refuses a KAS that boot proved
-cannot start. A background runtime whose `agent.acp_backend` cannot be read takes
-the build's floor, and refuses that KAS the same way.
+(`lts_boot.require_kas_harness`, `lts_boot.refuse_unstartable_kas`). The
+knowledge model pool refuses there before any process exists
+(`KnowledgeHarnessUnavailable`). A background runtime whose `agent.acp_backend`
+cannot be read takes the build's floor, and refuses that KAS the same way.
 
 **Enforced by RECOMPUTING the registry, not by a per-decision read.** This is the
 one scope here whose answer is materialised instead of resolved at each decision.
