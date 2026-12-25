@@ -17447,6 +17447,11 @@
         "loading": "Chargement…",
         "aria_label": "Graphique en aires empilées des dépenses dans le temps",
         "aria_label_keyboard_hint": "Graphique en aires empilées des dépenses dans le temps. Utilise les flèches gauche et droite pour parcourir les jours."
+      },
+      "weeklyLimits": {
+        "title": "Limites hebdomadaires",
+        "left": "{{left}} restants",
+        "load_failed": "Impossible de charger les limites hebdomadaires."
       }
     },
     "overviewPage": {

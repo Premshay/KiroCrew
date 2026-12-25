@@ -17607,6 +17607,11 @@
         "title": "İş akışı kitaplığı",
         "updated": "Güncellendi: {{date}}",
         "workflow_description": "Açıklama"
+      },
+      "weeklyLimits": {
+        "title": "Haftalık sınırlar",
+        "left": "{{left}} kaldı",
+        "load_failed": "Haftalık sınırlar yüklenemedi."
       }
     },
     "overviewPage": {

@@ -16529,6 +16529,11 @@
         "loading": "加载中…",
         "aria_label": "支出走势堆叠面积图",
         "aria_label_keyboard_hint": "支出走势堆叠面积图。使用左右方向键在日期间切换。"
+      },
+      "weeklyLimits": {
+        "title": "每周限额",
+        "left": "剩余 {{left}}",
+        "load_failed": "无法加载每周限额。"
       }
     },
     "overviewPage": {

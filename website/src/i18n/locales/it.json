@@ -17447,6 +17447,11 @@
         "loading": "Caricamento…",
         "aria_label": "Grafico ad aree impilate della spesa nel tempo",
         "aria_label_keyboard_hint": "Grafico ad aree impilate della spesa nel tempo. Usa le frecce sinistra e destra per scorrere i giorni."
+      },
+      "weeklyLimits": {
+        "title": "Limiti settimanali",
+        "left": "{{left}} rimanente",
+        "load_failed": "Impossibile caricare i limiti settimanali."
       }
     },
     "overviewPage": {

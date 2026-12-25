@@ -84,6 +84,12 @@ export type UsageSeriesPayload = {
 /** The agent-rendered controls a click can be reported for. Mirrors
  *  `UI_CONTROL_VALUES` in `src/kiro_crew/metrics/feature_usage.py`; the server
  *  counts any other value as `other`. */
+/** One weekly limit of a login; an empty `scope` is the whole plan, else a model's name. */
+export type AccountLimit = { scope: string; used_percent: number; resets_at: number | null }
+
+/** One subscription login's weekly limits, in epoch seconds. No `limits` = never read. */
+export type AccountLimitRow = { vendor: string; account: string; as_of: number | null; limits: AccountLimit[] }
+
 export type UiControl =
   | 'option_chip'
   | 'question_card_answer'
@@ -205,6 +211,8 @@ export function createTelemetryEndpoints({ get, post, j, jfetch: fetch }: Client
      *  `range` is the same query string the panel's payload was fetched with. */
     usageTurns: (slot: string, range = '') =>
       fetch('/api/usage/turns?slot=' + encodeURIComponent(slot) + (range ? '&' + range : '')).then(j),
+    /** Every subscription login's weekly limits; `refreshing` while newer numbers are being read. */
+    usageLimits: () => get('/api/usage/limits').then(j) as Promise<{ rows: AccountLimitRow[]; refreshing: boolean }>,
     /** The Usage tab's stacked spend-over-time series: whole-install credits by
      *  one dimension; the same always-written row store as `usageTurns`, with no
      *  slot filter, which is why the route refuses app tokens. */

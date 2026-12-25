@@ -16529,6 +16529,11 @@
         "loading": "読み込み中…",
         "aria_label": "支出の推移を示す積み上げ面グラフ",
         "aria_label_keyboard_hint": "支出の推移を示す積み上げ面グラフ。左右の矢印キーで日を移動できます。"
+      },
+      "weeklyLimits": {
+        "title": "週間の上限",
+        "left": "残り {{left}}",
+        "load_failed": "週間の上限を読み込めませんでした。"
       }
     },
     "overviewPage": {

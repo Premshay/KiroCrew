@@ -102,6 +102,10 @@ class DefaultProviderRegistry:
         """Public edition contributes no per-session provider accounts."""
         return None
 
+    def account_limits(self) -> dict[str, Any] | None:
+        """Public edition knows no subscription logins of its own."""
+        return None
+
     def set_session_account(
         self,
         session_key: str,

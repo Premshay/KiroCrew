@@ -15991,6 +15991,11 @@
         "loading": "Wird geladen…",
         "aria_label": "Gestapeltes Flächendiagramm der Ausgaben im Zeitverlauf",
         "aria_label_keyboard_hint": "Gestapeltes Flächendiagramm der Ausgaben im Zeitverlauf. Mit den Pfeiltasten links und rechts durch die Tage blättern."
+      },
+      "weeklyLimits": {
+        "title": "Wochenlimits",
+        "left": "{{left}} übrig",
+        "load_failed": "Die Wochenlimits konnten nicht geladen werden."
       }
     },
     "overviewPage": {

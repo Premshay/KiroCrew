@@ -12,6 +12,7 @@ import { failedWithNoData } from '../../api/queryState'
 import { reportForError } from '../../utils/errorReport'
 import type { AcpBackendConfig } from '../../api/acpBackend'
 import { PlanLimitsCard } from './PlanLimitsCard'
+import { WeeklyLimitsCard } from './WeeklyLimitsCard'
 import { TokenDailyChart } from './TokenDailyChart'
 import { TokenStackedAreaChart } from './TokenStackedAreaChart'
 import { formatCost } from '../../utils/formatCost'
@@ -102,6 +103,7 @@ export default function UsageTab() {
 
   return (
     <div className="space-y-4">
+      <WeeklyLimitsCard />
       <WrappedUsageCard />
       {err && <ErrorNotice title={i18nT('pages.sessionsTab.could_not_refresh')} message={err} askAgent />}
       {/* The account plan windows Codex reports, apart from the token and

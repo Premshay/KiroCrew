@@ -8483,6 +8483,11 @@
         "this_store_has_no_database_file_that_can_be_read": "No database yet. It appears after the first saved memory. Backups remain available.",
         "this_store_is_declared_but_its_database_could_no": "This database could not be opened. Nothing is shown from another store.",
         "unknown": "unknown"
+      },
+      "weeklyLimits": {
+        "title": "Weekly limits",
+        "left": "{{left}} left",
+        "load_failed": "Could not load the weekly limits."
       }
     },
     "overviewPage": {
