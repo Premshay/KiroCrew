@@ -155,6 +155,16 @@ class ProviderRegistry(Protocol):
         """
         ...
 
+    def account_limits(self) -> dict[str, Any] | None:
+        """Weekly plan limits of each subscription login, or None when the edition has none.
+
+        WIRED: ``dashboard/handlers/account_limits.py`` calls this off the event loop.
+        ``{"rows": [{vendor, account, as_of, limits: [{scope, used_percent, resets_at}]}],
+        "refreshing": bool}``: times are epoch seconds or None, an empty ``scope`` is the
+        whole plan, and ``refreshing`` asks the caller to read again shortly.
+        """
+        ...
+
     def set_session_account(
         self,
         session_key: str,

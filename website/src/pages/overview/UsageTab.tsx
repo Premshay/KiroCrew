@@ -12,6 +12,7 @@ import { failedWithNoData } from '../../api/queryState'
 import { reportForError } from '../../utils/errorReport'
 import type { AcpBackendConfig } from '../../api/acpBackend'
 import { PlanLimitsCard } from './PlanLimitsCard'
+import { WeeklyLimitsCard } from './WeeklyLimitsCard'
 import { TokenDailyChart } from './TokenDailyChart'
 import { TokenStackedAreaChart } from './TokenStackedAreaChart'
 import { formatCost } from '../../utils/formatCost'
@@ -52,7 +53,17 @@ function historyDate(value: string): string {
   return day ? fmtDate(day) : value
 }
 
+/** The Usage tab. The weekly limits read their own quick route, so they never wait for the report's session scan. */
 export default function UsageTab() {
+  return (
+    <div className="space-y-4">
+      <WeeklyLimitsCard />
+      <UsageReport />
+    </div>
+  )
+}
+
+function UsageReport() {
   const provider = useProvider()
   const { data, error: queryErr } = useQuery(providerUsageQuery(provider))
   const err = queryErr ? (queryErr instanceof Error ? queryErr.message : String(queryErr)) : ''

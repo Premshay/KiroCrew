@@ -178,6 +178,7 @@ ROUTES: Final[dict[tuple[str, str], RouteAccess]] = {
     ("POST", "/api/sessions/restart-blockers/clear"): RouteAccess(
         "sessions.restart_blockers.clear", UNSTABLE
     ),
+    ("GET", "/api/usage/limits"): RouteAccess("usage.limits.read", UNSTABLE),
     ("POST", "/api/voice/replay"): RouteAccess("voice.replay.start", UNSTABLE),
     ("GET", "/api/voice/replay/{job_id}"): RouteAccess("voice.replay.read", UNSTABLE),
     ("GET", "/api/work-items"): RouteAccess("work_items.list", UNSTABLE),

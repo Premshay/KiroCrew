@@ -17447,6 +17447,11 @@
         "loading": "Carregando…",
         "aria_label": "Gráfico de áreas empilhadas do gasto ao longo do tempo",
         "aria_label_keyboard_hint": "Gráfico de áreas empilhadas do gasto ao longo do tempo. Use as setas para a esquerda e para a direita para percorrer os dias."
+      },
+      "weeklyLimits": {
+        "title": "Limites semanais",
+        "left": "{{left}} restante",
+        "load_failed": "Não foi possível carregar os limites semanais."
       }
     },
     "overviewPage": {

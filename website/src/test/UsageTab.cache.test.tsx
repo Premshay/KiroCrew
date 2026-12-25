@@ -27,6 +27,7 @@ vi.mock('../api/client', () => ({
     memorySettings: vi.fn().mockResolvedValue({ migrated: true }),
     kirocrewConfig: vi.fn().mockResolvedValue({ agent: { acp_backend: 'kiro' } }),
     wakatimeStats: vi.fn().mockResolvedValue({ configured: false }),
+    usageLimits: vi.fn().mockResolvedValue({ rows: [], refreshing: false }),
     usageSeries: vi.fn().mockResolvedValue({ dates: [], series: [], total: 0, truncated: false, dropped_rows: 0, complete_from: null }),
   },
 }))

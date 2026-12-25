@@ -661,6 +661,7 @@ async def api_tasks_summary(request):
     return await handler(request)
 
 
+from kiro_crew.dashboard.handlers.account_limits import api_usage_limits  # noqa: E402, F401
 from kiro_crew.dashboard.handlers.prompt_as_sent import (  # noqa: E402, F401
     api_prompt_as_sent,
 )

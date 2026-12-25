@@ -69,6 +69,10 @@ eligibility. An explicit execution seat keeps its mapped eligibility even when
 the bot has a native pin. `DefaultProviderRegistry` returns no account state and
 an unavailable mutation result.
 
+`ProviderRegistry.account_limits()` lets an edition report the weekly plan limits
+of every subscription login it runs, for the dashboard-only `GET /api/usage/limits`.
+The public adapter returns `None`, and that route still reports Codex's own login.
+
 ## PlatformContext
 
 `kiro_crew.platform.context.PlatformContext` is an immutable dataclass holding the chosen adapter for every extension point, plus four carriers. Boot installs the initial context once; a validated central-governance refresh replaces the active context only to carry a new `governance` value. `policy_distribution.apply_ceiling` performs that replacement through `set_context`, and `governance_generation()` makes dependent profile snapshots refresh rather than serving a profile composed against a retired ceiling:
