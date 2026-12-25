@@ -117,8 +117,7 @@ def refusal_for(
     approval passes any.
     """
     if getattr(event, "harness_tool_id", "") == "claude#REPL" and (
-        not getattr(event, "tool_input", "")
-        or getattr(event, "tool_input_redacted", False)
+        not getattr(event, "tool_input", "") or getattr(event, "tool_input_redacted", False)
     ):
         return "Claude Code Mode could not show the complete JavaScript for approval."
     if getattr(event, "harness_tool_id", "") == "claude#REPL" and not getattr(

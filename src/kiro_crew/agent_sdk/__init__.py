@@ -73,6 +73,7 @@ from kiro_crew.agent_sdk.backends import (
     CODEX_CLI_OVERRIDE_UNUSABLE,
     CODEX_CLI_UNRESOLVED,
 )
+
 #: Every other name the facade re-exports, by the submodule that defines it. Each loads on
 #: first use (:func:`__getattr__`, PEP 562): importing the facade runs none of them, so a
 #: process that only needs one name, or none, does not hold the backend registry, the
@@ -132,6 +133,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, ...]] = {
         "kas_engine_verdict",
         "kas_session_spec",
         "kas_start_was_refused",
+        "spec_narrows_server_tools",
         "spec_with_default_crew_servers",
         "spec_withholds_server_whole",
     ),
@@ -196,6 +198,7 @@ if TYPE_CHECKING:
         kas_engine_verdict,
         kas_session_spec,
         kas_start_was_refused,
+        spec_narrows_server_tools,
         spec_with_default_crew_servers,
         spec_withholds_server_whole,
     )
@@ -223,6 +226,7 @@ else:
     def __dir__() -> list[str]:
         """The module's names, the lazy re-exports included before their first use."""
         return sorted(set(globals()) | set(_LAZY_MODULE))
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -414,6 +418,7 @@ __all__ = [
     "crew_added_server_entries",
     "spec_with_default_crew_servers",
     "spec_withholds_server_whole",
+    "spec_narrows_server_tools",
     "CODEX_CLI_ADAPTER_MISSING",
     "CODEX_CLI_OVERRIDE_UNUSABLE",
     "CODEX_CLI_UNRESOLVED",

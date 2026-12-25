@@ -513,7 +513,7 @@ export default memo(forwardRef<ArtifactPanelHandle, Props>(function ArtifactPane
           <div className="mt-3 pr-2 shrink-0">{fa.sidebar}</div>
         )}
         {showSubmitBar && (
-          <SubmitBar key={slug} count={pendingComments.length} submitting={submitting} onSubmit={submitToChat} connected={connected} connecting={connecting} hostReportsRefusal bleed />
+          <SubmitBar key={slug} count={pendingComments.length} submitting={submitting} onSubmit={submitToChat} connected={connected} connecting={connecting} hostReportsRefusal bleed shortcut={visible && !fullscreen} />
         )}
       </div>
       {/* Listens on the preview itself, not the scroll box around it, so the
@@ -587,7 +587,7 @@ export default memo(forwardRef<ArtifactPanelHandle, Props>(function ArtifactPane
         {faFull.popovers}
         {showSubmitBar && (
           <div className="shrink-0 px-16 pb-3">
-            <SubmitBar key={slug} count={pendingComments.length} submitting={submitting} onSubmit={submitToChat} connected={connected} connecting={connecting} hostReportsRefusal />
+            <SubmitBar key={slug} count={pendingComments.length} submitting={submitting} onSubmit={submitToChat} connected={connected} connecting={connecting} hostReportsRefusal shortcut={visible} />
           </div>
         )}
         <div className="shrink-0 flex items-center gap-2 px-16 h-6 text-[11px] text-muted font-mono min-w-0">

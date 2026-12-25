@@ -219,6 +219,13 @@ class DashboardState:
     restoring_open_slots: bool = False
     # Open-tab keys the startup restore owes and has not built; empty otherwise.
     restoring_open_slot_keys: frozenset[str] = frozenset()
+    # Set while the startup restore may still add chats: ``(tabs done, tabs to do)``
+    # while the open-tab pass runs, ``(0, 0)`` (no count) before and after it until
+    # the first channel pass has returned; None otherwise (``end_restore_progress``).
+    restore_progress: tuple[int, int] | None = None
+    # True from the start of the startup restore until its kept approval modes are
+    # back (``mode_scope.refuse_while_restoring``).
+    mode_picks_held: bool = False
 
     # False until the startup open-tab restore has run once. The periodic flush
     # loop is armed BEFORE that restore, so a flush firing in the gap sees a
@@ -955,6 +962,8 @@ class DashboardState:
         # successful exec replaces this state with the successor process.
         self._gateway_restart_task: asyncio.Task[None] | None = None
         self._gateway_restart_in_progress: bool = False
+        # Why the last restart stopped short; cleared when one starts.
+        self._gateway_restart_refusal: str | None = None
         # Unattended-turn concurrency cap. Semaphore is created lazily
         # (see _background_turn_sema) because this object outlives / predates
         # the event loop in some hosts. The counters exist so a queued fleet is
@@ -981,6 +990,10 @@ class DashboardState:
         # entrypoint (faulthandler enabled) and stopped on shutdown. Annotated
         # here so the assignment in start_dashboard type-checks under mypy strict.
         self._loop_watchdog: "LoopStallWatchdog | None" = None
+        # Starts the apps' shutdown (hooks, then their backends) as one shared task. The
+        # gateway's stop runs it before it closes the listener; set by the app platform's
+        # boot (``app_platform._start_app_backends``).
+        self._app_shutdown_before_close: "Callable[[], asyncio.Future[None]] | None" = None
         # Listener guard: rebinds the TCP site when its LISTEN socket dies (the
         # Windows proactor accept-failure path) and carries the non-zero exit
         # status the gateway uses when it cannot. Armed after the site binds,
@@ -1508,6 +1521,7 @@ class DashboardState:
 
     # state_parts/slots_push.py
     suspend_slots_push = _slots_push.suspend_slots_push
+    publish_restored_slots = _slots_push.publish_restored_slots
     _deferred_slots_flush = _slots_push._deferred_slots_flush
     push_slots_update = _slots_push.push_slots_update
     _running_loop = staticmethod(_slots_push._running_loop)
@@ -1579,6 +1593,7 @@ class DashboardState:
 
     # The partial slot-list hold state machine (state_parts/slot_list_hold.py).
     begin_slot_list_rebuild = _slot_list_hold.begin_slot_list_rebuild
+    end_restore_progress = _slot_list_hold.end_restore_progress
     replace_channel_slot_holds = _slot_list_hold.replace_channel_slot_holds
     slot_list_held_keys = _slot_list_hold.slot_list_held_keys
     release_deleted_slot_keys = _slot_list_hold.release_deleted_slot_keys

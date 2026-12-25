@@ -39,6 +39,7 @@ if TYPE_CHECKING:
         _ChatSlot,
         _eager_spawn_sem,
         _focus_holders,
+        _jev_preview_on,
         _start_registrations,
         _starting_spawns,
         _superseded_starts,
@@ -1118,10 +1119,9 @@ async def _eager_spawn(
             if start is None:
                 return
             if getattr(slot, "claude_code_mode", "") == "pending":
-                from kiro_crew.dashboard.chat_api.claude_code_mode import (
+                from kiro_crew.dashboard.claude_code_mode import (
                     claude_seat_supports_code_mode,
                 )
-                from kiro_crew.dashboard.chat_turn.decisions_hooks import _jev_preview_on
 
                 # Starting the native Claude session here would freeze its tool
                 # mode before the owner's first Auto turn has any text.

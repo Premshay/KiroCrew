@@ -22,7 +22,7 @@ from kiro_crew.deny_guidance import (
     resolve_credential_tool_hint,
 )
 from kiro_crew.deny_notice import DENY_CAUSE_HOOK_BLOCK, host_reject_kwargs
-from kiro_crew.providers.acp import is_claude_backend
+from kiro_crew.providers.acp import takes_host_reject_reason
 from kiro_crew.slack.turn_requester import end_goal_checkin
 from kiro_crew.tool_row_prefix import tool_row
 
@@ -281,13 +281,13 @@ async def _reject_attributed(
     takes one (``AcpEvent.takes_rejection_reason``). Claude's adapter can instead
     receive the gateway's explanation through *host_reason*.
     """
-    wire_reason = host_reason if host_reason and is_claude_backend(client) else reason
+    wire_reason = host_reason if host_reason and takes_host_reject_reason(client) else reason
     await client.reject_tool(request_id, **({"reason": wire_reason} if wire_reason else {}))
 
 
 def _claude_host_rejection(client: Any, reason: str) -> dict[str, str]:
     """Send the gateway reason only on a Claude permission response."""
-    return {"reason": reason} if reason and is_claude_backend(client) else {}
+    return {"reason": reason} if reason and takes_host_reject_reason(client) else {}
 
 
 def _host_reject_kwargs(

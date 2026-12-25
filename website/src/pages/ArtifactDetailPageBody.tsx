@@ -695,6 +695,7 @@ export function ArtifactDetailPageBody({
                 connected={connected}
                 connecting={gatewayConnecting}
                 stacked
+                shortcut
               />
             ) : undefined}
             pendingSubmitIds={boundSlot ? pendingCommentIds : undefined}

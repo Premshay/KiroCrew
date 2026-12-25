@@ -93,7 +93,7 @@ from kiro_crew.platform_compat import is_link_or_junction, rmtree_force
 from kiro_crew.sel import sel
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from kiro_crew.apps.backend_runtime.provisioning import _PinnedDir
     from kiro_crew.apps.builtin_adoption_baseline import GrantBaseline
@@ -171,6 +171,7 @@ def install_app(
     source_commit: str = "",
     agent_tools_consent: list[str] | tuple[str, ...] = (),
     held_consent: Mapping[str, list[str]] | None = None,
+    hosts_consent: Sequence[str] = (),
 ) -> AppResult:
     """Install an app from a local directory path.
 
@@ -196,6 +197,10 @@ def install_app(
     owner's click sent back (``builtin_owner_held.card_consent``). A built-in's held
     entries among them count as the owner's approval; with none, its held entries wait
     for the owner on the app's page (``builtin_owner_held.record_consent``).
+
+    ``hosts_consent`` is the ``hosts`` entries that card listed and the owner's click sent
+    back (``hosts_grant.card_hosts_consent``). ``permissions.hosts`` is approved only when
+    it is exactly what the installed manifest declares; otherwise it waits for the owner.
     """
     # Imported here, not at module level: the MCP listing imports this module and
     # its import budget has no room (test_mcp_listing_import_budget).
@@ -587,8 +592,13 @@ def install_app(
         )
     try:
         declared = grant_source(manifest)
-        grants = _consented_grant_entries(declared)
+        grants = _consented_grant_entries(declared, held_consent)
         grants["agentTools"] = _card_approved_agent_tools(name, declared, agent_tools_consent)
+        # Function-local, so this facade owner gains no module name (``_facade_mirror``).
+        from kiro_crew.apps.hosts_grant import GRANT_FAMILY as HOSTS
+        from kiro_crew.apps.hosts_grant import approved_on_install
+
+        grants[HOSTS] = approved_on_install(declared, hosts_consent)
         # Function-local, so this facade owner gains no module name (``_facade_mirror``).
         from kiro_crew.apps.builtin_owner_held import record_consent
 
@@ -644,15 +654,19 @@ def install_app(
     )
     refresh_app_config_keys()
     logger.info("Installed app %s v%s from %s", name, manifest.version, source)
+    # Deferred: an MCP helper's boot path imports this module, not the redaction one.
+    from kiro_crew.apps.app_redaction import unknown_permissions_warnings  # noqa: PLC0415
     from kiro_crew.apps.builtin_shadow import shadowed_builtin_notice
 
     shadow_notice = shadowed_builtin_notice(name, meta)
+    ignored = unknown_permissions_warnings(manifest.permissions.unknown_keys)
     return AppResult(
         ok=True,
         name=name,
         message=f"installed {name} v{manifest.version}"
         + startup_notice
-        + (f"; {shadow_notice}" if shadow_notice else ""),
+        + (f"; {shadow_notice}" if shadow_notice else "")
+        + "".join(f"; {line}" for line in ignored),
         notice=("session_approval_reconsent" if manifest.permissions.sessionApproval else ""),
     )
 
@@ -918,6 +932,9 @@ def update_app(
                 error_code=update_consent.NEEDS_CONSENT_CODE,
             )
         widened = update_consent.widened_permissions(old_manifest.permissions, manifest.permissions)
+        # The ``desktop`` block is not a ``permissions`` field, but its windows and
+        # shortcuts take effect with the new manifest just the same.
+        widened += update_consent.widened_desktop(old_manifest.desktop, manifest.desktop)
         # Whatever the Update button would install held back (a staged grant entry
         # the owner has not approved, ``ui.frameSources`` and ``contributes`` points
         # included) or turned off (session control it newly reaches) waits for the
@@ -1221,6 +1238,8 @@ def update_app(
         manifest.version,
         source,
     )
+    # Deferred: an MCP helper's boot path imports this module, not the redaction one.
+    from kiro_crew.apps.app_redaction import unknown_permissions_warnings  # noqa: PLC0415
     from kiro_crew.apps.startup_modules import withdrawal_notice
 
     startup_notice = (
@@ -1228,6 +1247,7 @@ def update_app(
         if prior_startup_text is not None and not manifest.ui.startup
         else ""
     )
+    warnings = unknown_permissions_warnings(manifest.permissions.unknown_keys)
     if session_control_widening is not None:
         sel().log_api_access(
             caller="app_update",
@@ -1245,6 +1265,7 @@ def update_app(
                 " -- review it on the app page and enable again" + startup_notice
             ),
             notice="session_approval_reconsent",
+            warnings=warnings,
         )
     if widened_grants:
         sel().log_api_access(
@@ -1262,9 +1283,11 @@ def update_app(
                 "this version requests new permissions, which stay off until you "
                 "approve them on the app page" + startup_notice
             ),
+            warnings=warnings,
         )
     return AppResult(
         ok=True,
         name=name,
         message=f"updated {name} v{old_version} -> v{manifest.version}" + startup_notice,
+        warnings=warnings,
     )

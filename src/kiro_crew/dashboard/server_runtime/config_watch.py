@@ -265,6 +265,12 @@ def _register_config_watch(
         crew_mode_migration.schedule_on_config_change(state, getattr(change, "new", None))
         state.push_refresh("agents")
 
+    def _recheck_owner_wakes(change: ConfigChange) -> None:
+        # A Bot that was deleted or lost its approval mode ends the wakes it holds.
+        from kiro_crew.dashboard.crew_api_owner_bot_wake import recheck
+
+        recheck(state)
+
     async def _apply_terminal_enabled(change: ConfigChange) -> None:
         # Off the applier, like the provider switch: ending a shell can wait seconds
         # for it to exit, and the watcher cancels an applier after 10 s.
@@ -334,6 +340,14 @@ def _register_config_watch(
         # through a refresh frame.
         if change.touched("dashboard.update_reminders"):
             state.push_refresh("config")
+
+    def _push_decisions(change: ConfigChange) -> None:
+        # The Decisions card says what is sent and who answers from three reads that never
+        # go stale on their own, and the sampled share, the judge and the provider under
+        # ``decisions`` decide them. A change from the CLI, $EDITOR, an agent's shell or
+        # another dashboard reaches every open one only through this frame.
+        if change.touched("decisions"):
+            state.push_refresh("decisions")
 
     sandbox_posture_keys = ("agent.sandbox", "agent.sandbox_allow_unsandboxed_exec")
 
@@ -432,6 +446,20 @@ def _register_config_watch(
         state.push_refresh("config")
         if change.touched("dashboard.browser_local_origins"):
             _restart_browser_for_loopback_names(change)
+        if change.touched("browser.choice"):
+            _release_browser_for_new_choice(change)
+
+    def _release_browser_for_new_choice(change: ConfigChange) -> None:
+        # The supervisor reads the choice only when it starts a browser, so a held
+        # one stays in use until it stops; the next op then starts the one picked.
+        from kiro_crew.browser_harness import supervisor as harness_supervisor
+        from kiro_crew.config.paths import config_dir
+
+        sup = harness_supervisor.get_supervisor(config_dir())
+        had = None if change.old is None else change.old.browser.choice
+        if sup.holds_browser and had != change.new.browser.choice:
+            logger.info("browser: browser choice changed; stopping the held browser")
+            sup.stop_soon()
 
     def _restart_browser_for_loopback_names(change: ConfigChange) -> None:
         # Kiro's Chromium maps the listed hostnames to loopback by launch flag, so a
@@ -508,6 +536,7 @@ def _register_config_watch(
             callback=_alarm_crewmate_harness_fallback,
             name="crewmate.harness_fallback",
         ),
+        live.subscribe("agents", callback=_recheck_owner_wakes, name="owner_bot_wakes"),
         live.subscribe(
             "dashboard.browser_local_origins",
             "browser",
@@ -600,6 +629,7 @@ def _register_config_watch(
             callback=_push_update_reminders,
             name="dashboard.update_reminders",
         ),
+        live.subscribe("decisions", callback=_push_decisions, name="decisions.card"),
         live.subscribe(
             *sandbox_posture_keys, callback=_push_sandbox_posture, name="agent.sandbox.posture"
         ),

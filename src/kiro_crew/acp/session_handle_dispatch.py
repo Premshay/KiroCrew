@@ -17,7 +17,7 @@ Instance fields written: ``_awaiting_permission``, ``_cancel_unacked``,
 Instance fields read: ``_awaited_responses``, ``_cancel_grace_secs``, ``_cancel_ts``,
 ``_cancelled``, ``chat_shared``, ``_engine_fallback``, ``_ingress_seq``, ``_kas_compact_turn``,
 ``_keepalive_parked``, ``_keepalive_ts``, ``_own_ingress_seq``, ``_parked_total``, ``_queue``,
-``_runtime``, ``_session_id``, ``_session_notices``, ``_skill_reads``, ``_stale_eligible``,
+``_runtime``, ``_session_id``, ``_session_key``, ``_session_notices``, ``_skill_reads``, ``_stale_eligible``,
 ``_steers_proven``,
 ``_tool_call_diff_path``, ``_tool_call_harness_tool_name``, ``_tool_call_input_redacted``,
 ``_tool_call_inputs``, ``_tool_call_is_shell``, ``_tool_call_mcp_server``,
@@ -107,6 +107,7 @@ from kiro_crew.acp.types import (
     claude_steer_runs,
 )
 from kiro_crew.acp.types_stop import engine_stop_reason
+from kiro_crew.computer_use.live_source import own_turn
 from kiro_crew.constants import DENY_CAUSE_SURFACE_POLICY
 from kiro_crew.security import redact_credentials, redact_exfiltration_urls
 
@@ -217,9 +218,7 @@ async def _dispatch_events(
     # Whether this is the dashboard turn that draws the session's background work.
     # The readers take the per-chat client; they read the fields this handle names alike.
     _raw_reader: Any = self
-    _draws_background = raw_sdk_tasks.begin_draw(
-        _raw_reader, prompted=req_id != AGENT_STARTED_REQUEST_ID
-    )
+    _draws_background = raw_sdk_tasks.begin_draw(_raw_reader)
     try:
         for notice in self._session_notices.pop_pending(self._session_id):
             yield notice
@@ -415,6 +414,8 @@ async def _dispatch_events(
                     none_is_silence=False,
                     agent_turn_id=req_id if req_id == AGENT_STARTED_REQUEST_ID else None,
                 )
+                if req_id == AGENT_STARTED_REQUEST_ID or observe_idle is not None:
+                    own_turn(getattr(self, "_session_key", ""), msg)
             except asyncio.TimeoutError:
                 if (
                     observe_idle is not None

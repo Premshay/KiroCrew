@@ -340,6 +340,7 @@ def _consolidate_cmd(args) -> None:
     # Local, like the import above: the one helper consolidate_now's own
     # sensitive-session skip uses, kept off the cli facade's served names.
     from kiro_crew.history import _session_touched_sensitive
+    from kiro_crew.history_consolidation import _rotated_session_touched_sensitive
     from kiro_crew.vector_memory import VectorMemoryStore
 
     if not direct_maintenance:
@@ -454,8 +455,11 @@ def _consolidate_cmd(args) -> None:
                     print(f"  {key}: {outcome.describe()}", file=sys.stderr)
                     unfinished += 1
                     continue
-                if left and _session_touched_sensitive(
-                    await asyncio.to_thread(conv_log._read_messages, key)
+                if left and (
+                    _session_touched_sensitive(
+                        await asyncio.to_thread(conv_log._read_messages, key)
+                    )
+                    or await asyncio.to_thread(_rotated_session_touched_sensitive, conv_log, key)
                 ):
                     # consolidate_now skips a sensitive session on purpose (before
                     # the first pass, or once it turns sensitive mid-drain) and

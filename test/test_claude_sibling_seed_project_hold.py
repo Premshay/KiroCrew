@@ -44,7 +44,7 @@ _PROJECT = {
 @pytest.fixture(autouse=True)
 def _fakes(_floor_monkeypatch, tmp_path):
     """Fixed per-agent deny rules, no credential or write asks, an isolated consent store."""
-    _floor_monkeypatch.setattr(client_mod, "sandbox_credential_targets", lambda: ())
+    _floor_monkeypatch.setattr(client_mod, "credential_rule_targets", lambda: (), raising=False)
     _floor_monkeypatch.setattr(client_claude_file_asks, "_claude_write_ask_rules", lambda: ())
     _floor_monkeypatch.setattr(mr, "_ADVERTISED_MODELS", {})
     _floor_monkeypatch.setattr(
@@ -98,7 +98,7 @@ class TestSecondSessionInAHooksFolder:
 
         assert second._permission_surface_governed is True
         options = _options(second)
-        assert options["settingSources"] == ["user"]
+        assert options["settingSources"] == []
         denies = options["settings"]["permissions"]["deny"]
         assert "Read(./secret)" in denies
         assert set(_CONDUCTOR_DENIES) <= set(denies)
@@ -116,7 +116,7 @@ class TestSecondSessionInAHooksFolder:
 
         assert second._permission_surface_governed is True
         options = _options(second)
-        assert options["settingSources"] == ["user", "project"]
+        assert options["settingSources"] == ["project"]
         assert set(_CONDUCTOR_DENIES) <= set(options["settings"]["permissions"]["deny"])
         assert second.local_memory_held is True
 
@@ -155,6 +155,9 @@ class TestSecondSessionInAHooksFolder:
         _settings(folder).write_text(
             json.dumps({"permissions": {"allow": ["Bash(ls)"]}}), encoding="utf-8"
         )
+        # Any hook but ``SessionStart``, which the fork carries inline beside such a file.
+        guarded = {**_PROJECT, "hooks": {"PreToolUse": _PROJECT["hooks"]["SessionStart"]}}
+        (folder / ".claude" / "settings.json").write_text(json.dumps(guarded), encoding="utf-8")
         consent.set_choice(folder, True)
         session = _open(folder, "second-agent", "dashboard:chat-2")
 
@@ -220,7 +223,7 @@ class TestStartupRecheck:
         (folder / ".claude" / "settings.json").write_text(json.dumps(large), encoding="utf-8")
         second = _second_beside_the_conductor(folder)
         options = _options(second)
-        assert options["settingSources"] == ["user"]
+        assert options["settingSources"] == []
         assert "Read(./secret)" in options["settings"]["permissions"]["deny"]
 
         asyncio.run(second._verify_claude_project_denies_unchanged())

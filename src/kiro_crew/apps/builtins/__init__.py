@@ -1,7 +1,6 @@
 # Built-in apps package.
 
 BUILTIN_NAMES: list[str] = [
-    "auto_improvement",
     "aws_control",
     "code_review_sage",
     # MERGE-REVIEW: The standalone pin lacks our saved reviews and scope builder.

@@ -150,7 +150,8 @@ class TestTheSeedCarriesTheRules:
         assert client._claude_settings_authored is False
         assert "dot.srv" in _by_name(client._session_mcp_servers())
         options = client._claude_session_meta()["claudeCode"]["options"]
-        assert options["settingSources"] == ["user"]
+        # The lean profile leaves the user tier out when a server is bound.
+        assert options["settingSources"] == []
         assert options["settings"]["permissions"]["deny"] == ["mcp__dot_srv__t"]
         assert "allow" not in options["settings"]["permissions"]
         assert json.loads(path.read_text()) == original

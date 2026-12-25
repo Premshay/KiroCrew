@@ -317,7 +317,7 @@ export default function PrPickList({ source }: { source?: PrSource }) {
                   pull request's labels, present in all 13 catalogs. */}
               <button
                 type="button"
-                aria-label={i18nT('apps.issueRadar.components.prDetail.labels')}
+                aria-label={i18nT('appSdk.issues.filter_labels')}
                 className={
                   'inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[12px] '
                   + 'font-medium cursor-pointer transition-colors flex-shrink-0 max-w-[45%] '
@@ -331,7 +331,7 @@ export default function PrPickList({ source }: { source?: PrSource }) {
                 <span className="truncate" title={[...activeLabels].join(', ')}>
                   {activeLabels.size > 0
                     ? [...activeLabels].join(', ')
-                    : i18nT('apps.issueRadar.components.prDetail.labels')}
+                    : i18nT('appSdk.issues.filter_labels')}
                 </span>
                 <ChevronDown size={13} className="flex-shrink-0 opacity-70" />
               </button>

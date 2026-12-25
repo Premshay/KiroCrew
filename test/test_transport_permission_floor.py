@@ -958,7 +958,6 @@ async def test_resolve_permission_reports_the_floor_rule(monkeypatch):
 _IDENTITY_GATED_APPROVAL_CALLERS = Counter(
     {
         ("acp/client_permissions.py", "_handle_permission"): 1,
-        ("apps/builtins/auto_improvement/spine/agent_runner.py", "_approve"): 1,
         ("apps/builtins/code_review_sage/sage_lib/review_pool.py", "_send"): 1,
         ("channel.py", "_stream_task"): 4,
         ("cli_chat.py", "_answer_permission"): 1,

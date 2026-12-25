@@ -49,7 +49,6 @@ from kiro_crew.acp.runtime_models import (
     _substitute_model_from_advisory,
 )
 from kiro_crew.acp.stale_compaction import consume_stale_compaction_status
-from kiro_crew.acp.stderr_tail import safe_stderr_tail
 from kiro_crew.acp.structured_error_data import frame_is_unknown_session
 from kiro_crew.acp.transport_errors import AcpError, AcpProcessDied, AcpTimeoutError
 from kiro_crew.acp.transport_framing import (
@@ -93,6 +92,7 @@ from kiro_crew.agent_sdk.backends import (
     ACP_BACKENDS_HARNESS_OWNED_SLASH_COMMANDS,
     ADVERTISED_PROMPT_TYPE,
 )
+from kiro_crew.computer_use.live_source import WireTurns, own_turn
 from kiro_crew.json_line import parse_json_object_line
 from kiro_crew.mcp_gateway.claim import send_agent_binding, stub_entry_agents
 from kiro_crew.mcp_gateway.runtime_confinement import confinement_mode
@@ -218,7 +218,8 @@ def _ends_agent_started_turn(msg: JsonRpcMessage) -> bool:
     if not isinstance(meta, dict) or "_claude/origin" not in meta:
         return "cost" in update
     origin = meta["_claude/origin"]
-    return isinstance(origin, dict) and origin.get("kind") in _CLAUDE_AUTONOMOUS_ORIGIN_KINDS
+    source = origin.get("kind") if isinstance(origin, dict) else None
+    return isinstance(source, str) and source in _CLAUDE_AUTONOMOUS_ORIGIN_KINDS
 
 
 def _supersedes(newer: JsonRpcMessage, older: JsonRpcMessage) -> bool:
@@ -564,6 +565,7 @@ def _install_idle_reader(self: AcpClient) -> None:
     if self._idle_reader_installed:
         return
     self._idle_reader_installed = True
+    self._live_wire = WireTurns()
     gate = self._agent_turn_gate = asyncio.Lock()
     read_message, prompt_loop, kill_process, reset_state = (
         self._read_message,
@@ -612,6 +614,7 @@ def _install_idle_reader(self: AcpClient) -> None:
 
     def reset() -> None:
         self._cancel_idle_reader()
+        self._live_wire = WireTurns()
         reset_state()
 
     # A prompt entry point resets _cancelled and _turn_done and writes its
@@ -733,6 +736,7 @@ async def _read_turn(
     """
     first_unsent_id = self._next_id
     unanswered_steering = self._unanswered_steering_ids()
+    start = self._agent_turn_start if req_id == _AGENT_STARTED_REQUEST_ID else None
     await self._claim_stdout()
     try:
         # An end marker read before this turn's first activity belongs to an
@@ -752,6 +756,7 @@ async def _read_turn(
                 if msg.method is None and isinstance(msg.id, int) and msg.id >= first_unsent_id:
                     self._buffer.appendleft(msg)
                 else:
+                    own_turn(getattr(self, "_session_key", ""), msg)
                     yield action, msg
                     saw_activity = saw_activity or _starts_agent_turn(msg, self.backend)
                     if saw_activity:
@@ -769,6 +774,8 @@ async def _read_turn(
                 yield "complete", JsonRpcMessage(id=req_id, result=result)
                 return
     finally:
+        if self._live_wire is not None:
+            self._live_wire.reader_left(prompt=req_id, wake=start.live_turn if start else None)
         self._release_stdout()
 
 
@@ -877,6 +884,7 @@ async def _idle_read_loop(self: AcpClient) -> None:
                 continue
             held = [frame for frame in held if not _supersedes(msg, frame)]
             held.append(msg)
+            raw_sdk_tasks.note_idle_agent_end(self, msg)
             if _starts_agent_turn(msg, self.backend):
                 start = msg
                 break
@@ -904,7 +912,137 @@ async def _read_message(
     if self._buffer:
         return self._buffer.popleft()
 
-    return await self._read_message_from_stdout(timeout)
+    if not self._process or not self._process.stdout:
+        raise AcpError("ACP process not running")
+
+    # Claude Code's background work is read into its state here, the one reader of
+    # stdout, and returned to no caller (``raw_sdk_tasks.take``): the read goes on to
+    # the next line, inside the caller's timeout, and moves no activity clock. A burst
+    # of it already buffered is no suspension point, so the loop yields to the other
+    # tasks on the read loops' budget (``DRAIN_YIELD_AFTER_S``).
+    deadline = time.monotonic() + timeout
+    last_yield = time.monotonic()
+    while True:
+        remaining = max(0.0, deadline - time.monotonic())
+        try:
+            line = await asyncio.wait_for(self._process.stdout.readline(), timeout=remaining)
+        except asyncio.TimeoutError:
+            return None
+        except (ValueError, asyncio.LimitOverrunError) as exc:
+            # A single JSON-RPC line exceeded the stdout StreamReader buffer
+            # (_STDOUT_BUFFER_LIMIT). This does NOT corrupt the stream: before
+            # raising ValueError, readline() deletes the oversize line through
+            # its terminating newline when one is already buffered, else clears
+            # the buffer, then resumes the transport (CPython
+            # asyncio.streams.StreamReader.readline — its docstring states this).
+            # So drop the frame and let the caller read the next one, exactly
+            # like the blank-line and non-JSON paths below; raising
+            # AcpProcessDied here would end a healthy live turn over one
+            # unreadably large frame.
+            #
+            # NOTE the deliberate asymmetry with AcpRuntime._reader_loop, which
+            # additionally enforces a drain budget: that reader is a standalone
+            # task with no deadline, so an endlessly unterminated stream needs an
+            # explicit terminal state there. HERE every call is bounded by the
+            # caller's `timeout` and the callers run their own deadlines, so the
+            # worst case is one turn ending on its deadline instead of a frame —
+            # no unbounded state, and still strictly better than killing the turn
+            # on the first oversize frame. Computing a byte budget would require
+            # readuntil (readline reports neither the branch taken nor the bytes
+            # dropped), i.e. hand-rolling readline's buffer repair on the path
+            # that is NOT the reported failure.
+            logger.warning("Dropped an oversize ACP stdout frame: %s", exc)
+            return None
+        if not line:
+            # EOF — process likely died or closing. Check and avoid busy-loop.
+            if self._process and self._process.returncode is not None:
+                # Unshielded: the child has exited, so a drain still running past
+                # the budget is held open only by a descendant that inherited the
+                # pipe, and every later settle on this failure would wait on it
+                # again.
+                await settle_drain(self._stderr_task, 0.5, shield=False)
+                # Both spellings of the tail go past the redactor before any of it
+                # is published: a secret wrapped across two stderr lines hides
+                # behind the "; " separator otherwise.
+                from kiro_crew.acp.stderr_tail import safe_stderr_tail
+
+                stderr_tail = (
+                    safe_stderr_tail(self._stderr_lines, "; ")
+                    if self.memory_mode == "persistent"
+                    else ""
+                )
+                detail = f" — {stderr_tail}" if stderr_tail else ""
+                code = self._process.returncode
+                origin = _exit_origin(code, self._kill_sent)
+                raise AcpProcessDied(f"ACP process exited (code={code}{origin}){detail}")
+            await asyncio.sleep(0.1)
+            return None
+
+        text = line.decode(errors="replace").strip()
+        if not text:
+            return None
+
+        # Only a JSON object is a frame. Every other line costs that line, not
+        # the caller's handshake or turn: text that is not JSON, a bare scalar
+        # or array (`123`, `[...]`, `null`), nesting past the decoder's ceiling
+        # (RecursionError) and an integer past the int-string digit limit.
+        parsed = parse_json_object_line(text)
+        if parsed is None:
+            self._last_activity = platform_compat.awake_now()
+            if self.memory_mode == "persistent":
+                logger.debug("Skipping a line from ACP that is not a JSON object: %.100s", text)
+            return None
+        data: dict[str, Any] = parsed
+
+        # Opt-in raw-frame recording for the replay corpus. A no-op unless
+        # KIROCREW_ACP_RECORD_FRAMES names a directory, and the write is
+        # offloaded off this loop when it is set. It never raises -- see
+        # kiro_crew.acp._frame_record. Placed after the buffer early-return
+        # above so a frame is recorded once, when it comes off the wire, not
+        # again when a turn loop replays it out of _buffer.
+        if self.memory_mode == "persistent":
+            await record_frame(self.backend, data, len(line))
+
+        projection = getattr(self, "_native_skill_projection", None)
+        if projection is not None:
+            data = projection.frame(data)
+        msg = JsonRpcMessage(
+            id=data.get("id"),
+            method=data.get("method"),
+            result=data.get("result"),
+            error=data.get("error"),
+            params=data.get("params"),
+        )
+        if self.backend == ACP_BACKEND_CLAUDE and msg.is_method(_CLAUDE_SDK_MESSAGE_METHOD):
+            params = msg.params
+            sdk_message = params.get("message") if isinstance(params, dict) else None
+            if isinstance(sdk_message, dict) and sdk_message.get("type") == "system":
+                self._track_claude_background_task(sdk_message)
+        if raw_sdk_tasks.take(self, msg):
+            now = time.monotonic()
+            if now >= deadline:
+                return None
+            if now - last_yield >= DRAIN_YIELD_AFTER_S:
+                await asyncio.sleep(0)
+                last_yield = time.monotonic()
+            continue
+        self._last_activity = platform_compat.awake_now()
+        if (
+            self.backend in ACP_BACKENDS_HARNESS_OWNED_SLASH_COMMANDS
+            or self.backend in ACP_BACKENDS_ADVERTISED_PROMPT_COMMANDS
+        ):
+            self._note_advertised_commands(msg)
+        # Here, the one place a frame leaves the wire: what _buffer replays was told already.
+        # Not while a session starts, whose load replays the turns it had.
+        if self._live_wire is not None and self._session_id:
+            self._live_wire.frame(
+                getattr(self, "_session_key", ""),
+                msg,
+                starts=_starts_agent_turn(msg, self.backend),
+                # A reply may answer a later request here, which ends no turn (``_read_turn``).
+                ends=msg.method is not None and _ends_agent_started_turn(msg),
+            )
+        return msg
 
 
 #: Bounds on a kept command list, every field it retains: the commands kept, each
@@ -1426,130 +1564,6 @@ async def _wait_for_response_inner(
         err.session_start_failed = True
         raise err
     raise AcpTimeoutError(message=message)
-
-
-async def _read_message_from_stdout(
-    self: AcpClient, timeout: float = _READ_TIMEOUT
-) -> JsonRpcMessage | None:
-    if not self._process or not self._process.stdout:
-        raise AcpError("ACP process not running")
-
-    # Claude Code's background work is read into its state here, the one reader of
-    # stdout, and returned to no caller (``raw_sdk_tasks.take``): the read goes on to
-    # the next line, inside the caller's timeout, and moves no activity clock. A burst
-    # of it already buffered is no suspension point, so the loop yields to the other
-    # tasks on the read loops' budget (``DRAIN_YIELD_AFTER_S``).
-    deadline = time.monotonic() + timeout
-    last_yield = time.monotonic()
-    while True:
-        remaining = max(0.0, deadline - time.monotonic())
-        try:
-            line = await asyncio.wait_for(self._process.stdout.readline(), timeout=remaining)
-        except asyncio.TimeoutError:
-            return None
-        except (ValueError, asyncio.LimitOverrunError) as exc:
-            # A single JSON-RPC line exceeded the stdout StreamReader buffer
-            # (_STDOUT_BUFFER_LIMIT). This does NOT corrupt the stream: before
-            # raising ValueError, readline() deletes the oversize line through
-            # its terminating newline when one is already buffered, else clears
-            # the buffer, then resumes the transport (CPython
-            # asyncio.streams.StreamReader.readline — its docstring states this).
-            # So drop the frame and let the caller read the next one, exactly
-            # like the blank-line and non-JSON paths below; raising
-            # AcpProcessDied here would end a healthy live turn over one
-            # unreadably large frame.
-            #
-            # NOTE the deliberate asymmetry with AcpRuntime._reader_loop, which
-            # additionally enforces a drain budget: that reader is a standalone
-            # task with no deadline, so an endlessly unterminated stream needs an
-            # explicit terminal state there. HERE every call is bounded by the
-            # caller's `timeout` and the callers run their own deadlines, so the
-            # worst case is one turn ending on its deadline instead of a frame —
-            # no unbounded state, and still strictly better than killing the turn
-            # on the first oversize frame. Computing a byte budget would require
-            # readuntil (readline reports neither the branch taken nor the bytes
-            # dropped), i.e. hand-rolling readline's buffer repair on the path
-            # that is NOT the reported failure.
-            logger.warning("Dropped an oversize ACP stdout frame: %s", exc)
-            return None
-        if not line:
-            # EOF — process likely died or closing. Check and avoid busy-loop.
-            if self._process and self._process.returncode is not None:
-                # Unshielded: the child has exited, so a drain still running past
-                # the budget is held open only by a descendant that inherited the
-                # pipe, and every later settle on this failure would wait on it
-                # again.
-                await settle_drain(self._stderr_task, 0.5, shield=False)
-                # Both spellings of the tail go past the redactor before any of it
-                # is published: a secret wrapped across two stderr lines hides
-                # behind the "; " separator otherwise.
-                stderr_tail = (
-                    safe_stderr_tail(self._stderr_lines, "; ")
-                    if self.memory_mode == "persistent"
-                    else ""
-                )
-                detail = f" — {stderr_tail}" if stderr_tail else ""
-                code = self._process.returncode
-                origin = _exit_origin(code, self._kill_sent)
-                raise AcpProcessDied(f"ACP process exited (code={code}{origin}){detail}")
-            await asyncio.sleep(0.1)
-            return None
-
-        text = line.decode(errors="replace").strip()
-        if not text:
-            return None
-
-        # Only a JSON object is a frame. Every other line costs that line, not
-        # the caller's handshake or turn: text that is not JSON, a bare scalar
-        # or array (`123`, `[...]`, `null`), nesting past the decoder's ceiling
-        # (RecursionError) and an integer past the int-string digit limit.
-        parsed = parse_json_object_line(text)
-        if parsed is None:
-            self._last_activity = platform_compat.awake_now()
-            if self.memory_mode == "persistent":
-                logger.debug("Skipping a line from ACP that is not a JSON object: %.100s", text)
-            return None
-        data: dict[str, Any] = parsed
-
-        # Opt-in raw-frame recording for the replay corpus. A no-op unless
-        # KIROCREW_ACP_RECORD_FRAMES names a directory, and the write is
-        # offloaded off this loop when it is set. It never raises -- see
-        # kiro_crew.acp._frame_record. Placed after the buffer early-return
-        # above so a frame is recorded once, when it comes off the wire, not
-        # again when a turn loop replays it out of _buffer.
-        if self.memory_mode == "persistent":
-            await record_frame(self.backend, data, len(line))
-
-        projection = getattr(self, "_native_skill_projection", None)
-        if projection is not None:
-            data = projection.frame(data)
-        msg = JsonRpcMessage(
-            id=data.get("id"),
-            method=data.get("method"),
-            result=data.get("result"),
-            error=data.get("error"),
-            params=data.get("params"),
-        )
-        if self.backend == ACP_BACKEND_CLAUDE and msg.is_method(_CLAUDE_SDK_MESSAGE_METHOD):
-            params = msg.params
-            sdk_message = params.get("message") if isinstance(params, dict) else None
-            if isinstance(sdk_message, dict) and sdk_message.get("type") == "system":
-                self._track_claude_background_task(sdk_message)
-        if raw_sdk_tasks.take(self, msg):
-            now = time.monotonic()
-            if now >= deadline:
-                return None
-            if now - last_yield >= DRAIN_YIELD_AFTER_S:
-                await asyncio.sleep(0)
-                last_yield = time.monotonic()
-            continue
-        self._last_activity = platform_compat.awake_now()
-        if (
-            self.backend in ACP_BACKENDS_HARNESS_OWNED_SLASH_COMMANDS
-            or self.backend in ACP_BACKENDS_ADVERTISED_PROMPT_COMMANDS
-        ):
-            self._note_advertised_commands(msg)
-        return msg
 
 
 def _handle_available_commands_update(self: AcpClient, msg: JsonRpcMessage) -> None:

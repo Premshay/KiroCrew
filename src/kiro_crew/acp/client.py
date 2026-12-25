@@ -129,10 +129,6 @@ from kiro_crew.acp.client_class import AcpClient  # noqa: F401
 from kiro_crew.acp.client_claude import ClaudeAcpClient  # noqa: F401
 from kiro_crew.acp.client_claude_mode_seams import _RetriedLoadRefusal  # noqa: F401
 from kiro_crew.acp.client_claude_seed import _claude_settings_usable  # noqa: F401
-from kiro_crew.acp.client_claude_tasks import (  # noqa: F401 - preserved facade exports
-    _CLAUDE_SDK_MESSAGE_METHOD,
-    _CLAUDE_TASK_TERMINAL_STATUSES,
-)
 from kiro_crew.acp.client_claude_seed import (  # noqa: F401 - preserved facade exports
     _SETTINGS_READ_CAP_BYTES,
 )
@@ -154,6 +150,10 @@ from kiro_crew.acp.client_claude_session import _claude_side_read_deny_rules  # 
 from kiro_crew.acp.client_claude_session import _project_settings_restrictions  # noqa: F401
 from kiro_crew.acp.client_claude_session import (  # noqa: F401
     _claude_adapter_honours_setting_sources,
+)
+from kiro_crew.acp.client_claude_tasks import (  # noqa: F401 - preserved facade exports
+    _CLAUDE_SDK_MESSAGE_METHOD,
+    _CLAUDE_TASK_TERMINAL_STATUSES,
 )
 from kiro_crew.acp.client_deepseek import DeepseekAcpClient  # noqa: F401
 from kiro_crew.acp.client_goose import GooseAcpClient  # noqa: F401
@@ -501,10 +501,10 @@ from kiro_crew.sandbox import (  # noqa: F401
     wrapped_by_crew_sandbox,
 )
 from kiro_crew.security import (  # noqa: F401
+    credential_rule_targets,
     is_sensitive_path,
     redact_credentials,
     redact_exfiltration_urls,
-    sandbox_credential_targets,
     write_protected_home_targets,
 )
 from kiro_crew.security.credential_sources import tool_output_fingerprints  # noqa: F401
@@ -880,6 +880,7 @@ _CLIENT_OWNERS: tuple[str, ...] = (
     "kiro_crew.acp.client_antigravity",
     "kiro_crew.acp.client_copilot",
     "kiro_crew.acp.client_claude_file_asks",
+    "kiro_crew.acp.client_claude_session_name",
     "kiro_crew.acp.client_claude_session",
     "kiro_crew.acp.client_claude_starting_mode",
     "kiro_crew.acp.client_claude_session_reissue",
