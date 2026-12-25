@@ -668,12 +668,29 @@ describe('ChatPanel — Messages', () => {
     await waitFor(() => expect(storedChat().sidePanelSwipe).toBe(false))
   })
 
-  it('offers no picker for the mode new chats start on: the All chats pill sets it', async () => {
+  it('shows Click Active Session to Open and Close Side Panel on by default and stores turning it off locally', async () => {
+    wrap('sidepanel')
+    const sw = await screen.findByRole('switch', { name: 'Click Active Session to Open and Close Side Panel' })
+    expect(sw).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(sw)
+    await waitFor(() => expect(storedChat().sidePanelReclick).toBe(false))
+  })
+
+  it('saving one chat switch keeps a change another tab stored after this one loaded', async () => {
+    wrap('sidepanel')
+    const sw = await screen.findByRole('switch', { name: 'Click Active Session to Open and Close Side Panel' })
+    // Another tab turns swipe off after this panel read the config.
+    localStorage.setItem('mc-chat-config', JSON.stringify({ ...storedChat(), sidePanelSwipe: false }))
+    fireEvent.click(sw)
+    await waitFor(() => expect(storedChat().sidePanelReclick).toBe(false))
+    expect(storedChat().sidePanelSwipe).toBe(false)
+  })
+
+  it('offers no old Approval Mode for New Chats picker: Default Approval Mode sets the start mode', async () => {
     wrap('sessions')
     await screen.findByRole('switch', { name: /Previous Chat's Working Directory/i })
     expect(screen.queryByTestId('new-chat-mode-moved')).toBeNull()
     expect(screen.queryByRole('combobox', { name: 'Approval Mode for New Chats' })).toBeNull()
-    expect(document.querySelector('[data-setting-key="dashboard.default_approval_mode"]')).toBeNull()
   })
 
   it('offers Start New Chats in conductor mode with no preview turned on, and persists it', async () => {

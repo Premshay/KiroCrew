@@ -29,6 +29,7 @@ from kiro_crew.security import (  # noqa: F401 - pinned by test_ingestion_facade
 )
 from kiro_crew.sel import sel
 
+from .audience import document_readers, entity_readable_by_all, may_share_holder
 from .chunker import CHUNK_OVERLAP, CHUNK_TOKEN_SIZE, HeadingAwareChunker
 from .dedup import PERSISTENT_SOURCE_TYPES, dedup_document
 from .embedder import embedder_signature, floats_to_bytes
@@ -78,32 +79,15 @@ logger = logging.getLogger(__name__)
 #: ``FileReader.SUPPORTED`` -- that set is the folder-scan gate, so an extension
 #: listed here but absent there never reaches this dispatch at all.
 CODE_EXTS = {
-    ".py",
-    ".java",
-    ".ts",
-    ".js",
-    ".rs",
-    ".go",
-    ".rb",
-    ".c",
-    ".cpp",
-    ".h",
-    ".sh",
-    ".ps1",
-    ".psm1",
-    ".php",
-    ".cs",
-    ".kt",
-    ".kts",
-    ".swift",
-    ".scala",
+    '.py', '.java', '.ts', '.js', '.rs', '.go', '.rb', '.c', '.cpp', '.h',
+    '.sh', '.ps1', '.psm1', '.php', '.cs', '.kt', '.kts', '.swift', '.scala',
 }
 
-MARKDOWN_EXTS = {".md", ".docx"}
+MARKDOWN_EXTS = {'.md', '.docx'}
 
 #: ``ingestion_jobs.status`` for a write the pre-ingest gate refused because the
 #: exact content is already in the Library. Terminal, like 'completed'.
-DUPLICATE_JOB_STATUS = "skipped_duplicate"
+DUPLICATE_JOB_STATUS = 'skipped_duplicate'
 
 DEFAULT_MAX_INGEST_FILE_MB = 100.0
 _MB = 1024 * 1024
@@ -168,7 +152,6 @@ def get_embed_rate_limiter() -> EmbedRateLimiter:
     global _embed_rate_limiter
     try:
         from kiro_crew.config.loader import KiroCrewConfig
-
         rate = max(0, int(KiroCrewConfig.load().knowledge.embed_rate_limit))
     except Exception:
         rate = 0
@@ -224,7 +207,6 @@ def _max_ingest_file_mb() -> float:
     # config.loader imports knowledge.doc_links, so a top-level import here
     # would create an import cycle.
     from kiro_crew.config.loader import KiroCrewConfig  # circular import
-
     try:
         return KiroCrewConfig.load().knowledge.max_ingest_file_mb
     except Exception:
@@ -233,10 +215,10 @@ def _max_ingest_file_mb() -> float:
 
 def _run_chunker(chunker: HeadingAwareChunker, ext: str, text: str, uri: str) -> list[dict]:
     """Dispatch to the right chunker. CPU-bound -- run via asyncio.to_thread."""
-    if ext == ".pptx":
+    if ext == '.pptx':
         return chunker.chunk_slides(text)
     if ext in CODE_EXTS:
-        return chunker.chunk_code(text, language=ext.lstrip("."))
+        return chunker.chunk_code(text, language=ext.lstrip('.'))
     if ext in MARKDOWN_EXTS:
         return chunker.chunk_markdown(text)
     return chunker.chunk(text, source_uri=uri)
@@ -247,7 +229,6 @@ def _redact(text: str | None) -> str | None:
     if not text:
         return text
     from kiro_crew.security import redact
-
     text = redact(text)
     return text
 
@@ -261,7 +242,6 @@ def _redact_for_ingest(text: str) -> str:
     Same helper the artifact path uses on its body.
     """
     from kiro_crew.security import redact
-
     cleaned = redact(text)
     return cleaned
 
@@ -287,10 +267,10 @@ def _coerce_chunk_param(value: object, default: int, minimum: int) -> int:
 
 def _job_status(processed: int, total: int) -> str:
     if processed == 0 and total > 0:
-        return "failed"
+        return 'failed'
     if processed < total:
-        return "partial"
-    return "completed"
+        return 'partial'
+    return 'completed'
 
 
 def _coerce_aliases(
@@ -338,9 +318,7 @@ def _coerce_aliases(
         if not truncated:
             continue
         # A lone surrogate (from a JSON "\ud800" escape in the model output)
-        # cannot be bound by SQLite, so the alias-fallback find_entity(alias)
-        # would raise and drop the whole chunk's entities. Such a spelling can
-        # match nothing stored anyway; leave it out.
+        # cannot be bound by SQLite for identity lookup or storage.
         try:
             truncated.encode("utf-8")
         except UnicodeEncodeError:
@@ -390,18 +368,34 @@ def _summary_shaped(value: object) -> bool:
     return isinstance(value, dict) and not _SUMMARY_PAYLOAD_KEYS.isdisjoint(value)
 
 
+def _doc_holders_by_content_hash(
+    store: KnowledgeStore, content_hash: str, exclude_source_id: str | None = None
+) -> list[dict]:
+    """Every source holding this exact content, first-written first.
+
+    The rows ``find_doc_by_content_hash`` picks its first from, one per source,
+    so the duplicate gate can pass over a holder it may not join (another
+    audience's copy) and reach the next one.
+    """
+    sql = (
+        "SELECT i.source_id, s.source_type, s.name AS source_name "
+        "FROM items i JOIN sources s ON s.id = i.source_id "
+        "WHERE i.content_hash = ?"
+    )
+    params: list[str] = [content_hash]
+    if exclude_source_id:
+        sql += " AND i.source_id != ?"
+        params.append(exclude_source_id)
+    sql += " GROUP BY i.source_id ORDER BY MIN(i.rowid)"
+    return [dict(r) for r in store.db.execute(sql, tuple(params)).fetchall()]
+
+
 class IngestionPipeline:
     """Orchestrates: read file -> chunk -> extract entities -> store."""
 
-    def __init__(
-        self,
-        store: KnowledgeStore,
-        extractor: EntityExtractor,
-        chunker: HeadingAwareChunker,
-        reader: FileReader,
-        embedder=None,
-        dedup_enabled: bool = True,
-    ):
+    def __init__(self, store: KnowledgeStore, extractor: EntityExtractor,
+                 chunker: HeadingAwareChunker, reader: FileReader, embedder=None,
+                 dedup_enabled: bool = True):
         self.store = store
         self.extractor = extractor
         self.chunker = chunker
@@ -476,21 +470,13 @@ class IngestionPipeline:
         event loop. The ingest paths fold it into the duplicate-gate hop, just
         ahead of the gate's own transaction.
         """
-        return [
-            row["id"]
-            for row in self.store.db.execute(
-                "SELECT id FROM items WHERE source_id = ?", (source_id,)
-            ).fetchall()
-        ]
+        return [row['id'] for row in self.store.db.execute(
+            "SELECT id FROM items WHERE source_id = ?", (source_id,)).fetchall()]
 
-    def _skip_as_duplicate(
-        self,
-        content_hash: str,
-        source_id: str | None,
-        old_item_ids: list[str] | None = None,
-        read_stamps: dict[str, str] | None = None,
-        on_duplicate: Callable[[str], None] | None = None,
-    ) -> str | None:
+    def _skip_as_duplicate(self, content_hash: str, source_id: str | None,
+                           old_item_ids: list[str] | None = None,
+                           on_duplicate: Callable[[str], None] | None = None,
+                           read_stamps: dict[str, str] | None = None) -> str | None:
         """Terminal job id when this exact document is already in the Library.
 
         Returns ``None`` when the write should proceed.
@@ -529,7 +515,8 @@ class IngestionPipeline:
         # Cheap unlocked probe: "not a duplicate" is the overwhelmingly common
         # answer, and taking the write lock to learn it would serialize every
         # ingest behind every other one.
-        if not self.store.find_doc_by_content_hash(content_hash, exclude_source_id=source_id):
+        if not self.store.find_doc_by_content_hash(
+                content_hash, exclude_source_id=source_id):
             return None
 
         # Everything below is ONE write transaction, and that is load-bearing.
@@ -541,24 +528,36 @@ class IngestionPipeline:
         # its only surviving items are deleted, and the content is unrecoverable.
         self.store.db.execute("BEGIN IMMEDIATE")
         try:
-            holder = self.store.find_doc_by_content_hash(content_hash, exclude_source_id=source_id)
-            if not holder:
-                # Vanished between the probe and the lock: fall through to a
-                # normal ingest instead of deduping against something gone.
-                self.store.db.execute("COMMIT")
-                return None
-            if self._outranks_holder(source_id, str(holder.get("source_type") or "")):
+            # Every holder in turn, first-written first: an earlier copy for
+            # another audience must not hide a later one this source may join.
+            # None left (vanished between the probe and the lock, or none for
+            # this audience): fall through to a normal ingest.
+            holder_items = None
+            for holder in _doc_holders_by_content_hash(
+                    self.store, content_hash, exclude_source_id=source_id):
+                if self._outranks_holder(source_id, str(holder.get("source_type") or "")):
+                    continue
+                items = [row["id"] for row in self.store.db.execute(
+                    "SELECT id FROM items WHERE content_hash = ? AND source_id = ?",
+                    (content_hash, holder.get("source_id"))).fetchall()]
+                # Never across audiences: a copy for another reader keeps its own
+                # holder row (``knowledge/audience.py``), so no reader of this
+                # source reads what the holder's owner wrote.
+                if may_share_holder(self.store.db, items, source_id):
+                    holder_items = items
+                    break
+            if holder_items is None:
                 self.store.db.execute("COMMIT")
                 return None
             if old_item_ids:
                 if read_stamps is not None and any(
-                    stamp != read_stamps[item_id]
-                    for item_id, stamp in self.store.items_updated_at(old_item_ids).items()
-                    if item_id in read_stamps
-                ):
+                        stamp != read_stamps[item_id]
+                        for item_id, stamp in self.store.items_updated_at(old_item_ids).items()
+                        if item_id in read_stamps):
                     self.store.db.execute("COMMIT")
                     return None
-                self.store.delete_items_batch_in_txn(list(old_item_ids), owner_source_id=source_id)
+                self.store.delete_items_batch_in_txn(
+                    list(old_item_ids), owner_source_id=source_id)
             # This source HAS a copy of the document -- it just does not need a second
             # physical one. Under "one document, many locations" that has to be recorded,
             # or the copy is invisible to the reference count: deleting the holder would
@@ -566,19 +565,15 @@ class IngestionPipeline:
             # content would vanish from the Library with nothing to bring it back.
             # Attaching costs nothing and makes the refusal safe.
             if source_id:
-                for row in self.store.db.execute(
-                    "SELECT id FROM items WHERE content_hash = ? AND source_id = ?",
-                    (content_hash, holder.get("source_id")),
-                ).fetchall():
-                    self.store.add_source_location_in_txn(row["id"], source_id)
+                for item_id in holder_items:
+                    self.store.add_source_location_in_txn(item_id, source_id)
             job_id = uuid4().hex[:12]
             now = datetime.now().isoformat()
             self.store.db.execute(
                 "INSERT INTO ingestion_jobs (id, source_id, status, items_total, "
                 "items_processed, created_at, updated_at) "
                 f"VALUES (?, ?, '{DUPLICATE_JOB_STATUS}', 0, 0, ?, ?)",
-                (job_id, source_id, now, now),
-            )
+                (job_id, source_id, now, now))
             if source_id:
                 # An upload stamps its row 'syncing' before the ingest and leaves the
                 # terminal write to the pipeline; a refused ingest is the one end that
@@ -587,9 +582,7 @@ class IngestionPipeline:
                 # 'pending' and is not moved; widen only if that stamp starts failing.
                 self.store.db.execute(
                     "UPDATE sources SET sync_status = 'synced', last_synced = ? "
-                    "WHERE id = ? AND sync_status = 'syncing'",
-                    (now, source_id),
-                )
+                    "WHERE id = ? AND sync_status = 'syncing'", (now, source_id))
             # The caller's terminal state row, written INSIDE this transaction.
             # After the COMMIT is too late: the row may not exist yet (a first-time
             # aggregate document), and a `delete_source_cascade` landing in the gap
@@ -618,9 +611,7 @@ class IngestionPipeline:
             self.store.reload_graph()
         logger.info(
             "Skipping ingest: identical content already in source %r (%s)",
-            holder.get("source_name"),
-            holder.get("source_type"),
-        )
+            holder.get("source_name"), holder.get("source_type"))
         return job_id
 
     def _source_is_auto_added(self, source_id: str) -> bool:
@@ -633,8 +624,7 @@ class IngestionPipeline:
         """
         try:
             row = self.store.db.execute(
-                "SELECT properties FROM sources WHERE id = ?", (source_id,)
-            ).fetchone()
+                "SELECT properties FROM sources WHERE id = ?", (source_id,)).fetchone()
         except Exception:
             return False
         if not row or not row["properties"]:
@@ -666,8 +656,7 @@ class IngestionPipeline:
         if not source_id or holder_type in PERSISTENT_SOURCE_TYPES:
             return False
         row = self.store.db.execute(
-            "SELECT source_type FROM sources WHERE id = ?", (source_id,)
-        ).fetchone()
+            "SELECT source_type FROM sources WHERE id = ?", (source_id,)).fetchone()
         return bool(row) and str(row["source_type"] or "") in PERSISTENT_SOURCE_TYPES
 
     def _maybe_dedup(self, source_id: str, content_hash: str = "") -> None:
@@ -682,19 +671,14 @@ class IngestionPipeline:
         if not self._dedup_enabled:
             return
         try:
-            dedup_document(self.store, source_id, content_hash=content_hash or None, apply=True)
+            dedup_document(self.store, source_id, content_hash=content_hash or None,
+                           apply=True)
         except Exception:
             logger.debug("Post-ingest dedup skipped", exc_info=True)
 
-    def _record_harness_refusal(
-        self,
-        job_id: str,
-        source_id: str,
-        content_hash: str,
-        exc: BaseException,
-        repair: bool = False,
-    ) -> None:
-        """Fail *job_id* on the enterprise pool's harness refusal (RFC D6).
+    def _record_harness_refusal(self, job_id: str, source_id: str,
+                                content_hash: str, exc: BaseException, repair: bool = False) -> None:
+        """Fail *job_id* on the LTS pool's harness refusal (RFC D6).
 
         The job ends ``failed`` with the refusal's remedy in ``error``, and the source
         reads ``error``. The source forgets *content_hash* when it holds it (a source
@@ -702,10 +686,10 @@ class IngestionPipeline:
         ingested again once the harness is fixed. Nothing else is written: the
         refusal arrives before any item, so the source's old items stay.
 
-        *repair* is a re-read the caller selected (``read_stamps``): the document is
-        as it was, so the job row goes and the source keeps its status. The caller
-        tries again each sweep, and a refusal that lasts would otherwise add a
-        failed job per sweep.
+        *repair* is a re-read the caller selected (``read_stamps``, empty for a folder file
+        a refusal left ``failed``): the document is as it was, so the job row goes and the
+        source keeps its status. The caller tries again each sweep, and a refusal that
+        lasts would otherwise add a failed job per sweep.
         """
         db = self.store.db
         if repair:
@@ -714,8 +698,7 @@ class IngestionPipeline:
             return
         db.execute(
             "UPDATE ingestion_jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ?",
-            (str(exc)[:2000], datetime.now().isoformat(), job_id),
-        )
+            (str(exc)[:2000], datetime.now().isoformat(), job_id))
         db.commit()
         self._mark_source_failed(source_id, content_hash)
 
@@ -733,9 +716,9 @@ class IngestionPipeline:
         # A delta under the store's write lock, never a snapshot rewrite: a
         # concurrent pause or scan stamp on the same row must survive.
         def _forget_hash(props: dict) -> str:
-            if props.get("content_hash") == content_hash:
-                props.pop("content_hash")
-            return "error"
+            if props.get('content_hash') == content_hash:
+                props.pop('content_hash')
+            return 'error'
 
         self.store.revise_source_properties(source_id, _forget_hash)
 
@@ -907,20 +890,12 @@ class IngestionPipeline:
             try:
                 return await self._ingest_file_impl(
                     budget_token=budget_token,
-                    path=path,
-                    on_progress=on_progress,
-                    original_name=original_name,
-                    namespace=namespace,
-                    source_id=source_id,
-                    old_item_ids=old_item_ids,
-                    on_committed=on_committed,
-                    on_duplicate=on_duplicate,
-                    embed_priority=embed_priority,
-                    on_committed_in_txn=on_committed_in_txn,
-                    include_paths=include_paths,
-                    included=included,
-                    keep_edited_group=keep_edited_group,
-                    read_stamps=read_stamps,
+                    path=path, on_progress=on_progress, original_name=original_name,
+                    namespace=namespace, source_id=source_id, old_item_ids=old_item_ids,
+                    on_committed=on_committed, on_duplicate=on_duplicate,
+                    embed_priority=embed_priority, on_committed_in_txn=on_committed_in_txn,
+                    include_paths=include_paths, included=included,
+                    keep_edited_group=keep_edited_group, read_stamps=read_stamps,
                 )
             finally:
                 # Reclaim the reservation on EVERY exit that did not settle it: an
@@ -969,10 +944,8 @@ class IngestionPipeline:
         resolved = await asyncio.to_thread(lambda: str(p.resolve()))
         if is_sensitive_path(path) or is_sensitive_path(resolved):
             sel().log_tool_invocation(
-                session_key="ingestion",
-                agent="knowledge-ingest",
-                tool_name="knowledge.ingest_denied",
-                outcome="denied",
+                session_key="ingestion", agent="knowledge-ingest",
+                tool_name="knowledge.ingest_denied", outcome="denied",
                 resources=f"source_id={source_id} file={log_name} reason=sensitive_path",
             )
             raise PermissionError(f"Refusing to ingest sensitive path: {log_name}")
@@ -1002,33 +975,28 @@ class IngestionPipeline:
                 "Skipping oversized file for source_id=%s (%.1f MB > "
                 "knowledge.max_ingest_file_mb=%g MB); raise "
                 "knowledge.max_ingest_file_mb in config to ingest it",
-                source_id or "(new)",
-                file_size / _MB,
-                limit_mb,
+                source_id or "(new)", file_size / _MB, limit_mb,
             )
             sel().log_tool_invocation(
-                session_key="ingestion",
-                agent="knowledge-ingest",
-                tool_name="knowledge.ingest_denied",
-                outcome="denied",
-                resources=(
-                    f"source_id={source_id} file={log_name} "
-                    f"reason=oversized size_mb={file_size / _MB:.1f} limit_mb={limit_mb:g}"
-                ),
+                session_key="ingestion", agent="knowledge-ingest",
+                tool_name="knowledge.ingest_denied", outcome="denied",
+                resources=(f"source_id={source_id} file={log_name} "
+                           f"reason=oversized size_mb={file_size / _MB:.1f} limit_mb={limit_mb:g}"),
             )
             raise FileTooLargeError(msg)
 
         # 1. Read (offloaded: readers do synchronous whole-file parsing -- pdfplumber,
         # python-docx, etc. -- which must not block the event loop on a large file)
         if on_progress:
-            on_progress("reading", 0, 1)
+            on_progress('reading', 0, 1)
         text, meta = await asyncio.to_thread(
-            self.reader.read, path, include_paths=include_paths, included=included
-        )
-        if original_name and meta.get("title") == p.stem:
-            # The reader sees the staging filename; the caller supplies the upload's name.
-            meta["title"] = Path(original_name).stem
-        if meta.get("format") == "error":
+            self.reader.read, path, include_paths=include_paths, included=included)
+        if original_name and meta.get('title') == p.stem:
+            # The reader titles a document by the stem of the path it read. An
+            # upload is read from a staging copy (``kn_<hex>``), so its title is
+            # the name the caller gave, as ``display_name`` already is.
+            meta['title'] = Path(original_name).stem
+        if meta.get('format') == 'error':
             raise RuntimeError(f"Failed to read {path}: {meta.get('error')}")
 
         # Content the user never explicitly chose to index gets its secrets scrubbed
@@ -1061,9 +1029,7 @@ class IngestionPipeline:
             props: dict[str, object] = {}
             src_row = await asyncio.to_thread(
                 lambda: self.store.db.execute(
-                    "SELECT uri, properties FROM sources WHERE id = ?", (source_id,)
-                ).fetchone()
-            )
+                    "SELECT uri, properties FROM sources WHERE id = ?", (source_id,)).fetchone())
             uri = src_row["uri"] if src_row else display_name
             props = json.loads(src_row["properties"] or "{}") if src_row else {}
         else:
@@ -1073,26 +1039,18 @@ class IngestionPipeline:
             uri = resolved
             existing = await asyncio.to_thread(self.store.get_source_by_uri, uri)
             if existing:
-                props = (
-                    json.loads(existing.get("properties", "{}"))
-                    if isinstance(existing.get("properties"), str)
-                    else existing.get("properties", {})
-                )
-                if props.get("content_hash") == content_hash:
+                props = json.loads(existing.get('properties', '{}')) if isinstance(existing.get('properties'), str) else existing.get('properties', {})
+                if props.get('content_hash') == content_hash:
                     return None
-                source_id = existing["id"]
+                source_id = existing['id']
                 resolve_old_group = True
             else:
                 props = {}
-                source_id = await asyncio.to_thread(
-                    functools.partial(
-                        self.store.add_source,
-                        name=display_name,
-                        source_type="local_file",
-                        uri=uri,
-                        properties={"content_hash": content_hash, **meta},
-                    )
-                )
+                source_id = await asyncio.to_thread(functools.partial(
+                    self.store.add_source,
+                    name=display_name, source_type='local_file', uri=uri,
+                    properties={'content_hash': content_hash, **meta},
+                ))
 
         # 3. Job record
         # One hop for the whole gate: it resolves the pre-existing item group
@@ -1103,12 +1061,9 @@ class IngestionPipeline:
         def _gate() -> tuple[str | None, list[str], dict[str, str] | None]:
             ids = self._resolve_old_item_ids(source_id) if resolve_old_group else _old_item_ids
             dupe = self._skip_as_duplicate(
-                content_hash, source_id, ids, on_duplicate=on_duplicate, read_stamps=read_stamps
-            )
+                content_hash, source_id, ids, on_duplicate=on_duplicate, read_stamps=read_stamps)
             # Taken before extraction: an edit after this read is what keeps the old group.
-            stamps = (
-                self.store.items_updated_at(ids) if keep_edited_group and ids and not dupe else None
-            )
+            stamps = self.store.items_updated_at(ids) if keep_edited_group and ids and not dupe else None
             if stamps is not None and read_stamps is not None:
                 stamps = {i: read_stamps.get(i, stamp) for i, stamp in stamps.items()}
             return dupe, ids, stamps
@@ -1127,8 +1082,7 @@ class IngestionPipeline:
         def _insert_job() -> None:
             self.store.db.execute(
                 "INSERT INTO ingestion_jobs (id, source_id, status, created_at, updated_at) VALUES (?, ?, 'processing', ?, ?)",
-                (job_id, source_id, now, now),
-            )
+                (job_id, source_id, now, now))
             self.store.db.commit()
 
         await run_to_completion(_insert_job)
@@ -1141,22 +1095,12 @@ class IngestionPipeline:
         # on the way out and re-raise; callers keep seeing the original error.
         try:
             return await self._ingest_file_body(
-                job_id=job_id,
-                source_id=source_id,
-                props=props,
-                meta=meta,
-                ext=ext,
-                text=text,
-                uri=uri,
-                content_hash=content_hash,
-                display_name=display_name,
-                namespace=namespace,
+                job_id=job_id, source_id=source_id, props=props, meta=meta,
+                ext=ext, text=text, uri=uri, content_hash=content_hash,
+                display_name=display_name, namespace=namespace,
                 old_item_ids=old_item_ids,
-                _old_item_ids=_old_item_ids,
-                path=path,
-                on_progress=on_progress,
-                embed_priority=embed_priority,
-                on_committed=on_committed,
+                _old_item_ids=_old_item_ids, path=path, on_progress=on_progress,
+                embed_priority=embed_priority, on_committed=on_committed,
                 budget_token=budget_token,
                 on_committed_in_txn=on_committed_in_txn,
                 old_stamps=old_stamps,
@@ -1164,16 +1108,9 @@ class IngestionPipeline:
         except Exception as exc:
             if _is_harness_refusal(exc):
                 try:
-                    await run_to_completion(
-                        functools.partial(
-                            self._record_harness_refusal,
-                            job_id,
-                            source_id,
-                            content_hash,
-                            exc,
-                            repair=read_stamps is not None,
-                        )
-                    )
+                    await run_to_completion(functools.partial(
+                        self._record_harness_refusal, job_id, source_id, content_hash, exc,
+                        repair=read_stamps is not None))
                 except Exception:  # noqa: BLE001 - never mask the original error
                     logger.warning("failed to mark ingestion job %s failed", job_id, exc_info=True)
                 raise
@@ -1187,8 +1124,7 @@ class IngestionPipeline:
                 def _mark_failed() -> None:
                     self.store.db.execute(
                         "UPDATE ingestion_jobs SET status = 'failed', updated_at = ? WHERE id = ?",
-                        (datetime.now().isoformat(), job_id),
-                    )
+                        (datetime.now().isoformat(), job_id))
                     self.store.db.commit()
                     self._mark_source_failed(source_id, content_hash)
 
@@ -1197,29 +1133,12 @@ class IngestionPipeline:
                 logger.warning("failed to mark ingestion job %s failed", job_id, exc_info=True)
             raise
 
-    async def _ingest_file_body(
-        self,
-        *,
-        job_id,
-        source_id,
-        props,
-        meta,
-        ext,
-        text,
-        uri,
-        content_hash,
-        display_name,
-        namespace,
-        old_item_ids,
-        _old_item_ids,
-        path,
-        on_progress,
-        embed_priority,
-        on_committed=None,
-        budget_token=None,
-        on_committed_in_txn=False,
-        old_stamps=None,
-    ) -> str | None:
+    async def _ingest_file_body(self, *, job_id, source_id, props, meta, ext, text,
+                                uri, content_hash, display_name, namespace,
+                                old_item_ids, _old_item_ids, path,
+                                on_progress, embed_priority,
+                                on_committed=None, budget_token=None,
+                                on_committed_in_txn=False, old_stamps=None) -> str | None:
         """Chunk/extract/store/finalize — split out so ingest_file can mark the
         pre-inserted job row 'failed' on ANY exception in one place."""
         # 4. Chunk (use per-source chunk size if configured)
@@ -1240,14 +1159,13 @@ class IngestionPipeline:
 
         def _set_total() -> None:
             self.store.db.execute(
-                "UPDATE ingestion_jobs SET items_total = ? WHERE id = ?", (total, job_id)
-            )
+                "UPDATE ingestion_jobs SET items_total = ? WHERE id = ?", (total, job_id))
             self.store.db.commit()
 
         await asyncio.to_thread(_set_total)
 
         # 5. Extract all chunks in batch via pool
-        chunk_contents = [chunk["content"] for chunk in chunks]
+        chunk_contents = [chunk['content'] for chunk in chunks]
         with extraction_source(source_id):
             extractions = await self.extractor.extract_batch(chunk_contents)
 
@@ -1261,16 +1179,16 @@ class IngestionPipeline:
         processed = 0
         for i, (chunk, extraction) in enumerate(zip(chunks, extractions)):
             try:
-                extraction["summary"] = _redact(extraction.get("summary"))
-                for ent in extraction.get("entities", []):
-                    ent["name"] = _redact(ent.get("name")) or ""
-                    ent["description"] = _redact(ent.get("description"))
+                extraction['summary'] = _redact(extraction.get('summary'))
+                for ent in extraction.get('entities', []):
+                    ent['name'] = _redact(ent.get('name')) or ''
+                    ent['description'] = _redact(ent.get('description'))
                 item_title = (
-                    _redact(extraction.get("title"))
-                    or _first_line_title(chunk["content"])
+                    _redact(extraction.get('title'))
+                    or _first_line_title(chunk['content'])
                     or f"{Path(display_name).stem} chunk {i}"
                 )
-                item_tags = ["content_type:markdown"] if is_markdown else None
+                item_tags = ['content_type:markdown'] if is_markdown else None
 
                 # add_item opens its own BEGIN/COMMIT and add_source_location
                 # commits on the same autocommit connection, so on the loop each
@@ -1294,11 +1212,11 @@ class IngestionPipeline:
                 def _write_chunk() -> str:
                     new_id = self.store.add_item(
                         title=item_title,
-                        content=chunk["content"],
-                        item_type=extraction.get("category", "document"),
+                        content=chunk['content'],
+                        item_type=extraction.get('category', 'document'),
                         source_id=source_id,
-                        chunk_index=chunk.get("chunk_index", i),
-                        summary=extraction.get("summary"),
+                        chunk_index=chunk.get('chunk_index', i),
+                        summary=extraction.get('summary'),
                         namespace=namespace,
                         tags=item_tags,
                         content_hash=content_hash,
@@ -1306,10 +1224,9 @@ class IngestionPipeline:
                     )
                     created_item_ids.append(new_id)
                     self.store.add_source_location(
-                        item_id=new_id,
-                        source_id=source_id,
+                        item_id=new_id, source_id=source_id,
                         chunk_range=f"{chunk.get('line_start', 0)}-{chunk.get('line_end', 0)}",
-                        section_title=chunk.get("section_title"),
+                        section_title=chunk.get('section_title'),
                     )
                     return new_id
 
@@ -1325,15 +1242,15 @@ class IngestionPipeline:
                 await self._embed_item(
                     item_id,
                     item_title,
-                    extraction.get("summary"),
-                    chunk["content"],
+                    extraction.get('summary'),
+                    chunk['content'],
                     embed_priority=embed_priority,
                 )
                 processed += 1
             except Exception:
                 logger.exception("Failed to process chunk %d of %s", i, path)
             if on_progress:
-                on_progress("extracting", i + 1, total)
+                on_progress('extracting', i + 1, total)
 
         # 6. Finalize
         now = datetime.now().isoformat()
@@ -1355,17 +1272,12 @@ class IngestionPipeline:
             if processed == total:
                 if old_stamps:
                     group, kept = self.store.delete_group_unless_edited(
-                        old_stamps,
-                        created_item_ids,
-                        owner_source_id=source_id,
-                        in_txn=on_committed if on_committed_in_txn else None,
-                    )
+                        old_stamps, created_item_ids, owner_source_id=source_id,
+                        in_txn=on_committed if on_committed_in_txn else None)
                     if kept:
-                        logger.info(
-                            "Kept the indexed group of a file in source_id=%s: one of "
-                            "its items was edited while its new version was extracted",
-                            source_id,
-                        )
+                        logger.info("Kept the indexed group of a file in source_id=%s: one of "
+                                    "its items was edited while its new version was extracted",
+                                    source_id)
                     if on_committed is not None and not on_committed_in_txn:
                         on_committed(group)
                 elif on_committed is not None and on_committed_in_txn:
@@ -1378,8 +1290,7 @@ class IngestionPipeline:
                     try:
                         if _old_item_ids:
                             self.store.delete_items_batch_in_txn(
-                                _old_item_ids, owner_source_id=source_id
-                            )
+                                _old_item_ids, owner_source_id=source_id)
                         on_committed(list(created_item_ids))
                         self.store.db.execute("COMMIT")
                     except BaseException:
@@ -1400,11 +1311,8 @@ class IngestionPipeline:
                 # whatever they committed since. revise_source_properties
                 # documents the serialization.
                 self.store.merge_source_properties(
-                    source_id,
-                    set_keys={"content_hash": content_hash, **meta},
-                    sync_status="synced",
-                    last_synced=now,
-                )
+                    source_id, set_keys={'content_hash': content_hash, **meta},
+                    sync_status='synced', last_synced=now)
             elif processed < total:
                 # Partial failure: remove only items created during THIS ingestion
                 # call, taken from the write itself -- a before/after re-read of
@@ -1422,8 +1330,7 @@ class IngestionPipeline:
                 self._mark_source_failed(source_id, content_hash)
             self.store.db.execute(
                 "UPDATE ingestion_jobs SET status = ?, items_processed = ?, updated_at = ? WHERE id = ?",
-                (_job_status(processed, total), processed, now, job_id),
-            )
+                (_job_status(processed, total), processed, now, job_id))
             record_failed_extractions(self.store, job_id, extractions, processed, kept)
             self.store.db.commit()
 
@@ -1434,11 +1341,8 @@ class IngestionPipeline:
             try:
                 await self.generate_source_summary(source_id)
             except Exception as exc:
-                logger.warning(
-                    "Source summary generation failed for source_id=%s: %s",
-                    source_id,
-                    type(exc).__name__,
-                )
+                logger.warning("Source summary generation failed for source_id=%s: %s",
+                               source_id, type(exc).__name__)
         # Cross-source dedup for whole-source ingests (upload / remote / chat). Folder-file
         # ingests (old_item_ids is a list) are swept by FolderWatcher at end of scan. A
         # kept group is left alone: a collapse could delete the edit it was kept for.
@@ -1456,15 +1360,10 @@ class IngestionPipeline:
         self._import_budget.settle(budget_token, total)
         return job_id
 
-    async def ingest_text(
-        self,
-        text: str,
-        title: str,
-        source_type: str = "manual",
-        source_id: str | None = None,
-        old_item_ids: list[str] | None = None,
-        on_duplicate: Callable[[str], None] | None = None,
-    ) -> str | None:
+    async def ingest_text(self, text: str, title: str, source_type: str = 'manual',
+                          source_id: str | None = None,
+                          old_item_ids: list[str] | None = None,
+                          on_duplicate: Callable[[str], None] | None = None) -> str | None:
         """Ingest raw text (dashboard drop, chat, or a shared aggregate source).
 
         Without ``source_id`` the source is found-or-created by a
@@ -1499,12 +1398,8 @@ class IngestionPipeline:
             budget_token = await self._enter_import_budget(True)
             try:
                 return await self._ingest_text_impl(
-                    text,
-                    title,
-                    source_type=source_type,
-                    source_id=source_id,
-                    old_item_ids=old_item_ids,
-                    on_duplicate=on_duplicate,
+                    text, title, source_type=source_type, source_id=source_id,
+                    old_item_ids=old_item_ids, on_duplicate=on_duplicate,
                     budget_token=budget_token,
                 )
             finally:
@@ -1513,16 +1408,11 @@ class IngestionPipeline:
                 # consumes the token so this release is a no-op there. See ingest_file.
                 self._import_budget.release(budget_token)
 
-    async def _ingest_text_impl(
-        self,
-        text: str,
-        title: str,
-        source_type: str = "manual",
-        source_id: str | None = None,
-        old_item_ids: list[str] | None = None,
-        on_duplicate: Callable[[str], None] | None = None,
-        budget_token: int | None = None,
-    ) -> str | None:
+    async def _ingest_text_impl(self, text: str, title: str, source_type: str = 'manual',
+                                source_id: str | None = None,
+                                old_item_ids: list[str] | None = None,
+                                on_duplicate: Callable[[str], None] | None = None,
+                                budget_token: int | None = None) -> str | None:
         content_hash = hashlib.sha256(text.encode()).hexdigest()
 
         # Resolve the source and the prior item ids this call should replace.
@@ -1538,25 +1428,17 @@ class IngestionPipeline:
             uri = f"{source_type}://{content_hash[:16]}"
             existing = await asyncio.to_thread(self.store.get_source_by_uri, uri)
             if existing:
-                props = (
-                    json.loads(existing.get("properties", "{}"))
-                    if isinstance(existing.get("properties"), str)
-                    else existing.get("properties", {})
-                )
-                if props.get("content_hash") == content_hash:
+                props = json.loads(existing.get('properties', '{}')) if isinstance(existing.get('properties'), str) else existing.get('properties', {})
+                if props.get('content_hash') == content_hash:
                     return None  # unchanged
-                source_id = existing["id"]
+                source_id = existing['id']
                 resolve_old_group = True
             else:
-                source_id = await asyncio.to_thread(
-                    functools.partial(
-                        self.store.add_source,
-                        name=title,
-                        source_type=source_type,
-                        uri=uri,
-                        properties={"content_hash": content_hash},
-                    )
-                )
+                source_id = await asyncio.to_thread(functools.partial(
+                    self.store.add_source,
+                    name=title, source_type=source_type, uri=uri,
+                    properties={'content_hash': content_hash},
+                ))
         elif old_item_ids is None:
             # Existing source, replace-all (single-text / remote-sync source).
             resolve_old_group = True
@@ -1585,8 +1467,7 @@ class IngestionPipeline:
         def _insert_job() -> None:
             self.store.db.execute(
                 "INSERT INTO ingestion_jobs (id, source_id, status, created_at, updated_at) VALUES (?, ?, 'processing', ?, ?)",
-                (job_id, source_id, now, now),
-            )
+                (job_id, source_id, now, now))
             self.store.db.commit()
 
         await run_to_completion(_insert_job)
@@ -1594,7 +1475,7 @@ class IngestionPipeline:
         try:
             chunks = await asyncio.to_thread(self.chunker.chunk, text)
             total = len(chunks)
-            chunk_contents = [chunk["content"] for chunk in chunks]
+            chunk_contents = [chunk['content'] for chunk in chunks]
             with extraction_source(source_id):
                 extractions = await self.extractor.extract_batch(chunk_contents)
         except Exception as exc:
@@ -1602,18 +1483,13 @@ class IngestionPipeline:
             # forgotten, as in ingest_file: a job left 'processing' is never
             # finished, and a kept hash blocks retrying the same text.
             if _is_harness_refusal(exc):
-                await run_to_completion(
-                    functools.partial(
-                        self._record_harness_refusal, job_id, source_id, content_hash, exc
-                    )
-                )
+                await run_to_completion(functools.partial(
+                    self._record_harness_refusal, job_id, source_id, content_hash, exc))
             else:
-
                 def _mark_failed() -> None:
                     self.store.db.execute(
                         "UPDATE ingestion_jobs SET status = 'failed', updated_at = ? WHERE id = ?",
-                        (datetime.now().isoformat(), job_id),
-                    )
+                        (datetime.now().isoformat(), job_id))
                     self.store.db.commit()
                     self._mark_source_failed(source_id, content_hash)
 
@@ -1634,10 +1510,10 @@ class IngestionPipeline:
         processed = 0
         for i, (chunk, extraction) in enumerate(zip(chunks, extractions)):
             try:
-                extraction["summary"] = _redact(extraction.get("summary"))
-                for ent in extraction.get("entities", []):
-                    ent["name"] = _redact(ent.get("name")) or ""
-                    ent["description"] = _redact(ent.get("description"))
+                extraction['summary'] = _redact(extraction.get('summary'))
+                for ent in extraction.get('entities', []):
+                    ent['name'] = _redact(ent.get('name')) or ''
+                    ent['description'] = _redact(ent.get('description'))
 
                 # ONE uncancellable unit, for both reasons spelled out in
                 # _ingest_file_body: a cancellation must not be able to land
@@ -1646,21 +1522,20 @@ class IngestionPipeline:
                 # leaves the item nameable by the partial-failure rollback.
                 def _write_chunk() -> str:
                     new_id = self.store.add_item(
-                        title=chunk.get("section_title") or f"{title} chunk {i}",
-                        content=chunk["content"],
-                        item_type=extraction.get("category", "document"),
+                        title=chunk.get('section_title') or f"{title} chunk {i}",
+                        content=chunk['content'],
+                        item_type=extraction.get('category', 'document'),
                         source_id=source_id,
-                        chunk_index=chunk.get("chunk_index", i),
-                        summary=extraction.get("summary"),
+                        chunk_index=chunk.get('chunk_index', i),
+                        summary=extraction.get('summary'),
                         content_hash=content_hash,
                         extraction_failed=extraction_failed(extraction),
                     )
                     created_item_ids.append(new_id)
                     self.store.add_source_location(
-                        item_id=new_id,
-                        source_id=source_id,
+                        item_id=new_id, source_id=source_id,
                         chunk_range=f"{chunk.get('line_start', 0)}-{chunk.get('line_end', 0)}",
-                        section_title=chunk.get("section_title"),
+                        section_title=chunk.get('section_title'),
                     )
                     return new_id
 
@@ -1675,9 +1550,9 @@ class IngestionPipeline:
                 await asyncio.to_thread(self._store_entities, extraction, item_id)
                 await self._embed_item(
                     item_id,
-                    chunk.get("section_title") or f"{title} chunk {i}",
-                    extraction.get("summary"),
-                    chunk["content"],
+                    chunk.get('section_title') or f"{title} chunk {i}",
+                    extraction.get('summary'),
+                    chunk['content'],
                 )
                 processed += 1
             except Exception:
@@ -1698,14 +1573,11 @@ class IngestionPipeline:
             if processed == total:
                 if old_stamps:
                     _, kept = self.store.delete_group_unless_edited(
-                        old_stamps, created_item_ids, owner_source_id=source_id
-                    )
+                        old_stamps, created_item_ids, owner_source_id=source_id)
                     if kept:
-                        logger.info(
-                            "Kept the indexed group of a text in source_id=%s: one of "
-                            "its items was edited while its new version was extracted",
-                            source_id,
-                        )
+                        logger.info("Kept the indexed group of a text in source_id=%s: one of "
+                                    "its items was edited while its new version was extracted",
+                                    source_id)
                 else:
                     self.store.delete_items_batch(_old_item_ids, owner_source_id=source_id)
                 # A hash-keyed text restores the hash a failed attempt forgot,
@@ -1714,10 +1586,8 @@ class IngestionPipeline:
                 # clicked during this ingest.
                 self.store.merge_source_properties(
                     source_id,
-                    set_keys={"content_hash": content_hash} if hash_keyed_source else None,
-                    sync_status="synced",
-                    last_synced=now,
-                )
+                    set_keys={'content_hash': content_hash} if hash_keyed_source else None,
+                    sync_status='synced', last_synced=now)
             elif processed < total:
                 # Partial failure: remove only items created during THIS call so we
                 # never delete another item group sharing this source_id. Taken
@@ -1731,8 +1601,7 @@ class IngestionPipeline:
                 self._mark_source_failed(source_id, content_hash)
             self.store.db.execute(
                 "UPDATE ingestion_jobs SET status = ?, items_total = ?, items_processed = ?, updated_at = ? WHERE id = ?",
-                (_job_status(processed, total), total, processed, now, job_id),
-            )
+                (_job_status(processed, total), total, processed, now, job_id))
             record_failed_extractions(self.store, job_id, extractions, processed, kept)
             self.store.db.commit()
 
@@ -1743,11 +1612,8 @@ class IngestionPipeline:
             try:
                 await self.generate_source_summary(source_id)
             except Exception as exc:
-                logger.warning(
-                    "Source summary generation failed for source_id=%s: %s",
-                    source_id,
-                    type(exc).__name__,
-                )
+                logger.warning("Source summary generation failed for source_id=%s: %s",
+                               source_id, type(exc).__name__)
         # Cross-source dedup for whole-source ingests (upload / remote / chat).
         # Group-level replaces (old_item_ids provided -- e.g. a single artifact's
         # group within the aggregate Artifacts source) defer to the folder-scan
@@ -1766,9 +1632,7 @@ class IngestionPipeline:
         return job_id
 
     def get_job_status(self, job_id: str) -> dict | None:
-        row = self.store.db.execute(
-            "SELECT * FROM ingestion_jobs WHERE id = ?", (job_id,)
-        ).fetchone()
+        row = self.store.db.execute("SELECT * FROM ingestion_jobs WHERE id = ?", (job_id,)).fetchone()
         return dict(row) if row else None
 
     def _store_entities(self, extraction: dict, item_id: str):
@@ -1781,8 +1645,15 @@ class IngestionPipeline:
         all aliases; alias-to-canonical reuse teaches the incoming name alone.
         """
         entity_map: dict[str, str] = {}  # name -> entity_id
-        for ent in extraction.get("entities", []):
-            raw_name = ent.get("name", "")
+        # An alias joins this document's mention to an entity only when every
+        # reader of the document already reads that entity (knowledge/audience.py).
+        readers = document_readers(self.store.db, item_id)
+
+        def readable(entity: dict, text: bool) -> bool:
+            return entity_readable_by_all(self.store.db, entity['id'], readers, text=text)
+
+        for ent in extraction.get('entities', []):
+            raw_name = ent.get('name', '')
             if not isinstance(raw_name, str):
                 continue
             name = raw_name.strip()
@@ -1791,36 +1662,33 @@ class IngestionPipeline:
 
             # Probe one beyond the storage cap: a discarded alias may name a
             # competing target, so a truncated set cannot establish uniqueness.
-            probed_aliases = (
-                _coerce_aliases(ent.get("aliases", []), name, limit=MAX_ENTITY_ALIASES + 1) or []
-            )
+            probed_aliases = _coerce_aliases(
+                ent.get('aliases', []), name, limit=MAX_ENTITY_ALIASES + 1
+            ) or []
             aliases_complete = len(probed_aliases) <= MAX_ENTITY_ALIASES
             aliases = probed_aliases[:MAX_ENTITY_ALIASES]
             if not aliases_complete:
                 logger.warning(
-                    "alias identity reuse skipped for an entity of %r: alias evidence exceeds limit",
+                    'alias identity reuse skipped for an entity of %r: alias evidence exceeds limit',
                     item_id,
                 )
             existing, resolution_tier = resolve_entity(
-                self.store,
-                name,
-                ent.get("type") or "concept",
-                aliases,
+                self.store, name, ent.get('type') or 'concept', aliases,
                 aliases_complete=aliases_complete,
+                readable=readable,
             )
             created = None
             if not existing:
                 existing, resolution_tier, created = resolve_or_add_entity(
-                    self.store,
-                    name,
-                    ent.get("type") or "concept",
-                    aliases,
+                    self.store, name, ent.get('type') or 'concept', aliases,
                     aliases_complete=aliases_complete,
-                    description=ent.get("description"),
+                    description=ent.get('description'),
+                    item_id=item_id,
+                    readable=readable,
                 )
 
             if existing:
-                eid = existing["id"]
+                eid = existing['id']
                 if resolution_tier == 1:
                     # Canonical match: enrich with incoming aliases only.
                     # 'name' is always dropped by add_entity_aliases (it equals
@@ -1833,7 +1701,7 @@ class IngestionPipeline:
                     # _coerce_aliases (strip, redact, truncate, in-call dedupe) so
                     # add_entity_aliases receives a pre-sanitized list and the
                     # per-call sanitise loop in the store is not duplicating work.
-                    enrich_aliases = _coerce_aliases([name], existing["name"]) or []
+                    enrich_aliases = _coerce_aliases([name], existing['name']) or []
                 else:
                     # Alias hit in Pass 1: no enrichment
                     enrich_aliases = []
@@ -1846,12 +1714,12 @@ class IngestionPipeline:
                     # and skipped so that alias enrichment never causes the
                     # containing document to be rolled back or deleted.
                     try:
-                        self.store.add_entity_aliases(eid, enrich_aliases)
+                        self.store.add_entity_aliases(eid, enrich_aliases, item_id)
                     except Exception as exc:  # noqa: BLE001
                         # The id and the type only: the name and the message
                         # carry document text (the message can echo aliases).
                         logger.warning(
-                            "add_entity_aliases skipped for entity %r: %s",
+                            'add_entity_aliases skipped for entity %r: %s',
                             eid,
                             type(exc).__name__,
                         )
@@ -1859,19 +1727,18 @@ class IngestionPipeline:
                 eid = created
 
             entity_map[name] = eid
-            self.store.add_mention(item_id, eid, context=ent.get("description"))
+            self.store.add_mention(item_id, eid, context=ent.get('description'))
 
-        for rel in extraction.get("relations", []):
-            src_name = rel.get("source", "").strip()
-            tgt_name = rel.get("target", "").strip()
+        for rel in extraction.get('relations', []):
+            src_name = rel.get('source', '').strip()
+            tgt_name = rel.get('target', '').strip()
             src_id = entity_map.get(src_name)
             tgt_id = entity_map.get(tgt_name)
             if src_id and tgt_id:
                 self.store.add_entity_relation(
-                    source_id=src_id,
-                    target_id=tgt_id,
-                    relation_type=_redact(rel.get("type", "uses")) or "uses",
-                    description=_redact(rel.get("description")),
+                    source_id=src_id, target_id=tgt_id,
+                    relation_type=_redact(rel.get('type', 'uses')) or 'uses',
+                    description=_redact(rel.get('description')),
                     source_item_id=item_id,
                 )
 
@@ -1917,7 +1784,9 @@ class IngestionPipeline:
         if embed_priority == PRIORITY_NORMAL:
             # Preserve the established attended-call contract for lightweight
             # embedders that do not expose scheduling; bulk is an explicit opt-in.
-            embed_call = functools.partial(self.embedder.embed_for_item, title, summary, content)
+            embed_call = functools.partial(
+                self.embedder.embed_for_item, title, summary, content
+            )
         else:
             embed_call = functools.partial(
                 self.embedder.embed_for_item,
@@ -1934,8 +1803,7 @@ class IngestionPipeline:
             def _stamp() -> None:
                 self.store.db.execute(
                     "UPDATE items SET embedding = ?, embedding_sig = ?, embedded_at = ? WHERE id = ?",
-                    (blob, sig, stamped_at, item_id),
-                )
+                    (blob, sig, stamped_at, item_id))
                 self.store.db.commit()
 
             # A dropped stamp is safe in the one direction that matters: the
@@ -1950,9 +1818,7 @@ class IngestionPipeline:
         rows = await asyncio.to_thread(
             lambda: self.store.db.execute(
                 "SELECT summary FROM items WHERE source_id = ? AND summary IS NOT NULL AND summary != '' ORDER BY chunk_index",
-                (source_id,),
-            ).fetchall()
-        )
+                (source_id,)).fetchall())
         if not rows:
             return
         chunk_summaries = "\n".join(r["summary"] for r in rows)
@@ -1980,8 +1846,7 @@ class IngestionPipeline:
                 def _store_summary() -> None:
                     self.store.db.execute(
                         "UPDATE sources SET summary_topic = ?, summary_themes = ? WHERE id = ?",
-                        (topic, themes, source_id),
-                    )
+                        (topic, themes, source_id))
                     self.store.db.commit()
 
                 await asyncio.to_thread(_store_summary)
@@ -1989,18 +1854,13 @@ class IngestionPipeline:
                 # The reply is never logged: it is model output over document text.
                 logger.warning(
                     "Source summary for source_id=%s got %s reply; the source keeps "
-                    "no topic or themes",
-                    source_id,
-                    "an empty" if not (response or "").strip() else "an unusable",
-                )
+                    "no topic or themes", source_id,
+                    "an empty" if not (response or "").strip() else "an unusable")
         except Exception as exc:
             # The type only: the message can echo the prompt, which carries the
             # document's section summaries.
-            logger.warning(
-                "Source summary generation failed for source_id=%s: %s",
-                source_id,
-                type(exc).__name__,
-            )
+            logger.warning("Source summary generation failed for source_id=%s: %s",
+                           source_id, type(exc).__name__)
 
 
 # This module is the facade of the ingestion owners and keeps the pipeline itself:
@@ -2041,7 +1901,6 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         reclaim_interrupted_ingest_jobs,
     )
     from kiro_crew.knowledge.ingestion_rebuild import (  # noqa: F401
-        _INGESTION_JOB_STALE_AFTER,
         _REBUILD_BATCH_SIZE,
         _REBUILD_STALE_AFTER,
         _REEMBED_RETRY_BACKOFF,
@@ -2054,7 +1913,6 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _stamp_embed_attempt,
         _utc_instant,
         _write_item_embedding,
-        abandon_stale_ingestion_jobs,
         count_stale_items,
         rebuild_embeddings,
         start_rebuild_job,

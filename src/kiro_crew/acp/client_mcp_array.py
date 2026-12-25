@@ -23,13 +23,12 @@ Instance fields written: ``_allowed_tools``, ``_capability_projection_gaps``,
 ``_spec_write_cwd``, ``_spec_zero_tools``.
 
 Instance fields read: ``_acp_backend``, ``_agent``, ``_channel_id``, ``_child_env_names``,
-``_child_env_names``, ``_extra_env``, ``_mcp_gateway_claude_servers``, ``_side_read_only``, ``_mcp_gateway_overlay``, ``_mcp_gateway_socket``, ``_mcp_json_names``,
+``_claude_code_mode_default``, ``_extra_env``, ``_mcp_gateway_claude_servers``,
+``_mcp_gateway_overlay``, ``_mcp_gateway_socket``, ``_mcp_json_names``, ``_mcp_launch_left_out``,
 ``_mcp_notifications``, ``_mcp_ref_spec``, ``_mcp_report``, ``_mcp_spec_dropped``,
-``_native_skill_projection``,
-``_pi_gate_nonce``, ``_pi_mcp_refused``, ``_pi_mcp_server_names``, ``_process``, ``_session_id``,
-``_session_key``,
-``_spawn_work_dir``, ``_stub_session_token``, ``_work_dir``,
-``member_context``.
+``_native_skill_projection``, ``_pi_gate_nonce``, ``_pi_mcp_refused``, ``_pi_mcp_server_names``,
+``_process``, ``_session_id``, ``_session_key``, ``_side_read_only``, ``_spawn_work_dir``,
+``_stub_session_token``, ``_work_dir``, ``member_context``.
 """
 
 from __future__ import annotations
@@ -1716,6 +1715,7 @@ def _begin_session_report(self: AcpClient, servers: Any) -> None:
     pruned = (
         *pruned,
         *getattr(self, "_mcp_spec_dropped", ()),
+        *getattr(self, "_mcp_launch_left_out", ()),
         *getattr(self, "_mcp_lag_dropped", ()),
         *getattr(self, "_mcp_stub_lost", ()),
     )

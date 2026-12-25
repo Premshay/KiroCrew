@@ -32,6 +32,10 @@ export interface Msg {
   ts: number
   text: string
   reacts: Record<string, string[]>
+  /** On a message row: whether it is another member's message the signed-in person
+   *  had not read, as of the read that returned this row. A server older than
+   *  this field sends none. */
+  unread?: boolean
   system?: boolean
   /** On a system row: what happened, who did it, and to whom. The page words it. */
   event?: { type: string; member: string; by?: string }
@@ -49,6 +53,9 @@ export interface Conversation {
   unread: number
   /** Per Bot member: does it watch every message, or only mentions. */
   listen: Record<string, ListenMode>
+  /** Set on a Bot's home channel: that Bot's slug. Its messages are what the
+   *  Bot's page shows, and the roster's Channels list leaves it out. */
+  homeOf?: string
 }
 
 export interface BotMessagingStatus {

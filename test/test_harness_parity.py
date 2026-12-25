@@ -1771,7 +1771,7 @@ def test_every_steer_member_has_a_wire_format() -> None:
     the text as steered. So a new member has to arrive WITH its branch.
     """
     source = inspect.getsource(acp_client.AcpClient.steer)
-    assert "self._steer_via_steering_request(text)" in source
+    assert "self._steer_via_steering_request(text, origin)" in source
     request_source = inspect.getsource(acp_client.AcpClient._send_steering_request)
     assert "METHOD_SESSION_STEERING" in request_source
     assert "METHOD_STEER" in source

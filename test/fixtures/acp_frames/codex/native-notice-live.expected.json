@@ -15,6 +15,15 @@
       }
     ],
     "frame": "session/update",
+    "harness_notice": {
+      "description": "",
+      "kind": "adapter",
+      "mode_id": "",
+      "mode_name": "",
+      "severity": "warning",
+      "title": "Model metadata for `gpt-5-codex` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.",
+      "transcript": "\n\n> **Model metadata for `gpt-5-codex` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.**\n\n"
+    },
     "session_update": "notice"
   }
 ]

@@ -1550,11 +1550,12 @@ async def _stream_task(
                 from kiro_crew import mate_held_rules, person_ask
 
                 # A moved Bot's limit its worker could not carry exactly
-                # (``mate_held_rules``), or a call only a person may approve
-                # (``person_ask``): neither YOLO, channel trust nor a trusted
-                # command answers a call it covers; it reaches the card. A plan
-                # handoff alone is the exception for YOLO and channel trust, and
-                # for their sweep of the waiting card (``held_past_trust``).
+                # (``mate_held_rules``), or a call no rule may approve
+                # (``person_ask``): neither channel trust nor a trusted command
+                # answers a call it covers; it reaches the card. YOLO answers the
+                # limit, and YOLO and channel trust a plan handoff or a first AWS use
+                # held for nothing else, as their sweep of the waiting card does
+                # (``held_past_trust``).
                 _person_phrases = await person_ask.held_phrases(event, soft_confirm=not _yolo)
                 _person_held = bool(person_ask.held_past_trust(_person_phrases))
                 _bot_rules = await asyncio.to_thread(
@@ -1563,6 +1564,8 @@ async def _stream_task(
                     session_key=agent.session_key,
                     agent=agent.agent_name,
                 )
+                if _yolo:
+                    _bot_rules = mate_held_rules.past_yolo(_bot_rules)
                 _held = bool(_bot_rules or _person_phrases)
                 if not (_bot_rules or _person_held) and (
                     _yolo or (channel.trusted and session_mode_permitted("trust"))
@@ -1570,6 +1573,7 @@ async def _stream_task(
                     approval_outcome = (
                         "auto_approved_yolo" if _yolo else "auto_approved_channel_trust"
                     )
+                    person_ask.answered_by_mode(event, "yolo" if _yolo else "trust")
                     # Audit BEFORE the wire call: approve_tool can raise, and a
                     # decision that reached the transport must not vanish from
                     # the SEL when it does. The definitive row follows below.
@@ -1812,6 +1816,7 @@ async def _stream_task(
                 agent._pending_approval_command = _cmd if _command_grantable else ""
                 agent._approval_future = approval_future
                 agent._pending_approval_person_only = _person_held
+                agent._approval_answered_by = ""
                 # The card's structured facts, beside the prose. The
                 # server is the only side that can refuse a per-command tier
                 # (``handlers_channel.approve``), so it states here which
@@ -1864,6 +1869,8 @@ async def _stream_task(
                         agent._pending_approval_command = ""
                         agent._pending_approval_person_only = False
 
+                # Turning a mode on answered the card, or a person did.
+                person_ask.answered_by_mode(event, agent._approval_answered_by)
                 if decision not in ("approved", "rejected", "trust"):
                     decision = "rejected"
                 elif decision == "trust" and not session_mode_permitted("trust"):

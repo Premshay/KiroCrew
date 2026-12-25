@@ -38,8 +38,10 @@ from typing import Any, Awaitable, Callable, Optional
 from aiohttp import web
 
 from kiro_crew.dashboard.handlers._shared import internal_memory_scope, read_bounded_json
+from kiro_crew.dashboard.handlers.workflow_start_ask import model_start_refusal, read_arrival
 from kiro_crew.dashboard.request_priority import owner_start_priority
 from kiro_crew.dashboard.state import DashboardState
+from kiro_crew.dashboard.workflow_step_mode import launch_on_arrival
 from kiro_crew.security import redact_credentials, redact_exfiltration_urls
 from kiro_crew.validation import MAX_SHORT_STRING
 from kiro_crew.workflows.library import APPS_ALLOWED_KEY
@@ -705,8 +707,10 @@ async def api_workflow_definition_apps(request: web.Request) -> web.Response:
     return web.json_response(_redact_obj({"ok": True, "definition": definition}))
 
 
+@launch_on_arrival
 async def api_workflow_definition_run(request: web.Request) -> web.Response:
     """POST /api/workflows/definitions/{ref}/run — execute the exact saved source."""
+    arrival = read_arrival(request)  # before any await, as the spawn route
     denied = _reject_app_caller(request, _OP_DEFINITION_RUN)
     if denied is not None:
         return denied
@@ -748,6 +752,12 @@ async def api_workflow_definition_run(request: web.Request) -> web.Response:
     )
     if folder_refusal is not None:
         return folder_refusal
+    ref = request.match_info.get("workflow_ref", "")
+    unapproved = await model_start_refusal(
+        request, f"/workflow {ref} {input_text}".rstrip(), body, arrival
+    )
+    if unapproved is not None:
+        return unapproved
     try:
         out = await _start_admitted(
             request,
@@ -969,8 +979,10 @@ async def _start_admitted(
     return out
 
 
+@launch_on_arrival
 async def api_workflow_run(request: web.Request) -> web.Response:
     """POST /api/workflows/run — launch a background run, return its run_id."""
+    arrival = read_arrival(request)  # before any await, as the spawn route
     # Owner identity is a property of a dashboard-user request: ``app == ""`` is
     # the class ``is_owner_dashboard_request`` can rule on at all. The other two
     # caller classes keep the control that already governs them -- an
@@ -1016,6 +1028,9 @@ async def api_workflow_run(request: web.Request) -> web.Response:
     )
     if folder_refusal is not None:
         return folder_refusal
+    unapproved = await model_start_refusal(request, source, body, arrival)
+    if unapproved is not None:
+        return unapproved
     from kiro_crew.shared_crew.containment import principal_scope
 
     run_admission = await _admit_workflow_run(request, svc, body)
@@ -1071,6 +1086,7 @@ def _kas_chat_redirect(request: web.Request) -> web.Response | None:
     )
 
 
+@launch_on_arrival
 async def api_workflow_run_intent(request: web.Request) -> web.Response:
     """POST /api/workflows/run_intent — launch a run that authors itself.
 
@@ -1078,6 +1094,7 @@ async def api_workflow_run_intent(request: web.Request) -> web.Response:
     background run (a visible "Authoring" phase) so the slow model call never
     blocks this request (no 30s synchronous-author timeout).
     """
+    arrival = read_arrival(request)  # before any await, as the spawn route
     # Owner identity is a property of a dashboard-user request: ``app == ""`` is
     # the class ``is_owner_dashboard_request`` can rule on at all. The other two
     # caller classes keep the control that already governs them -- an
@@ -1129,6 +1146,9 @@ async def api_workflow_run_intent(request: web.Request) -> web.Response:
     )
     if folder_refusal is not None:
         return folder_refusal
+    unapproved = await model_start_refusal(request, intent, body, arrival)
+    if unapproved is not None:
+        return unapproved
     try:
         out = await _start_admitted(
             request,
@@ -1484,8 +1504,10 @@ async def api_workflow_run_cancel(request: web.Request) -> web.Response:
     return web.json_response({"run_id": run_id, "cancelled": cancelled})
 
 
+@launch_on_arrival
 async def api_workflow_run_rerun(request: web.Request) -> web.Response:
     """POST /api/workflows/runs/{id}/rerun — restart, replaying the prefix."""
+    arrival = read_arrival(request)  # before any await, as the spawn route
     # A rerun launches a new run under the prior run's origin session, optionally
     # with an edited script, so it is gated like the other launch routes above.
     if request.get("internal_auth") is not True and request.get("app") == "":
@@ -1511,6 +1533,12 @@ async def api_workflow_run_rerun(request: web.Request) -> web.Response:
     refusal = await _run_scope_refusal(request, run_id)
     if refusal is not None:
         return refusal
+    asked = f"{run_id} from call {from_index}" + (f": {edited_source}" if edited_source else "")
+    unapproved = await model_start_refusal(
+        request, asked, body, arrival, tool="workflow_rerun_subtree"
+    )
+    if unapproved is not None:
+        return unapproved
     try:
         out = await _start_admitted(
             request,

@@ -37,6 +37,8 @@ export interface ChannelAgent {
   listenMode: 'all' | 'mention' | 'silent'
   approvalPolicy: 'all' | 'writes' | 'trusted'
   isCoordinator: boolean
+  /** The seat was dismissed: listed as done, with no live controls. */
+  departed?: boolean
 }
 
 interface ChannelMessage {
@@ -138,11 +140,22 @@ export const mapAttachRequest = (r: any): AttachRequest => ({
   reason: r.reason || '',
   requestedBy: r.requested_by || r.requestedBy || '',
 })
+// The server's record of a dismissed seat carries only its id, role and agent name.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const mapDeparted = (a: any): ChannelAgent => ({
+  ...mapAgent(a),
+  state: 'done',
+  isCoordinator: false,
+  departed: true,
+})
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const mapChannel = (c: any): Channel => ({
   id: c.id,
   topic: c.topic,
-  agents: Object.values(c.members || {}).map(mapAgent),
+  agents: [
+    ...Object.values(c.members || {}).map(mapAgent),
+    ...(Array.isArray(c.departed) ? c.departed : []).map(mapDeparted),
+  ],
   messages: (c.messages || []).map(mapMsg),
   attachRequests: (c.attach_requests || []).map(mapAttachRequest),
 })
@@ -418,9 +431,9 @@ export function MessageBubble({
         )}
         {/* Thread badge + reply */}
         <div className="flex items-center gap-2 mt-1">
-          {msg.replyCount > 0 && (
+          {msg.replyCount > 0 && onOpenThread && (
             <Btn
-              onClick={onOpenThread!}
+              onClick={onOpenThread}
               className="!p-0 !border-none !rounded-none text-[13px] text-accent hover:underline"
             >
               <MessageSquare className="lucide-inline" />{' '}
@@ -527,7 +540,7 @@ export function AgentControlRow({
           </Badge>
         </div>
       </div>
-      <div className="flex items-center justify-between gap-2 mt-1.5">
+      {!agent.departed && <div className="flex items-center justify-between gap-2 mt-1.5">
         <div className="relative inline-block" ref={menuRef}>
           <Btn
             ref={triggerRef}
@@ -610,7 +623,7 @@ export function AgentControlRow({
             <X className="lucide-inline" />
           </Btn>
         </div>
-      </div>
+      </div>}
     </div>
   )
 }

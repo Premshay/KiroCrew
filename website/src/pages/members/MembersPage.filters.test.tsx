@@ -1,7 +1,6 @@
-import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { renderWithProviders } from '../../test/helpers'
-import { i18next } from '../../i18n/all'
 
 /* Same api mock shape as MembersPage.test.tsx, plus the crew update endpoint
  * the star button writes through. */

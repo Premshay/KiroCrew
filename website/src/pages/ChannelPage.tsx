@@ -1,20 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { AnimatePresence } from 'framer-motion'
-import {
-  Circle,
-  Loader2,
-  MessageSquare,
-  RotateCcw,
-  Users,
-  Wrench,
-  X,
-  Zap
-} from 'lucide-react'
+import { Circle, Loader2, MessageSquare, RotateCcw, Users, Wrench, X, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client'
 import { FALLBACK_PRESETS, channelTaskPrompt } from '../prompts/channelPresets'
 import { readThroughRestart } from '../api/queryClient'
 import { ApiError } from '../api/apiError'
+import { CrewRoomPane, CrewRoomSections, useRoomCrews, type CrewRoomRef } from './channel/CrewRooms'
+import { resolveMentions } from './channel/mentions'
 import { RadioChipGroup, radioChip } from '../components/RadioChipGroup'
 import { useConfirm } from '../components/ConfirmDialog'
 import { fmtList } from '../i18n/format'
@@ -44,9 +37,15 @@ import {
   MessageBubble,
   STATE_BADGE,
 } from './ChannelActors'
-import type { AttachRequest, Channel, ChannelAgent, ChannelPageError, DashboardSlot } from './ChannelActors'
+import type {
+  AttachRequest,
+  Channel,
+  ChannelAgent,
+  ChannelPageError,
+  DashboardSlot,
+} from './ChannelActors'
 export { approvalCardProps, approvalToolTitle, MessageBubble } from './ChannelActors'
-export type { ApprovalMeta } from './ChannelActors'
+export type { ApprovalMeta, Channel } from './ChannelActors'
 type ClearScope = 'all' | 'agent'
 
 // ── Team Presets ──
@@ -97,7 +96,9 @@ function useKeptFormSave(onSaved: () => void, onClosedError: (message: string) =
   const mounted = useRef(false)
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false }
+    return () => {
+      mounted.current = false
+    }
   }, [])
   // A ref, not `saving`: two clicks inside one render would both read `false`.
   const inFlight = useRef(false)
@@ -127,7 +128,12 @@ const keptErrorTitle = (titleKey: string, message: string | null) => {
   return message && message !== title ? title : undefined
 }
 
-function NewChannelDialog({ onClose, onCreate, onClosedError, presets }: {
+function NewChannelDialog({
+  onClose,
+  onCreate,
+  onClosedError,
+  presets,
+}: {
   onClose: () => void
   /** Resolves to the error text on failure, `null` on success. */
   onCreate: (topic: string, presetId: string) => Promise<string | null>
@@ -180,8 +186,16 @@ function NewChannelDialog({ onClose, onCreate, onClosedError, presets }: {
           <Btn onClick={onClose}>{i18nT('pages.channelPage.cancel')}</Btn>
           {/* `aria-disabled` while saving, not `disabled`: the click that started the
               save holds focus here, and a disabled button would drop it to <body>. */}
-          <Btn onClick={handleCreate} disabled={!topic.trim()} aria-disabled={save.saving} aria-busy={save.saving}
-            className="aria-disabled:opacity-30 aria-disabled:cursor-not-allowed" primary>{i18nT('pages.channelPage.create')}</Btn>
+          <Btn
+            onClick={handleCreate}
+            disabled={!topic.trim()}
+            aria-disabled={save.saving}
+            aria-busy={save.saving}
+            className="aria-disabled:opacity-30 aria-disabled:cursor-not-allowed"
+            primary
+          >
+            {i18nT('pages.channelPage.create')}
+          </Btn>
         </>
       }
     >
@@ -193,24 +207,48 @@ function NewChannelDialog({ onClose, onCreate, onClosedError, presets }: {
         className="mb-3"
         testId="new-channel-error"
       />
-      <label htmlFor="new-channel-topic" className="block text-[13px] font-medium text-muted mb-1">{i18nT('pages.channelPage.topic')}</label>
+      <label htmlFor="new-channel-topic" className="block text-[13px] font-medium text-muted mb-1">
+        {i18nT('pages.channelPage.topic')}
+      </label>
       {/* No composition tracking here: the IME-owned-Escape claim moved into
-        * Modal with the keyboard boundary, and Modal's document-tracked latch
-        * hears this input's composition events natively — a local latch would
-        * have no reader. */}
-      <Input ref={topicRef} id="new-channel-topic" aria-label={i18nT('pages.channelPage.topic')} value={topic} readOnly={save.saving} onChange={e => { if (!save.saving) setTopic(e.target.value) }}
+       * Modal with the keyboard boundary, and Modal's document-tracked latch
+       * hears this input's composition events natively — a local latch would
+       * have no reader. */}
+      <Input
+        ref={topicRef}
+        id="new-channel-topic"
+        aria-label={i18nT('pages.channelPage.topic')}
+        value={topic}
+        readOnly={save.saving}
+        onChange={(e) => {
+          if (!save.saving) setTopic(e.target.value)
+        }}
         className="w-full mb-4"
-        placeholder={i18nT('pages.channelPage.e_g_investigate_gamma_deployment_failure')} />
-      <span id="new-channel-preset-label" className="block text-[13px] font-medium text-muted mb-1">{i18nT('pages.channelPage.team_preset')}</span>
+        placeholder={i18nT('pages.channelPage.e_g_investigate_gamma_deployment_failure')}
+      />
+      <span id="new-channel-preset-label" className="block text-[13px] font-medium text-muted mb-1">
+        {i18nT('pages.channelPage.team_preset')}
+      </span>
       {/* The shared group, not a bare role="radiogroup": it gives each option its
           checked state and one Tab stop with arrow keys, so the picked preset is
           announced, not shown by colour alone. */}
       <RadioChipGroup ariaLabelledBy="new-channel-preset-label" className="space-y-1.5">
-        {presets.map(p => (
-          <Btn key={p.id} {...radioChip(preset === p.id)} onClick={() => { if (!save.saving) setPreset(p.id) }} aria-disabled={save.saving}
-            className={`w-full text-left px-3 py-2 !rounded-lg text-sm ${preset === p.id ? '!border-accent bg-accent/10 text-text-strong' : '!border-border text-muted hover:bg-bg-hover'}`}>
+        {presets.map((p) => (
+          <Btn
+            key={p.id}
+            {...radioChip(preset === p.id)}
+            onClick={() => {
+              if (!save.saving) setPreset(p.id)
+            }}
+            aria-disabled={save.saving}
+            className={`w-full text-left px-3 py-2 !rounded-lg text-sm ${preset === p.id ? '!border-accent bg-accent/10 text-text-strong' : '!border-border text-muted hover:bg-bg-hover'}`}
+          >
             <span className="font-medium">{presetLabel(p)}</span>
-            {p.agents.length > 0 && <span className="text-[13px] text-muted ml-2">({fmtList(p.agents.map(a => a.role))})</span>}
+            {p.agents.length > 0 && (
+              <span className="text-[13px] text-muted ml-2">
+                ({fmtList(p.agents.map((a) => a.role))})
+              </span>
+            )}
           </Btn>
         ))}
       </RadioChipGroup>
@@ -220,7 +258,7 @@ function NewChannelDialog({ onClose, onCreate, onClosedError, presets }: {
 
 // ── @Mention Input (Step 4) ──
 
-function MentionInput({
+export function MentionInput({
   agents,
   value,
   onChange,
@@ -261,6 +299,8 @@ function MentionInput({
   const active = agents.filter(
     (a) => a.state !== 'done' && a.state !== 'failed' && a.role.toLowerCase().includes(filter),
   )
+  // A roster read can shrink the list under the highlight, so read it clamped.
+  const current = Math.min(sel, active.length - 1)
 
   return (
     <div className="relative flex-1 min-w-0">
@@ -274,7 +314,7 @@ function MentionInput({
             <Btn
               key={a.id}
               onClick={() => pick(a)}
-              className={`w-full text-left px-3 py-1.5 text-sm !border-none flex items-center gap-2 ${i === sel ? '!bg-accent !text-accent-fg' : 'hover:bg-bg-hover'}`}
+              className={`w-full text-left px-3 py-1.5 text-sm !border-none flex items-center gap-2 ${i === current ? '!bg-accent !text-accent-fg' : 'hover:bg-bg-hover'}`}
             >
               <AgentBadge agent={a} index={i} />{' '}
               <Badge variant={STATE_BADGE[a.state]?.variant || 'warn'}>
@@ -297,12 +337,12 @@ function MentionInput({
           if (show && active.length > 0) {
             if (e.key === 'ArrowDown') {
               e.preventDefault()
-              setSel((s) => (s + 1) % active.length)
+              setSel((current + 1) % active.length)
             } else if (e.key === 'ArrowUp') {
               e.preventDefault()
-              setSel((s) => (s - 1 + active.length) % active.length)
+              setSel((current - 1 + active.length) % active.length)
             } else if (e.key === 'Enter') {
-              if (ime.claimEnter(e)) pick(active[sel])
+              if (ime.claimEnter(e)) pick(active[current])
             } else if (e.key === 'Escape') {
               ime.reset()
               setShow(false)
@@ -318,7 +358,11 @@ function MentionInput({
 
 // ── Add Agent Form ──
 
-function AddAgentForm({ onAdd, onCancel, onClosedError }: {
+function AddAgentForm({
+  onAdd,
+  onCancel,
+  onClosedError,
+}: {
   /** Resolves to the error text on failure, `null` on success. */
   onAdd: (role: string, task: string, agent: string) => Promise<string | null>
   onCancel: () => void
@@ -358,11 +402,35 @@ function AddAgentForm({ onAdd, onCancel, onClosedError }: {
         testId="add-agent-error"
       />
       <div>
-        <AgentSelector agents={agents} defaultAgent={defaultAgent} value={agent || defaultAgent} onChange={v => { if (!save.saving) setAgent(v) }} rosterFailure={rosterFailure} />
+        <AgentSelector
+          agents={agents}
+          defaultAgent={defaultAgent}
+          value={agent || defaultAgent}
+          onChange={(v) => {
+            if (!save.saving) setAgent(v)
+          }}
+          rosterFailure={rosterFailure}
+        />
       </div>
-      <Input value={role} readOnly={save.saving} onChange={e => { if (!save.saving) setRole(e.target.value) }} placeholder={i18nT('pages.channelPage.role_e_g_logs_agent')} aria-label={i18nT('pages.channelPage.role')} autoFocus
-        className="w-full text-[13px]" />
-      <Input value={task} readOnly={save.saving} onChange={e => { if (!save.saving) setTask(e.target.value) }} placeholder={i18nT('pages.channelPage.task_e_g_search_cloudwatch_logs')} aria-label={i18nT('pages.channelPage.task')}
+      <Input
+        value={role}
+        readOnly={save.saving}
+        onChange={(e) => {
+          if (!save.saving) setRole(e.target.value)
+        }}
+        placeholder={i18nT('pages.channelPage.role_e_g_logs_agent')}
+        aria-label={i18nT('pages.channelPage.role')}
+        autoFocus
+        className="w-full text-[13px]"
+      />
+      <Input
+        value={task}
+        readOnly={save.saving}
+        onChange={(e) => {
+          if (!save.saving) setTask(e.target.value)
+        }}
+        placeholder={i18nT('pages.channelPage.task_e_g_search_cloudwatch_logs')}
+        aria-label={i18nT('pages.channelPage.task')}
         className="w-full text-[13px]"
         {...ime.bindComposition()}
         onKeyDown={(e) => {
@@ -371,11 +439,20 @@ function AddAgentForm({ onAdd, onCancel, onClosedError }: {
           // suppress an implicit form submit where one is wanted.
           if (ime.isComposing(e)) return
           submit()
-        }} />
+        }}
+      />
       <div className="flex gap-1">
         {/* `aria-disabled` while saving, not `disabled`, so focus stays on the button. */}
-        <Btn onClick={submit} disabled={!role.trim()} aria-disabled={save.saving} aria-busy={save.saving}
-          primary className="flex-1 aria-disabled:opacity-30 aria-disabled:cursor-not-allowed">{i18nT('pages.channelPage.add')}</Btn>
+        <Btn
+          onClick={submit}
+          disabled={!role.trim()}
+          aria-disabled={save.saving}
+          aria-busy={save.saving}
+          primary
+          className="flex-1 aria-disabled:opacity-30 aria-disabled:cursor-not-allowed"
+        >
+          {i18nT('pages.channelPage.add')}
+        </Btn>
         <Btn onClick={onCancel}>{i18nT('pages.channelPage.cancel')}</Btn>
       </div>
     </div>
@@ -533,7 +610,7 @@ function AttachRequestCard({
   )
 }
 
-function ChannelListItem({
+export function ChannelListItem({
   ch,
   active,
   onClick,
@@ -552,7 +629,7 @@ function ChannelListItem({
     >
       <div className="text-sm font-medium truncate">{ch.topic}</div>
       <div className="flex items-center gap-2 mt-1 text-[13px] text-muted">
-        <span>{i18nT('pages.channelPage.agent_2', { count: ch.agents.length })}</span>
+        <span>{i18nT('pages.channelPage.agent_2', { count: liveCount(ch.agents) })}</span>
         {working > 0 && (
           <Badge variant="ok">
             <span className="inline-block w-2.5 h-2.5 rounded-full bg-[var(--ok)]" /> {working}{' '}
@@ -563,6 +640,16 @@ function ChannelListItem({
     </Btn>
   )
 }
+
+// A crew's rooms (`channel/CrewRooms.tsx`) are read through the same mapper.
+export { mapChannel }
+
+/** A dismissed seat stays listed as done; the server's reads keep a record of it too. */
+const markDeparted = (agents: ChannelAgent[], id: string): ChannelAgent[] =>
+  agents.map((a) =>
+    a.id === id ? { ...a, state: 'done', departed: true } : a,
+  )
+const liveCount = (agents: ChannelAgent[]) => agents.filter((a) => !a.departed).length
 
 // ── Main Page ──
 
@@ -579,16 +666,35 @@ export default function ChannelPage() {
   const [channels, setChannels] = useState<Channel[]>([])
   const [presets, setPresets] = useState<Preset[]>(FALLBACK_PRESETS)
   const [activeId, setActiveId] = useState<string | null>(null)
+  // A room on a connected crew, open in place of the local one (`CrewRooms`).
+  const [crewRoom, setCrewRoom] = useState<CrewRoomRef | null>(null)
+  // With the crews' rooms off (the preview, or an embedded pane), none is open.
+  const roomCrews = useRoomCrews()
+  const crewsShown = roomCrews.length > 0
+  // Open only while its crew still shows: the preview, or the switcher, can drop it.
+  const openCrewRoom = crewRoom && roomCrews.some((c) => c.id === crewRoom.crewId) ? crewRoom : null
+  const crewRoomKey = openCrewRoom ? openCrewRoom.crewId + '/' + openCrewRoom.roomId : ''
+  const crewRoomOpen = openCrewRoom !== null
   // The channel actually ON SCREEN, which is not always `activeId`: when `activeId` names a
   // channel that is gone, the render falls back to `channels[0]`. Compared against the
-  // RENDERED id because that is what decides whether a notice would be visible.
+  // RENDERED id because that is what decides whether a notice would be visible. None while a
+  // crew room holds the pane (`shownChannelId`).
   const renderedIdRef = useRef<string | null>(null)
   // `activeId` as of the last commit, for handlers that must tell a selection the user
   // made while they waited from the automatic fallback to `channels[0]`.
   const selectedIdRef = useRef<string | null>(null)
-  useEffect(() => { selectedIdRef.current = activeId }, [activeId])
+  useEffect(() => {
+    selectedIdRef.current = activeId
+  }, [activeId])
+  // Whether a crew room is open as of the last commit, for the same handlers.
+  const crewRoomOpenRef = useRef(false)
+  useEffect(() => {
+    crewRoomOpenRef.current = crewRoomOpen
+  }, [crewRoomOpen])
   const channelsRef = useRef<Channel[]>([])
-  useEffect(() => { channelsRef.current = channels }, [channels])
+  useEffect(() => {
+    channelsRef.current = channels
+  }, [channels])
   const isOffscreenClearResult = useCallback(
     (channelId: string) => channelId !== renderedIdRef.current,
     [],
@@ -600,6 +706,14 @@ export default function ChannelPage() {
   // 390px the transcript column measured 86px and the message paragraph inside
   // it 2px -- a column that cannot hold one character per line.
   const { isMobile, showList, showDetail, openDetail, closeDetail } = useListDetailView()
+  // A crew room that stopped showing is closed, and a narrow layout goes back
+  // to the list: its pane held the only Back. Cleared, it cannot come back.
+  useEffect(() => {
+    if (crewRoom && !openCrewRoom) {
+      setCrewRoom(null)
+      closeDetail()
+    }
+  }, [crewRoom, openCrewRoom, closeDetail])
   const [showAddAgent, setShowAddAgent] = useState(false)
   const [showAttachSession, setShowAttachSession] = useState(false)
   const [sessionOnlyPickerFor, setSessionOnlyPickerFor] = useState<string | null>(null)
@@ -609,7 +723,12 @@ export default function ChannelPage() {
   const [error, setError] = useState<ChannelPageError | null>(null)
   const errorNoticeRef = useRef<HTMLDivElement>(null)
   const clearDoneRef = useRef<HTMLParagraphElement>(null)
-  const [clearDone, setClearDone] = useState<{ channelId: string; roles?: string; agentId?: string; messagesDeleted?: boolean } | null>(null)
+  const [clearDone, setClearDone] = useState<{
+    channelId: string
+    roles?: string
+    agentId?: string
+    messagesDeleted?: boolean
+  } | null>(null)
   const [clearError, setClearError] = useState<
     (ChannelPageError & { channelId?: string; agentId?: string }) | null
   >(null)
@@ -633,52 +752,70 @@ export default function ChannelPage() {
   const failWithMessage = useCallback((titleKey: string, message: string) => {
     setError({ title: i18nT(titleKey), message })
   }, [])
-  const noteClearResult = useCallback((channelId: string, res: { cleared?: unknown } | null | undefined, scope: ClearScope = 'all', agentId?: string) => {
-    // An agent-scope clear resolves only THAT agent's failed attempt; another agent's
-    // failure, and a channel-wide one, are still unresolved and keep their notice.
-    setClearError(prev => {
-      if (!prev) return null
-      if (prev.channelId && prev.channelId !== channelId) return prev
-      if (scope === 'agent' && prev.agentId !== agentId) return prev
-      return null
-    })
-    // Silence reads the same as a click that did nothing, so a clean clear must say so --
-    // and an agent-scope clear must name what it cleared, or it reads as channel-wide.
-    // Guarded like the `setClearError` writer above: without it, a clear still in flight on
-    // channel A lands after the user has moved to B and cleared there, and A's late success
-    // overwrites B's just-rendered acknowledgment with one addressed to a channel that is
-    // not on screen -- so B's line and row mark silently vanish.
-    const done = res?.cleared
-    setClearDone(prev => isOffscreenClearResult(channelId) ? prev : (
-      scope === 'agent' && Array.isArray(done) && done.length > 0
-        // The agent's own id travels with the result so the row the user clicked can confirm
-        // in place. The page-top line alone put the outcome where the eye was not.
-        ? { channelId, roles: fmtList(done as string[]), agentId }
-        // All-scope is the ONLY case that also wipes the shared log (`ch.messages.clear()` in
-        // the server's scope=all branch), so it is the only one that may say so.
-        : { channelId, messagesDeleted: scope !== 'agent' }
-    ))
-  }, [isOffscreenClearResult])
-  const failClearContext = useCallback((channelId: string, err: unknown, agentId?: string) => {
-    const failed = i18nT('pages.channelPage.failed_to_clear_context')
-    // A request that FAILED stays true after the user navigates away, so it takes the page
-    // notice rather than being dropped unreported.
-    if (isOffscreenClearResult(channelId)) {
-      fail('pages.channelPage.failed_to_clear_context', err)
-      return
-    }
-    // The server's 404 body is a bare "not found", which tells the user neither what is gone
-    // nor that retrying cannot help.
-    const gone = err instanceof ApiError && err.status === 404
-      ? i18nT(agentId ? 'pages.channelPage.clear_context_agent_gone' : 'pages.channelPage.clear_context_channel_gone')
-      : undefined
-    setClearError({
-      title: failed,
-      message: gone ?? apiError(err, failed),
-      channelId,
-      agentId,
-    })
-  }, [fail, isOffscreenClearResult])
+  const noteClearResult = useCallback(
+    (
+      channelId: string,
+      res: { cleared?: unknown } | null | undefined,
+      scope: ClearScope = 'all',
+      agentId?: string,
+    ) => {
+      // An agent-scope clear resolves only THAT agent's failed attempt; another agent's
+      // failure, and a channel-wide one, are still unresolved and keep their notice.
+      setClearError((prev) => {
+        if (!prev) return null
+        if (prev.channelId && prev.channelId !== channelId) return prev
+        if (scope === 'agent' && prev.agentId !== agentId) return prev
+        return null
+      })
+      // Silence reads the same as a click that did nothing, so a clean clear must say so --
+      // and an agent-scope clear must name what it cleared, or it reads as channel-wide.
+      // Guarded like the `setClearError` writer above: without it, a clear still in flight on
+      // channel A lands after the user has moved to B and cleared there, and A's late success
+      // overwrites B's just-rendered acknowledgment with one addressed to a channel that is
+      // not on screen -- so B's line and row mark silently vanish.
+      const done = res?.cleared
+      setClearDone((prev) =>
+        isOffscreenClearResult(channelId)
+          ? prev
+          : scope === 'agent' && Array.isArray(done) && done.length > 0
+            ? // The agent's own id travels with the result so the row the user clicked can confirm
+              // in place. The page-top line alone put the outcome where the eye was not.
+              { channelId, roles: fmtList(done as string[]), agentId }
+            : // All-scope is the ONLY case that also wipes the shared log (`ch.messages.clear()` in
+              // the server's scope=all branch), so it is the only one that may say so.
+              { channelId, messagesDeleted: scope !== 'agent' },
+      )
+    },
+    [isOffscreenClearResult],
+  )
+  const failClearContext = useCallback(
+    (channelId: string, err: unknown, agentId?: string) => {
+      const failed = i18nT('pages.channelPage.failed_to_clear_context')
+      // A request that FAILED stays true after the user navigates away, so it takes the page
+      // notice rather than being dropped unreported.
+      if (isOffscreenClearResult(channelId)) {
+        fail('pages.channelPage.failed_to_clear_context', err)
+        return
+      }
+      // The server's 404 body is a bare "not found", which tells the user neither what is gone
+      // nor that retrying cannot help.
+      const gone =
+        err instanceof ApiError && err.status === 404
+          ? i18nT(
+              agentId
+                ? 'pages.channelPage.clear_context_agent_gone'
+                : 'pages.channelPage.clear_context_channel_gone',
+            )
+          : undefined
+      setClearError({
+        title: failed,
+        message: gone ?? apiError(err, failed),
+        channelId,
+        agentId,
+      })
+    },
+    [fail, isOffscreenClearResult],
+  )
 
   const [threadId, setThreadId] = useState<string | null>(null)
   // Which thread the unsent reply belongs to, so it is neither discarded on
@@ -688,11 +825,20 @@ export default function ChannelPage() {
   const [threadDrafts, setThreadDrafts] = useState<Record<string, string>>({})
   const messagesRef = useRef<HTMLDivElement>(null)
 
-  const channel = channels.find(c => c.id === activeId) || channels[0] || null
+  const channel = channels.find((c) => c.id === activeId) || channels[0] || null
+  // The local room on screen: none while a crew room holds the pane, so a local clear's result
+  // then lands as for a room the user moved off (the page notice on a failure, nothing on a
+  // success), and a notice already showing goes.
+  const shownChannelId = crewRoomOpen ? null : (channel?.id ?? null)
   // Mirrored into a ref because the clear-result callbacks are `[]`-dep and would otherwise
   // close over the channel rendered on first paint.
-  useEffect(() => { renderedIdRef.current = channel?.id ?? null }, [channel?.id])
-  const topLevelMessages = useMemo(() => channel?.messages.filter(m => !m.threadId) ?? [], [channel?.messages])
+  useEffect(() => {
+    renderedIdRef.current = shownChannelId
+  }, [shownChannelId])
+  const topLevelMessages = useMemo(
+    () => channel?.messages.filter((m) => !m.threadId) ?? [],
+    [channel?.messages],
+  )
 
   // Load channels on mount
   const reload = useCallback(async () => {
@@ -753,17 +899,21 @@ export default function ChannelPage() {
     return () => clearTimeout(t)
   }, [clearDone])
 
-  // Keyed on the RENDERED channel, not `activeId`: the two diverge whenever `activeId` names
-  // a channel that is gone (a local close, or another client's `channel_closed`), and `channel`
-  // falls back to `channels[0]`. Keyed on `activeId`, a failure against the channel actually on
-  // screen matched nothing and a destructive action failed with no notice anywhere -- the
-  // pre-diff `fail()` path always rendered one. Matches `clearDone` and `clearBusyHere`.
+  // Keyed on the RENDERED channel (`shownChannelId`, which is null while a crew room holds the
+  // pane, so a notice already showing goes when one opens), not `activeId`: the two diverge
+  // whenever `activeId` names a channel that is gone (a local close, or another client's
+  // `channel_closed`), and `channel` falls back to `channels[0]`. Keyed on `activeId`, a failure
+  // against the channel actually on screen matched nothing and a destructive action failed with
+  // no notice anywhere -- the pre-diff `fail()` path always rendered one. Matches `clearDone`
+  // and `clearBusyHere`.
   const shownClearError =
-    clearError && (!clearError.channelId || clearError.channelId === channel?.id) ? clearError : null
+    clearError && (!clearError.channelId || clearError.channelId === shownChannelId)
+      ? clearError
+      : null
 
   useEffect(() => {
-    setClearError(prev => (prev?.channelId && prev.channelId !== channel?.id ? null : prev))
-  }, [channel?.id])
+    setClearError((prev) => (prev?.channelId && prev.channelId !== shownChannelId ? null : prev))
+  }, [shownChannelId])
 
   useEffect(() => {
     if (!shownClearError) return
@@ -800,15 +950,22 @@ export default function ChannelPage() {
   // full replacement would drop older ones the page already shows. Only a
   // channel-wide context clear, which wipes the shared history, takes the
   // whole answer.
-  const reconcileChannel = useCallback(async (channelId: string, { agentsOnly = false } = {}) => {
-    try {
-      const res = await api.channelGet(channelId)
-      const fresh = mapChannel(res)
-      setChannels(prev => prev.map(c => c.id !== channelId ? c : agentsOnly ? { ...c, agents: fresh.agents } : fresh))
-    } catch (e) {
-      fail('pages.channelPage.failed_to_load_channel', e, { keepExisting: true })
-    }
-  }, [fail])
+  const reconcileChannel = useCallback(
+    async (channelId: string, { agentsOnly = false } = {}) => {
+      try {
+        const res = await api.channelGet(channelId)
+        const fresh = mapChannel(res)
+        setChannels((prev) =>
+          prev.map((c) =>
+            c.id !== channelId ? c : agentsOnly ? { ...c, agents: fresh.agents } : fresh,
+          ),
+        )
+      } catch (e) {
+        fail('pages.channelPage.failed_to_load_channel', e, { keepExisting: true })
+      }
+    },
+    [fail],
+  )
 
   // Channel WS events dispatched via existing useWebSocket in shell/appShell.tsx
   // Listen for custom events on window
@@ -820,13 +977,23 @@ export default function ChannelPage() {
         // The server bumps a thread parent's reply_count but broadcasts only the
         // reply, so the parent's "N replies" button is kept in step here. A message
         // already held (the channel read raced the event) is not counted twice.
-        setChannels(prev => prev.map(c => c.id !== data.channel_id || c.messages.some(m => m.id === msg.id) ? c : {
-          ...c,
-          messages: [
-            ...c.messages.map(m => msg.threadId && m.id === msg.threadId ? { ...m, replyCount: m.replyCount + 1 } : m),
-            msg,
-          ],
-        }))
+        setChannels((prev) =>
+          prev.map((c) =>
+            c.id !== data.channel_id || c.messages.some((m) => m.id === msg.id)
+              ? c
+              : {
+                  ...c,
+                  messages: [
+                    ...c.messages.map((m) =>
+                      msg.threadId && m.id === msg.threadId
+                        ? { ...m, replyCount: m.replyCount + 1 }
+                        : m,
+                    ),
+                    msg,
+                  ],
+                },
+          ),
+        )
       } else if (type === 'channel_agent_status') {
         setChannels((prev) =>
           prev.map((c) =>
@@ -856,12 +1023,18 @@ export default function ChannelPage() {
           ),
         )
       } else if (type === 'channel_agent_left') {
+        // A dismissed orchestrator's seat passes to another member, but only the
+        // departure is broadcast, so the successor's row is re-read.
+        const left = channelsRef.current
+          .find((c) => c.id === data.channel_id)
+          ?.agents.find((a) => a.id === data.agent_id)
+        if (left?.isCoordinator) reconcileChannel(data.channel_id, { agentsOnly: true })
         setChannels((prev) =>
           prev.map((c) =>
             c.id === data.channel_id
               ? {
                   ...c,
-                  agents: c.agents.filter((a) => a.id !== data.agent_id),
+                  agents: markDeparted(c.agents, data.agent_id),
                 }
               : c,
           ),
@@ -892,20 +1065,19 @@ export default function ChannelPage() {
   }, [reload, reconcileChannel])
 
   // Scroll the list itself: `scrollIntoView` would also scroll every scrollable
-  // ancestor, dragging the page past the composer.
+  // ancestor, dragging the page past the composer. It runs again when the list
+  // mounts after a crew room, which unmounts it.
   useEffect(() => {
     const el = messagesRef.current
     el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-  }, [channel?.messages.length, activeId])
+  }, [channel?.messages.length, activeId, crewRoomOpen])
 
   // Resolves true only when the post was accepted; callers keep the composer
   // text on false so a rejected send does not also drop the message.
   const sendMessage = async (text: string, tid?: string): Promise<boolean> => {
     if (!text.trim() || !channel) return false
     const msg = text.trim()
-    const mentionIds = channel.agents
-      .filter((a) => msg.toLowerCase().includes('@' + a.role.toLowerCase()))
-      .map((a) => a.id)
+    const mentionIds = resolveMentions(msg, channel.agents)
     setPostError(null)
     try {
       await api.channelPost(channel.id, msg, mentionIds.length ? mentionIds : undefined, tid)
@@ -948,11 +1120,12 @@ export default function ChannelPage() {
   const [clearBusyTargets, setClearBusyTargets] = useState<string[]>([])
   const runClear = useCallback(
     async (target: string, scope: ClearScope, agentId?: string) => {
-      setClearBusyTargets(prev => [...prev, target])
+      setClearBusyTargets((prev) => [...prev, target])
       try {
-        const r = scope === 'agent'
-          ? await api.channelClearContext(target, 'agent', agentId)
-          : await api.channelClearContext(target, 'all')
+        const r =
+          scope === 'agent'
+            ? await api.channelClearContext(target, 'agent', agentId)
+            : await api.channelClearContext(target, 'all')
         noteClearResult(target, r, scope, agentId)
         await reconcileChannel(target, { agentsOnly: scope === 'agent' })
         return r
@@ -962,7 +1135,7 @@ export default function ChannelPage() {
       } finally {
         // Removes ONE occurrence, not every match: two concurrent clears on the same channel
         // must each be counted, or the first to settle would clear the other's busy state.
-        setClearBusyTargets(prev => {
+        setClearBusyTargets((prev) => {
           const at = prev.indexOf(target)
           return at === -1 ? prev : [...prev.slice(0, at), ...prev.slice(at + 1)]
         })
@@ -981,8 +1154,8 @@ export default function ChannelPage() {
   // A per-agent confirm also pins its agent: a row that leaves mid-dialog withdraws it.
   const pendingClearRef = useRef<{ channelId: string; agentId?: string } | null>(null)
   const clearTargetLive = useCallback((cs: Channel[], channelId: string, agentId?: string) => {
-    const ch = cs.find(c => c.id === channelId)
-    return !!ch && (!agentId || ch.agents.some(a => a.id === agentId && a.state !== 'done'))
+    const ch = cs.find((c) => c.id === channelId)
+    return !!ch && (!agentId || ch.agents.some((a) => a.id === agentId && a.state !== 'done'))
   }, [])
   useEffect(() => {
     const target = pendingClearRef.current
@@ -992,32 +1165,40 @@ export default function ChannelPage() {
     }
   }, [channels, cancelConfirm, clearTargetLive])
 
-  const askClearAll = useCallback(async (target: string) => {
-    pendingClearRef.current = { channelId: target }
-    const ok = await askConfirm({
-      title: i18nT('pages.channelPage.clear_all_context'),
-      body: i18nT('pages.channelPage.this_will_reset_conversation_history_for_all_age'),
-      confirmLabel: i18nT('pages.channelPage.clear_context_and_delete_messages'),
-    })
-    pendingClearRef.current = null
-    // The answer arrives an arbitrary time later, so the target is re-checked rather than
-    // trusted: the channel can be gone by now, and clearing its successor was never asked for.
-    if (!ok || !channels.some(c => c.id === target)) return
-    await runClear(target, 'all')
-  }, [channels, askConfirm, runClear])
+  const askClearAll = useCallback(
+    async (target: string) => {
+      pendingClearRef.current = { channelId: target }
+      const ok = await askConfirm({
+        title: i18nT('pages.channelPage.clear_all_context'),
+        body: i18nT('pages.channelPage.this_will_reset_conversation_history_for_all_age'),
+        confirmLabel: i18nT('pages.channelPage.clear_context_and_delete_messages'),
+      })
+      pendingClearRef.current = null
+      // The answer arrives an arbitrary time later, so the target is re-checked rather than
+      // trusted: the channel can be gone by now, and clearing its successor was never asked for.
+      if (!ok || !channels.some((c) => c.id === target)) return
+      await runClear(target, 'all')
+    },
+    [channels, askConfirm, runClear],
+  )
 
-  const askClearAgent = useCallback(async (channelId: string, agent: ChannelAgent, begin: () => void) => {
-    pendingClearRef.current = { channelId, agentId: agent.id }
-    const ok = await askConfirm({
-      title: i18nT('pages.channelPage.clear_context'),
-      body: i18nT('pages.channelPage.reset_role_s_llm_session_the_channel_s_shared_me', { role: agent.role }),
-      confirmLabel: i18nT('pages.channelPage.clear_context'),
-    })
-    pendingClearRef.current = null
-    if (!ok || !clearTargetLive(channels, channelId, agent.id)) return
-    begin()
-    await runClear(channelId, 'agent', agent.id)
-  }, [channels, askConfirm, runClear, clearTargetLive])
+  const askClearAgent = useCallback(
+    async (channelId: string, agent: ChannelAgent, begin: () => void) => {
+      pendingClearRef.current = { channelId, agentId: agent.id }
+      const ok = await askConfirm({
+        title: i18nT('pages.channelPage.clear_context'),
+        body: i18nT('pages.channelPage.reset_role_s_llm_session_the_channel_s_shared_me', {
+          role: agent.role,
+        }),
+        confirmLabel: i18nT('pages.channelPage.clear_context'),
+      })
+      pendingClearRef.current = null
+      if (!ok || !clearTargetLive(channels, channelId, agent.id)) return
+      begin()
+      await runClear(channelId, 'agent', agent.id)
+    },
+    [channels, askConfirm, runClear, clearTargetLive],
+  )
 
   // Optimistic, but a refusal reconciles the row from the server: a notice that
   // says "Failed to dismiss agent" beside a row that shows it dismissed would
@@ -1033,13 +1214,14 @@ export default function ChannelPage() {
             ? c
             : {
                 ...c,
-                agents: c.agents.filter((a) => a.id !== agentId),
+                agents: markDeparted(c.agents, agentId),
               },
         ),
       )
     } catch (e) {
       // The server remains the source of truth; the member is retained and the
       // refusal is named rather than passing for a completed dismissal.
+      await reconcileChannel(channel.id, { agentsOnly: true })
       fail('pages.channelPage.failed_to_dismiss_agent', e)
     }
   }
@@ -1054,13 +1236,21 @@ export default function ChannelPage() {
     }
   }
 
-  if (loading) return <>{confirmDialog}<div className="flex items-center justify-center h-full text-muted">{i18nT('pages.channelPage.loading_channels')}</div></>
+  if (loading)
+    return (
+      <>
+        {confirmDialog}
+        <div className="flex items-center justify-center h-full text-muted">
+          {i18nT('pages.channelPage.loading_channels')}
+        </div>
+      </>
+    )
 
   // The dialog stays open until the create lands (it then closes itself):
   // closing it first unmounted the typed topic and preset, so a refused create
   // threw them away.
   const handleCreateChannel = async (topic: string, presetId: string): Promise<string | null> => {
-    const tmpl = presets.find(p => p.id === presetId) || presets[0]
+    const tmpl = presets.find((p) => p.id === presetId) || presets[0]
     const sessionOnly = tmpl?.agents.length === 0
     try {
       const res = await api.channelCreate(
@@ -1075,6 +1265,8 @@ export default function ChannelPage() {
       if (res.channel) {
         const ch = mapChannel(res.channel)
         setChannels((prev) => (prev.some((c) => c.id === ch.id) ? prev : [ch, ...prev]))
+        // An open crew room would otherwise keep the pane and hide the new room.
+        setCrewRoom(null)
         setActiveId(res.channel.id)
         openDetail()
         if (sessionOnly) {
@@ -1107,23 +1299,29 @@ export default function ChannelPage() {
           className="mb-2"
           testId="channel-error"
         />
-      {/* No hand-off: the unsent message text (`input`) and thread replies (`threadDrafts`) */}
-      <div ref={errorNoticeRef}>
-        <ErrorNotice
-          title={shownClearError && shownClearError.message !== shownClearError.title ? shownClearError.title : undefined}
-          message={shownClearError?.message}
-          onDismiss={() => setClearError(null)}
-          className="mb-2"
-          testId="clear-context-error"
-        />
-      </div>
+        {/* No hand-off: the unsent message text (`input`) and thread replies (`threadDrafts`) */}
+        <div ref={errorNoticeRef}>
+          <ErrorNotice
+            title={
+              shownClearError && shownClearError.message !== shownClearError.title
+                ? shownClearError.title
+                : undefined
+            }
+            message={shownClearError?.message}
+            onDismiss={() => setClearError(null)}
+            className="mb-2"
+            testId="clear-context-error"
+          />
+        </div>
         <div className={`flex flex-1 min-h-0 relative ${isMobile ? '-mx-4 -mb-8' : ''}`}>
           {showNew && (
             <NewChannelDialog
               onClose={() => setShowNew(false)}
               presets={presets}
               onCreate={handleCreateChannel}
-              onClosedError={message => failWithMessage('pages.channelPage.failed_to_create_channel', message)}
+              onClosedError={(message) =>
+                failWithMessage('pages.channelPage.failed_to_create_channel', message)
+              }
             />
           )}
 
@@ -1131,7 +1329,7 @@ export default function ChannelPage() {
           <div
             className={`flex flex-col ${showList ? '' : 'hidden'} ${isMobile ? 'w-full' : 'w-64 shrink-0 border-r border-border'}`}
           >
-            <div className="px-3 py-3 border-b border-border flex items-center justify-between">
+            <div className="pl-rail-offset-3 pr-rail-offset-3 py-3 border-b border-border flex items-center justify-between">
               <span className="text-sm font-semibold text-text-strong">
                 {i18nT('pages.channelPage.channels')}
               </span>
@@ -1149,58 +1347,79 @@ export default function ChannelPage() {
               {channels.length === 0 && !listFailed && (
                 <EmptyState
                   icon={<MessageSquare className="lucide-inline" />}
-                  title={i18nT('pages.channelPage.no_channels_yet')}
+                  title={i18nT(
+                    crewsShown
+                      ? 'pages.channelPage.no_channels_on_this_computer'
+                      : 'pages.channelPage.no_channels_yet',
+                  )}
                 />
               )}
               {channels.map((ch) => (
                 <ChannelListItem
                   key={ch.id}
                   ch={ch}
-                  active={ch.id === activeId}
+                  active={!openCrewRoom && ch.id === activeId}
                   onClick={() => {
+                    setCrewRoom(null)
                     setActiveId(ch.id)
                     openDetail()
                   }}
                 />
               ))}
+              <CrewRoomSections
+                open={openCrewRoom}
+                onOpen={(room) => {
+                  setCrewRoom(room)
+                  openDetail()
+                }}
+              />
             </div>
             {/* Above the channel layout this line displaced the header itself,
                 so every success dropped the controls by its own height. */}
-
           </div>
 
           {/* Channel content */}
-          {channel ? (
+          {openCrewRoom ? (
+            <CrewRoomPane
+              key={crewRoomKey}
+              room={openCrewRoom}
+              shown={showDetail}
+              isMobile={isMobile}
+              onBack={closeDetail}
+            />
+          ) : channel ? (
             <div className={`flex-1 flex-col min-w-0 ${showDetail ? 'flex' : 'hidden'}`}>
-            {clearDone && channel.id === clearDone.channelId && (
-              <p
-                ref={clearDoneRef}
-                role="status"
-                className={
-                  clearDone.messagesDeleted
-                    ? 'basis-full flex items-center gap-1.5 text-[13px] text-text-strong font-medium'
-                    : 'basis-full text-[12px] text-muted'
-                }
-                data-testid="clear-context-done"
-              >
-                {clearDone.roles
-                  ? i18nT('pages.channelPage.clear_context_cleared_roles', { roles: clearDone.roles })
-                  : clearDone.messagesDeleted
-                    ? i18nT('pages.channelPage.clear_context_done_messages_deleted')
-                    : i18nT('pages.channelPage.clear_context_done')}
-                {clearDone.messagesDeleted && (
-                  <Btn
-                    onClick={() => setClearDone(null)}
-                    aria-label={i18nT('pages.channelPage.dismiss')}
-                    title={i18nT('pages.channelPage.dismiss')}
-                    data-testid="clear-context-done-dismiss"
-                  >
-                    <X className="lucide-inline" />
-                  </Btn>
-                )}
-              </p>
-            )}
-              <div className="border-b border-border px-4 py-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              {clearDone && channel.id === clearDone.channelId && (
+                <p
+                  ref={clearDoneRef}
+                  role="status"
+                  className={
+                    clearDone.messagesDeleted
+                      ? 'basis-full flex items-center gap-1.5 text-[13px] text-text-strong font-medium'
+                      : 'basis-full text-[12px] text-muted'
+                  }
+                  data-testid="clear-context-done"
+                >
+                  {clearDone.roles
+                    ? i18nT('pages.channelPage.clear_context_cleared_roles', {
+                        roles: clearDone.roles,
+                      })
+                    : clearDone.messagesDeleted
+                      ? i18nT('pages.channelPage.clear_context_done_messages_deleted')
+                      : i18nT('pages.channelPage.clear_context_done')}
+                  {clearDone.messagesDeleted && (
+                    <Btn
+                      onClick={() => setClearDone(null)}
+                      aria-label={i18nT('pages.channelPage.dismiss')}
+                      title={i18nT('pages.channelPage.dismiss')}
+                      data-testid="clear-context-done-dismiss"
+                    >
+                      <X className="lucide-inline" />
+                    </Btn>
+                  )}
+                </p>
+              )}
+              <div className="border-b border-border pl-rail-offset-4 pr-rail-offset-4 py-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                 <div className="flex flex-1 items-center gap-1 min-w-0 basis-full sm:basis-auto">
                   {isMobile && (
                     <ListDetailBack
@@ -1212,7 +1431,7 @@ export default function ChannelPage() {
                     {channel.topic}
                   </h2>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full shrink-0">
                   <Btn
                     onClick={() => {
                       setShowAgents((v) => !v)
@@ -1221,32 +1440,53 @@ export default function ChannelPage() {
                   >
                     <Users className="lucide-inline" />{' '}
                     {i18nT('pages.channelPage.agent_2', {
-                      count: channel.agents.length,
+                      count: liveCount(channel.agents),
                     })}
                     {channel.agents.some(
                       (a) => a.state === 'working' || a.state === 'tool_running',
-                    ) && <Badge variant="ok"><Circle className="lucide-inline scale-75" fill="currentColor" strokeWidth={0} aria-label={i18nT('pages.channelPage.state_working')} /></Badge>}
+                    ) && (
+                      <Badge variant="ok">
+                        <Circle
+                          className="lucide-inline scale-75"
+                          fill="currentColor"
+                          strokeWidth={0}
+                          aria-label={i18nT('pages.channelPage.state_working')}
+                        />
+                      </Badge>
+                    )}
                   </Btn>
-              {/* `aria-disabled` plus an early return, NOT `disabled`: the dialog's focus trap
+                  {/* `aria-disabled` plus an early return, NOT `disabled`: the dialog's focus trap
                   restores focus to this button on unmount, and its FOCUSABLE selector excludes
                   `button:not([disabled])`. Closing the modal commits the close and the busy flip
                   together, so a truly disabled button made that restore a silent no-op and left a
                   keyboard user on `<body>`. `aria-disabled` announces the same state while
                   keeping the element focusable. */}
-              <Btn onClick={() => { if (clearBusyHere) return; void askClearAll(channel.id) }}
-                className="aria-disabled:opacity-30 aria-disabled:cursor-not-allowed aria-disabled:hover:border-border aria-disabled:hover:bg-transparent"
-                aria-disabled={clearBusyHere} aria-busy={clearBusyHere} title={i18nT('pages.channelPage.clear_all_context')}>
-                {clearBusyHere
-                  ? <Loader2 className="lucide-inline animate-spin" aria-hidden="true" />
-                  : <RotateCcw className="lucide-inline" />} {i18nT('pages.channelPage.clear_context_2')}
-              </Btn>
+                  <Btn
+                    onClick={() => {
+                      if (clearBusyHere) return
+                      void askClearAll(channel.id)
+                    }}
+                    className="aria-disabled:opacity-30 aria-disabled:cursor-not-allowed aria-disabled:hover:border-border aria-disabled:hover:bg-transparent"
+                    aria-disabled={clearBusyHere}
+                    aria-busy={clearBusyHere}
+                    title={i18nT('pages.channelPage.clear_all_context')}
+                  >
+                    {clearBusyHere ? (
+                      <Loader2 className="lucide-inline animate-spin" aria-hidden="true" />
+                    ) : (
+                      <RotateCcw className="lucide-inline" />
+                    )}{' '}
+                    {i18nT('pages.channelPage.clear_context_2')}
+                  </Btn>
                   <Btn
                     onClick={async () => {
                       if (confirmOpen) return
                       const channelId = channel.id
                       const ok = await askConfirm({
                         title: i18nT('pages.channelPage.close_channel'),
-                        body: i18nT('pages.channelPage.close_this_channel_all_agents_will_be_dismissed'),
+                        body: i18nT(
+                          'pages.channelPage.close_this_channel_all_agents_will_be_dismissed',
+                        ),
                         confirmLabel: i18nT('pages.channelPage.close'),
                       })
                       if (!ok) return
@@ -1260,10 +1500,16 @@ export default function ChannelPage() {
                         return
                       }
                       setChannels((prev) => prev.filter((c) => c.id !== channelId))
-                      setActiveId(current => current === channelId ? null : current)
+                      setActiveId((current) => (current === channelId ? null : current))
                       const selected = selectedIdRef.current
                       // The confirmation can outlive the selection it opened on.
-                      if (selected === null || selected === channelId || !channelsRef.current.some(c => c.id === selected)) closeDetail()
+                      if (
+                        !crewRoomOpenRef.current &&
+                        (selected === null ||
+                          selected === channelId ||
+                          !channelsRef.current.some((c) => c.id === selected))
+                      )
+                        closeDetail()
                     }}
                     danger
                     title={i18nT('pages.channelPage.close_channel')}
@@ -1283,7 +1529,7 @@ export default function ChannelPage() {
                       icon={<Zap className="lucide-inline" />}
                       title={i18nT('pages.channelPage.setting_up_channel')}
                       subtitle={i18nT('pages.channelPage.agent_joining', {
-                        count: channel.agents.length,
+                        count: liveCount(channel.agents),
                       })}
                     />
                   )}
@@ -1310,7 +1556,15 @@ export default function ChannelPage() {
                         className="flex items-center gap-2 px-3 py-1.5 text-[13px] text-muted animate-pulse"
                       >
                         <Badge variant="ok">
-                          {a.state === 'tool_running' ? <Wrench className="lucide-inline" /> : <Circle className="lucide-inline scale-75" fill="currentColor" strokeWidth={0} />}
+                          {a.state === 'tool_running' ? (
+                            <Wrench className="lucide-inline" />
+                          ) : (
+                            <Circle
+                              className="lucide-inline scale-75"
+                              fill="currentColor"
+                              strokeWidth={0}
+                            />
+                          )}
                         </Badge>{' '}
                         <span className="font-medium">{a.role}</span>{' '}
                         {a.state === 'tool_running'
@@ -1407,7 +1661,11 @@ export default function ChannelPage() {
                                     {a.state === 'tool_running' ? (
                                       <Wrench className="lucide-inline" />
                                     ) : (
-                                      <Circle className="lucide-inline scale-75" fill="currentColor" strokeWidth={0} />
+                                      <Circle
+                                        className="lucide-inline scale-75"
+                                        fill="currentColor"
+                                        strokeWidth={0}
+                                      />
                                     )}
                                   </Badge>{' '}
                                   <span className="font-medium">{a.role}</span>{' '}
@@ -1481,8 +1739,10 @@ export default function ChannelPage() {
                                 )
                               }
                             }}
-                            justCleared={clearDone?.channelId === channel.id && clearDone.agentId === agent.id}
-                            onClearContext={begin => askClearAgent(channel.id, agent, begin)}
+                            justCleared={
+                              clearDone?.channelId === channel.id && clearDone.agentId === agent.id
+                            }
+                            onClearContext={(begin) => askClearAgent(channel.id, agent, begin)}
                           />
                         ))}
                       </div>
@@ -1490,7 +1750,9 @@ export default function ChannelPage() {
                         {showAddAgent ? (
                           <AddAgentForm
                             onCancel={() => setShowAddAgent(false)}
-                            onClosedError={message => failWithMessage('pages.channelPage.failed_to_add_agent', message)}
+                            onClosedError={(message) =>
+                              failWithMessage('pages.channelPage.failed_to_add_agent', message)
+                            }
                             onAdd={async (role, task, agent) => {
                               try {
                                 await api.channelAddAgent(channel.id, {
@@ -1566,9 +1828,7 @@ export default function ChannelPage() {
                   <AttachRequestCard
                     key={req.id}
                     request={req}
-                    coordinator={
-                      channel.agents.find((a) => a.id === req.requestedBy)?.role ?? ''
-                    }
+                    coordinator={channel.agents.find((a) => a.id === req.requestedBy)?.role ?? ''}
                     onResolve={async (action) => {
                       try {
                         await api.channelResolveAttachRequest(channel.id, req.id, action)
@@ -1605,7 +1865,11 @@ export default function ChannelPage() {
               {!listFailed && (
                 <EmptyState
                   icon={<Users className="lucide-inline" />}
-                  title={i18nT('pages.channelPage.create_a_channel_to_get_started')}
+                  title={i18nT(
+                    crewsShown
+                      ? 'pages.channelPage.open_a_channel_from_the_list_or_create_one'
+                      : 'pages.channelPage.create_a_channel_to_get_started',
+                  )}
                 />
               )}
             </div>

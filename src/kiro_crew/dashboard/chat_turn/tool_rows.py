@@ -45,7 +45,6 @@ if TYPE_CHECKING:
         sel,
         session_directive,
     )
-    from kiro_crew.dashboard.chat_turn.decisions_hooks import _schedule_tool_risk_badge
     from kiro_crew.dashboard.chat_turn.deny_chokepoints import _redact_display_text
     from kiro_crew.dashboard.chat_turn.file_change_shapes import _client_cwd, _snapshot_tool_writes
     from kiro_crew.dashboard.chat_turn.file_changes import (
@@ -682,20 +681,9 @@ async def _on_tool_call(turn: _ChatTurn, event) -> None:
         # The turn's changed-files card records this write, so the
         # dashboard may fold the row's diff card (rfc-fold-recorded-edit-cards).
         _tool_row_meta = {**(_tool_row_meta or {}), FILE_CHANGE_RECORDED_META: True}
-    _call_row = slot.append(
+    slot.append(
         "tool", tool_row("call", str(_tool_payload["tool"])), "msg msg-tool", meta=_tool_row_meta
     )
-    # The risk badge is decided in a task and stamped on this row when it
-    # lands, so the turn reads the call's permission request now. Started
-    # only for a session that auto-approves, which no session does by
-    # default.
-    if event.tool_input:
-        _schedule_tool_risk_badge(turn, event, _call_row, calls_this_turn=_turn_tool_calls)
-    elif event.tool_call_id and len(turn._risk_deferred_tcids) < _MAX_TCID_SOURCES:
-        # Empty rawInput on the initial event (claude-agent-acp): a risk
-        # question about "" is a wasted call and a guaranteed ``safe``.
-        # Ask once the ``tool_call_update`` supplies the arguments.
-        turn._risk_deferred_tcids.add(event.tool_call_id)
     _note_turn_tool_rows(turn)
     _sel_title = _redact_display_text(event.title)
     sel().log_tool_invocation(
@@ -1080,12 +1068,6 @@ async def _on_tool_call_update(turn: _ChatTurn, event) -> None:
         _meta_patch: dict[str, Any] = {}
         if _input_upd:
             _meta_patch["input"] = _input_upd
-        _defer_risk_upd = False
-        if _input_upd and _tcid_upd in turn._risk_deferred_tcids:
-            # The deferred tool.risk annotation, now that the arguments exist.
-            # Scheduled onto the matching row below so it stays off the turn path.
-            turn._risk_deferred_tcids.discard(_tcid_upd)
-            _defer_risk_upd = True
         # A refinement is the only event carrying the purpose when the
         # initial tool_call streamed an empty rawInput, so the patch has
         # to reach the PERSISTED meta too: _tool_meta() wrote "" there,
@@ -1114,8 +1096,6 @@ async def _on_tool_call_update(turn: _ChatTurn, event) -> None:
             if _meta_patch:
                 m_meta = m.setdefault("meta", {})
                 m_meta.update(_meta_patch)
-            if _defer_risk_upd:
-                _schedule_tool_risk_badge(turn, event, m, calls_this_turn=turn._turn_tool_calls)
             _patched = True
             break
         if _patched:

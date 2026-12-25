@@ -132,7 +132,7 @@ class AcpClient:
         """Report the negotiated image capability, or unknown after a model switch."""
         if self._prompt_capability_stale:
             return None
-        return self._prompt_capabilities.get("image") is True
+        return self._agent_accepts_image
 
     def note_model_changed(self) -> None:
         """Invalidate capabilities negotiated for the previous live model."""
@@ -388,7 +388,6 @@ class AcpClient:
         # over-strict, while a None substituted there would short-circuit the
         # re-check on any path that reached it. None = no spawn yet.
         self._derived_spec_snapshot: DerivedSpecSnapshot | None = None
-        self._prompt_capabilities: dict[str, Any] = {}
         self._prompt_capability_stale = False
         # The mirror's CLIENT OBLIGATION from the same spec parse as the array
         # (``SessionProjection.denied_tools``): ``(server, tool)`` pairs the spec
@@ -607,6 +606,11 @@ class AcpClient:
         #: (``mcp_prune.spec_dropped_servers``). Recorded as failed on every
         #: attempt's report, beside the pruned ones.
         self._mcp_spec_dropped: tuple[PrunedServer, ...] = ()
+        #: Servers a launch harness left out of its launch file, with why
+        #: (Strands on Windows: ``strands.windows_mcp_split``). Set by each launch and
+        #: read, not consumed, by every attempt's report, so a load that falls back
+        #: to new still names them.
+        self._mcp_launch_left_out: tuple[PrunedServer, ...] = ()
         #: The MCP array a harness was given at LAUNCH rather than on the wire, or
         #: ``None`` when the wire array is the whole set. Strands' Python-project
         #: mode refuses a non-empty ``session/new`` array, so its servers ride the
@@ -1661,6 +1665,7 @@ class AcpClient:
     cancel_session = _client_turn_control.cancel_session
     _audit_cancelled_approvals = _client_turn_control._audit_cancelled_approvals
     steer = _client_turn_control.steer
+    forget_refused_steer = _client_turn_control.forget_refused_steer
     _steering_request_ready = _client_turn_control._steering_request_ready
     _steering_waiters = _client_turn_control._steering_waiters
     _steering_request_texts = _client_turn_control._steering_request_texts
@@ -1707,12 +1712,12 @@ class AcpClient:
     # has not answered: the answer to a steer sent then would not be read until
     # the approval is, past the steer's own wait.
     _parked_on_permission: bool = False
-    # (turn request id, ``<user_message>``-wrapped text) for each steer accepted
-    # into the running turn and not yet released by its terminal.
-    _steers_accepted: list[tuple[int, str]]
-    # (turn request id, text) for each steer that arrived while a tool call of
-    # the running turn was open, oldest first, until it is sent.
-    _steers_held: list[tuple[int, str]]
+    # ``<user_message>``-wrapped text of each steer accepted into the running turn
+    # and not yet reported consumed or released by its terminal.
+    _steers_accepted: list[str]
+    # (turn request id, text, origin) for each steer that arrived while a tool call
+    # of the running turn was open, oldest first, until it is sent.
+    _steers_held: list[tuple[int, str, str]]
     # Monotonic stamp of when ``_steers_held`` last went from empty to holding one
     # steer; read only for the seconds the steer log lines report.
     _steers_held_since: float = 0.0
@@ -1753,7 +1758,9 @@ class AcpClient:
         """
         unresolved = getattr(self, "_held_steers_unanswered", ())
         buffered = {
-            text for _, text in getattr(self, "_steers_held", None) or () if text not in unresolved
+            text
+            for _, text, _ in getattr(self, "_steers_held", None) or ()
+            if text not in unresolved
         }
         return frozenset(buffered | getattr(self, "_held_steers_unsent", set()))
 

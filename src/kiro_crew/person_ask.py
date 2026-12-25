@@ -1,4 +1,4 @@
-"""The calls only a person may approve, whatever approval mode is on.
+"""The calls no rule may approve on its own, and which of them an approval mode answers.
 
 Five sources, asked together so a caller has one question to ask:
 
@@ -15,12 +15,14 @@ Every place that can answer a permission request without a person asks this
 module beside the held Bot limits (``mate_held_rules.held_for``). A call named
 here takes the held path there: no rung approves it on its own, a surface with
 no approver refuses it, and its waiting card carries the person-only mark, so a
-Trust or YOLO grant's sweep of waiting cards leaves it open. A plan handoff is
-the exception there: every approval mode (a YOLO, an ``auto`` mode, a Trust
-whoever set it) and the Trust and YOLO sweeps answer it
-as they answer any other request (:func:`held_past_trust`), while a rule that is no
-mode (a hook rule, a grant, a source's or a spawn rule, a default approval) leaves
-it to a person and a surface with no approver refuses it.
+Trust or YOLO grant's sweep of waiting cards leaves it open. A plan handoff and a first
+use of the AWS access tool are the exceptions there: every approval mode (a YOLO, an
+``auto`` mode, a Trust whoever set it) and the Trust and YOLO sweeps answer them
+as they answer any other request (:func:`held_past_trust`), in every kind of session.
+In a messaging conversation a first AWS use takes the owner's own Trust or YOLO, never
+the default ``auto`` or a sender's Trust (``messaging.person_holds``). A rule that is no
+mode (a hook rule, a grant, a source's or a spawn rule, a default approval) leaves them
+to a person, and a surface with no approver refuses them.
 
 :func:`needs_person` and :func:`held_phrases` are coroutines because the AWS
 source resolves an identity for the card, off the event loop, the first time it
@@ -46,6 +48,7 @@ _CLAUDE_REPL_NOTICE = "Review this JavaScript before allowing it to run."
 def is_claude_repl(event: Any) -> bool:
     return getattr(event, "harness_tool_id", "") == "claude#REPL"
 
+
 #: What :func:`needs_person` answers for a plan handoff, which is also its audit reason.
 PLAN_TERM = "kas_plan_handoff"
 
@@ -61,12 +64,15 @@ def plan_handoff(event: Any) -> str:
     return PLAN_TERM if needs_a_person(event) else ""
 
 
-async def needs_person(event: Any, *, soft_confirm: bool = False) -> str:
+async def needs_person(
+    event: Any, *, soft_confirm: bool = False, allowed: frozenset[str] = frozenset()
+) -> str:
     """Why a person must approve *event* (Code Mode REPL, the web term,
     :data:`PLAN_TERM`, the AWS or the soft-confirm term), or ``""``.
 
     One term per request: the first source that holds the call names it, so one
-    card asks once.
+    card asks once. *allowed* are the cloud services whose dangerous commands the
+    session already allows (``session_approvals.cloud_services``).
     """
     if is_claude_repl(event):
         return CLAUDE_REPL
@@ -74,11 +80,13 @@ async def needs_person(event: Any, *, soft_confirm: bool = False) -> str:
         web_ask_rule.needs_person(event)
         or plan_handoff(event)
         or await aws_hold.first_use(event)
-        or (await _soft.held(event) if soft_confirm else "")
+        or (await _soft.held(event, allowed) if soft_confirm else "")
     )
 
 
-async def held_phrases(event: Any, *, soft_confirm: bool = False) -> list[str]:
+async def held_phrases(
+    event: Any, *, soft_confirm: bool = False, allowed: frozenset[str] = frozenset()
+) -> list[str]:
     """*event*'s :func:`needs_person` answer as held limits; ``[]`` when nobody must approve."""
     if is_claude_repl(event):
         return [_CLAUDE_REPL_NOTICE]
@@ -87,7 +95,7 @@ async def held_phrases(event: Any, *, soft_confirm: bool = False) -> list[str]:
         phrases = [*phrases, PLAN_HELD_PHRASE]
     if await aws_hold.first_use(event):
         phrases = [*phrases, aws_hold.HELD_PHRASE]
-    elif soft_confirm and await _soft.held(event):
+    elif soft_confirm and await _soft.held(event, allowed):
         phrases = [*phrases, _soft.HELD_PHRASE]
     return phrases
 
@@ -96,23 +104,40 @@ def held_past_trust(phrases: list[str]) -> list[str]:
     """The *phrases* (:func:`held_phrases`, or the limits an approver reads inside
     ``mate_held_rules.held_call``) an approval mode still leaves to a person.
 
-    Every phrase but a plan handoff's: under YOLO, Trust or an ``auto`` mode a plan
-    goes ahead like any other request, as on the dashboard chat path. A hook rule, a
-    grant or a default approval still leaves a plan to a person.
+    Every phrase but a plan handoff's and a first AWS use's: under YOLO, Trust or an
+    ``auto`` mode both go ahead like any other request, as on the dashboard chat path. A
+    hook rule, a grant or a default approval still leaves them to a person.
     """
-    return [phrase for phrase in phrases if phrase != PLAN_HELD_PHRASE]
+    return [phrase for phrase in phrases if phrase not in (PLAN_HELD_PHRASE, aws_hold.HELD_PHRASE)]
 
 
-def term_past_trust(term: str) -> str:
-    """*term* (:func:`needs_person`), or ``""`` for a plan handoff.
+def only_limits(phrases: list[str]) -> list[str]:
+    """The held Bot limits and guard holds of *phrases*, without :func:`held_phrases`'s
+    own that a mode answers or the request itself names again."""
+    return [p for p in held_past_trust(phrases) if p != _soft.HELD_PHRASE]
 
-    The dashboard chat holds no plan handoff: it takes the path of any other request.
+
+def answered_by_mode(event: Any, mode: str) -> None:
+    """Record that approval *mode* (``yolo``, ``trust``) answers *event*, for the sources
+    whose record names who said yes (the AWS access tool's)."""
+    aws_hold.answered_by(event, mode)
+
+
+def term_past_mode(term: str, mode: str) -> str:
+    """*term* (:func:`needs_person`) as a dashboard chat holds it under *mode*
+    (``yolo``, ``trust`` or ``""``).
+
+    It holds no plan handoff, which takes the path of any other request, and no first
+    AWS use while a mode answers.
     """
-    return "" if term == PLAN_TERM else term
+    return "" if term == PLAN_TERM or (mode and term == aws_hold.TERM) else term
 
 
 def card_notice(term: str) -> str:
-    """The line the approval card shows for a request :func:`needs_person` named."""
+    """The chat line beside the approval card of a request :func:`needs_person` named.
+
+    None for a dangerous cloud command: its card says it, and what a yes covers.
+    """
     if term == CLAUDE_REPL:
         return _CLAUDE_REPL_NOTICE
     if term == aws_hold.TERM:
@@ -120,7 +145,7 @@ def card_notice(term: str) -> str:
     if term == PLAN_TERM:
         return f"Auto-approve not applied: {PLAN_HELD_PHRASE}, which a person approves."
     if term == _soft.TERM:
-        return _soft.CARD_NOTICE
+        return ""
     return web_ask_rule.card_notice(term)
 
 
@@ -150,9 +175,11 @@ def aws_card_mark(term: str) -> dict[str, str]:
     return {"aws_first_use": "1"} if term == aws_hold.TERM else {}
 
 
-async def soft_card_mark(term: str, event: Any) -> dict[str, str]:
+async def soft_card_mark(
+    term: str, event: Any, allowed: frozenset[str] = frozenset()
+) -> dict[str, str]:
     """The card fields naming a soft-confirm card's row; ``{}`` for any other *term*."""
-    return await _soft.card_mark(event) if term == _soft.TERM else {}
+    return await _soft.card_mark(event, allowed) if term == _soft.TERM else {}
 
 
 def soft_card_text(mark: Mapping[str, Any]) -> str:

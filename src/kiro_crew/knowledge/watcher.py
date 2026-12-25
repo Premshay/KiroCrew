@@ -28,11 +28,11 @@ from .folder_watcher import FolderWatcher, folder_chunk_budget
 from .ingestion import (
     FileTooLargeError,
     IngestionPipeline,
-    abandon_stale_ingestion_jobs,
     count_stale_items,
     rebuild_embeddings,
     start_rebuild_job,
 )
+from .ingestion_rebuild import abandon_stale_ingestion_jobs
 from .readers import open_shared
 from .store import KnowledgeStore
 

@@ -1150,7 +1150,7 @@ async def test_a_requested_auto_session_refused_before_spawn_never_reaches_the_r
     client = _client(tmp_path)
 
     async def project_array() -> None:
-        client._claude_worker_builtin_tools = _NARROWED
+        client._claude_denied_builtin_tools = _NARROWED
 
     monkeypatch.setattr(client, "_seed_session_settings", mock.AsyncMock())
     monkeypatch.setattr(client, "_prepare_session_mcp", project_array)
@@ -1191,7 +1191,7 @@ async def test_a_requested_auto_session_the_handshake_refuses_never_reaches_the_
     def narrowed_projection():
         # What the spec projection records for a worker whose built-ins are narrowed.
         servers = project()
-        client._claude_worker_builtin_tools = _NARROWED
+        client._claude_denied_builtin_tools = _NARROWED
         return servers
 
     monkeypatch.setattr(client, "_resolve_session_mcp_servers", narrowed_projection)
@@ -1207,7 +1207,7 @@ async def test_a_requested_auto_session_the_handshake_refuses_never_reaches_the_
         assert asked == [] and mode_changes == []
     else:
         await client._initialize_session()
-        assert client._claude_worker_builtin_tools == _NARROWED
+        assert client._claude_denied_builtin_tools == _NARROWED
         assert wire.set_modes == ["auto"]
         assert set(asked) == {"trust"}
         assert _outcomes(mode_changes) == ["enabled"]

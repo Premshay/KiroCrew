@@ -867,7 +867,12 @@ def _manager_with_populated_pool(*, memory_enabled: bool, backend: str = ACP_BAC
 class TestWarmPoolMemoryMode:
     @pytest.fixture(autouse=True)
     def personal_crew(self, _floor_monkeypatch):
+        from kiro_crew.acp import kas_background_jobs
+
         _floor_monkeypatch.setattr(kas_memory, "crew_reachable_by_others", lambda: False)
+        # A KAS chat that gets background jobs cold-starts too; with agent-started turns
+        # off it gets none, so each case here sees only the memory mode's choice.
+        _floor_monkeypatch.setattr(kas_background_jobs, "started_turns_on", lambda cfg=None: False)
         bind_session_execution(
             OWNER_CHAT, ExecutionContext(None, MemoryStoreRef("default"), "template", "kirocrew")
         )
@@ -926,12 +931,13 @@ def _resumable_provider(created_sid: str) -> tuple[MagicMock, list[tuple[str, st
     async def start() -> None:
         started_modes.append((provider.kas_memory_mode, provider.kas_memory_new_mode))
         if provider.client._session_id:
-            provider.client.resumed = True
+            provider.client.resumed = provider.session_resumed = True
             return
         provider.client._session_id = created_sid
-        provider.client.resumed = False
+        provider.client.resumed = provider.session_resumed = False
 
     provider.client.set_resume_session_id = MagicMock(side_effect=set_resume_session_id)
+    provider.set_resume_session_id = provider.client.set_resume_session_id
     provider.start = AsyncMock(side_effect=start)
     return provider, started_modes
 

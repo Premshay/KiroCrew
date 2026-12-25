@@ -210,6 +210,17 @@ class TestSetting:
         )
         assert bot_messaging.not_started() is None
 
+    def test_the_dashboard_knows_the_policy_refusal_by_these_words(self) -> None:
+        # The dashboard tells a policy refusal from a failed read by its message,
+        # so the two copies of the sentence must stay the same.
+        hook = (
+            Path(__file__).resolve().parents[1]
+            / "website/src/pages/members/botMessaging/useBotMessaging.ts"
+        )
+        assert f"export const POLICY_REFUSED = '{bot_messaging.POLICY_REFUSED}'" in hook.read_text(
+            encoding="utf-8"
+        )
+
     @pytest.mark.asyncio
     async def test_a_policy_that_denies_it_starts_nothing(self) -> None:
         cfg = KiroCrewConfig()
@@ -1444,11 +1455,24 @@ class _FakeChat:
         self.refreshed = 0
         self.added: list[str] = []
 
-    def expect_owner_post(self, conversation: str, text: str) -> object:
-        self.calls.append(("expect_owner_post", {"conversation": conversation, "text": text}))
+    def expect_owner_post(
+        self,
+        conversation: str,
+        text: str,
+        *,
+        person: str = "owner",
+        author: Any = None,
+        budget: str = "",
+    ) -> object:
+        call = {"conversation": conversation, "text": text}
+        if person != "owner":
+            call["person"] = person
+        self.calls.append(("expect_owner_post", call))
         return object()
 
-    def finish_owner_post(self, conversation: str, text: str, token: object, mid: str) -> None:
+    def finish_owner_post(
+        self, conversation: str, text: str, token: object, mid: str, *, person: str = "owner"
+    ) -> None:
         self.calls.append(("finish_owner_post", {"conversation": conversation, "id": mid}))
 
     def running(self) -> bool:
@@ -1492,10 +1516,28 @@ class _FakeChat:
             "ts": 1.5,
             "text": "hi",
             "system": False,
+            "unread": True,
             "reactions": [{"name": "eyes", "users": ["owner"], "count": 1}],
         }
+        home = {
+            "id": "home-momo",
+            "home_of": "momo",
+            "title": "",
+            "private": True,
+            "members": [{"id": "momo", "kind": "bot"}, {"id": "owner", "kind": "person"}],
+            "names": {"p-joe": "Joe"},
+            "listen": {"momo": "all"},
+            "unread": 1,
+        }
+        if tool == "open_home" and getattr(self, "no_home", False):
+            from kiro_crew.channel_host.mcp_http import ChannelServerError
+
+            raise ChannelServerError("no channel home-momo")
         return {
-            "list_channels": {"channels": [channel]},
+            "list_channels": {
+                "channels": [channel, home] if getattr(self, "home", False) else [channel]
+            },
+            "open_home": {"conversation": "home-momo", "channel": home},
             "create_channel": {"conversation": "launch", "channel": channel},
             "list_messages": {"messages": [message]},
             "post_as_person": {"message_id": "7", "conversation": "launch", "message": message},
@@ -1523,6 +1565,9 @@ async def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         ),
     )
     monkeypatch.setattr(bot_messaging, "bots_of", lambda cfg: {"momo": "Momo"})
+    monkeypatch.setattr(
+        crew_api_bot_messaging, "_working", lambda request, slugs: {s: True for s in slugs}
+    )
     who = {"user": OWNER_ID}
 
     @web.middleware
@@ -1623,6 +1668,8 @@ class TestRoutes:
             "ts": 1500,
             "text": "hi",
             "reacts": {"eyes": ["owner"]},
+            # Read for the owner: the row says whether the owner has read it.
+            "unread": True,
         }
         users = await (await client.get("/v1/crew/bot-messaging/users")).json()
         assert users["me"] == "owner" and users["users"]["momo"]["kind"] == "bot"
@@ -1707,6 +1754,10 @@ class TestRoutes:
         assert r.status == 201 and made[-1]["conversation"] == "review"
         r = await client.post("/v1/crew/bot-messaging/channels", json={"name": "__"})
         assert (r.status, (await r.json())["error"]["code"]) == (400, "invalid_request")
+        # Only a Bot's home channel takes "home-": the name the user typed still works.
+        r = await client.post("/v1/crew/bot-messaging/channels", json={"name": "Home office"})
+        made = [a for t, a in client.chat.calls if t == "create_channel"]
+        assert r.status == 201 and made[-1]["conversation"] == "home_office"
 
     @pytest.mark.asyncio
     async def test_a_timeline_page_above_the_oldest_shown_row(self, client: Any) -> None:
@@ -1717,9 +1768,10 @@ class TestRoutes:
             r = await client.get(f"{path}?before={bad}")
             assert (r.status, (await r.json())["error"]["code"]) == (400, "invalid_request")
         reads = [a for t, a in client.chat.calls if t == "list_messages"]
+        # Each read is for the owner, so its rows say which ones the owner has not read.
         assert reads == [
-            {"conversation": "launch", "limit": 200},
-            {"conversation": "launch", "limit": 200, "before": 7},
+            {"conversation": "launch", "limit": 200, "person": "owner"},
+            {"conversation": "launch", "limit": 200, "person": "owner", "before": 7},
         ]
 
     @pytest.mark.asyncio
@@ -1750,6 +1802,15 @@ class TestRoutes:
         # And what a Bot's session reads is scrubbed as well.
         data = {"conversation_id": "c", "message_id": "3", "user_id": "momo", "text": f"t {secret}"}
         assert secret not in bot_messaging.event_text("bot-messaging", {"data": data})
+
+    def test_a_message_row_says_unread_only_when_the_server_does(self) -> None:
+        from kiro_crew.dashboard.crew_api_bot_messaging import message
+
+        row = {"message_id": "3", "user": "momo", "ts": 1.0, "text": "hi"}
+        # A row the server read for no person: the page gets no field, not a guess.
+        assert "unread" not in message(row)
+        assert message({**row, "unread": True})["unread"] is True
+        assert message({**row, "unread": False})["unread"] is False
 
     def test_a_system_row_carries_the_event_and_no_english_sentence(self) -> None:
         from kiro_crew.dashboard.crew_api_bot_messaging import message

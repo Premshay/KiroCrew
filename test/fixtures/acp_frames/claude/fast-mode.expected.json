@@ -115,7 +115,14 @@
   },
   {
     "action": "update",
-    "events": [],
+    "events": [
+      {
+        "kind": "notice",
+        "notice_severity": "warning",
+        "text": "Not available on the free plan.",
+        "title": "Fast mode turned off"
+      }
+    ],
     "frame": "session/update",
     "harness_notice": {
       "description": "Not available on the free plan.",
