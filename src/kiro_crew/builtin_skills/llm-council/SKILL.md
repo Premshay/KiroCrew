@@ -1,6 +1,6 @@
 ---
 name: llm-council
-description: Use for hard, high-stakes, ambiguous, or subjective questions, group decisions, and reviews needing independent opinions from different model families. Convene a cross-vendor LLM council for synthesis, voting, or adversarial review; the main session chairs and combines the results.
+description: "Use for hard, high-stakes or subjective questions: convene a cross-vendor LLM council of DIFFERENT models (Anthropic/OpenAI/DeepSeek/Zhipu/Qwen via the Kiro account); synthesis, vote or adversarial."
 triggers: ask the council, convene the council, council on this, panel of models, vote on this, models vote, red-team, adversarial review, other models say, cross-check with other models, second opinion from multiple models
 inject_on_trigger: false
 ---

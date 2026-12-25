@@ -175,6 +175,7 @@ class TestHistoryPersistence:
                 "covered_generation": 0,
                 "overdue": False,
             },
+            "rows_before_window": 0,
         }
         assert "memory_store" not in meta
         assert slot.memory_mode == "incognito"
@@ -855,13 +856,13 @@ class TestSuggestionsContext:
         _write_session(log, "dashboard:e1", [("user", "SECRET tax question")], memory_mode=mode)
         _write_session(log, "dashboard:n1", [("user", "public refactor plan")])
         read_keys: list[str] = []
-        real_recent = log.recent
+        real_recent = log._read_projection.recent
 
         def _recent(key, *args, **kwargs):
             read_keys.append(key)
             return real_recent(key, *args, **kwargs)
 
-        monkeypatch.setattr(log, "recent", _recent)
+        monkeypatch.setattr(log._read_projection, "recent", _recent)
         state = MagicMock(conversation_log=log)
         state.crons.list_jobs.return_value = []
 

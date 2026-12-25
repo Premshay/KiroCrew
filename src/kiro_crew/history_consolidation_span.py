@@ -20,7 +20,6 @@ the patch surface; this owner imports no other member of the family.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import NamedTuple
 
 from kiro_crew.consolidation_marker_keys import (  # noqa: F401 - re-exported into the family
     _CONSOLIDATION_META_KEYS,

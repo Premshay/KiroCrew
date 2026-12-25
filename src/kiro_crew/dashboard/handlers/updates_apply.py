@@ -28,9 +28,10 @@ from kiro_crew import (
     update_boot_apply,
     update_next_start,
     update_ownership,
+    work_holders,
 )
 from kiro_crew.cron import stop_cron_before_restart
-from kiro_crew.dashboard import restart_resume
+from kiro_crew.dashboard import kept_wake_marks, restart_resume
 from kiro_crew.dashboard.handlers._shared import require_owner_dashboard_request
 from kiro_crew.dashboard.handlers.updates_check import _do_update_check
 from kiro_crew.dashboard.state import DashboardState
@@ -41,13 +42,14 @@ from kiro_crew.platform_compat import (
     reexec_python_module,
 )
 from kiro_crew.pre_exec_stops import drain_queued_writes, run_pre_exec_stops
-from kiro_crew.restart_admission import REASON_PAUSE_HELD
+from kiro_crew.restart_admission import REASON_PAUSE_HELD, with_cron_claims
 from kiro_crew.restart_session_close import close_sessions_for_restart, stop_subagents_for_restart
 from kiro_crew.safety_override import flush_breadcrumb_writes
 from kiro_crew.security import (  # noqa: F401 - pinned by test_updates_handlers_facade.py
     redact_credentials,
     redact_exfiltration_urls,
 )
+from kiro_crew.sel import flush_audit_queue_before_hard_exit
 
 logger = logging.getLogger("kiro_crew.dashboard.handlers.updates")
 
@@ -193,7 +195,8 @@ async def _restart_gateway(
     Takes the same pause, drain and fence the gateway's own scheduler takes
     (``restart_admission.admit_restart``) before it touches a session, and
     refuses while work is in flight: a refused restart returns ``False`` with
-    admission reopened and the reason on the update progress stream. ``force``
+    admission reopened and the reason on the update progress stream and in
+    ``state._gateway_restart_refusal``, which only a restart writes. ``force``
     skips only that judgement, for a restart the person confirmed explicitly.
     ``admission_held`` says the caller already took that admission (a committed
     ``restart --when-idle`` answer): it is not asked for again, and it is
@@ -223,14 +226,20 @@ async def _restart_gateway(
     admitted = admission_held
     committed = False
     held_app_updates: Any = None
+    state._gateway_restart_refusal = None
+
+    def refuse(detail: str) -> GatewayRestartResult:
+        state._gateway_restart_refusal = detail
+        state.push_update_progress("error", detail)
+        return GatewayRestartResult(restarted=False)
+
     try:
         # Read with no await since the claim and hold above, which the lease grant and
         # the cutover read: the callers that skip the route's own check meet it here.
         overlap = restart_pending.refusal()
         if overlap is not None:
             logger.info("Gateway restart refused: %s", overlap[0])
-            state.push_update_progress("error", overlap[1])
-            return GatewayRestartResult(restarted=False)
+            return refuse(overlap[1])
 
         # This route bypasses ``/api/sessions/restart`` and would otherwise kill
         # active ACP turns during a self-update. Keep the lifecycle gate shared
@@ -241,20 +250,27 @@ async def _restart_gateway(
             _restart_barrier_status,
         )
 
-        status = await _restart_barrier_status(state, open_if_busy=True)
-        if status["ready"] is not True:
-            _publish_restart_barrier(state)
-            state.push_update_progress(
-                "blocked",
-                "Gateway restart is waiting for session acknowledgements; "
-                "no sessions were stopped.",
-                maintenance=status,
-            )
-            return GatewayRestartResult(restarted=False, maintenance=status)
+        # Unwired only on a bare dashboard state, which has no session to acknowledge.
+        barrier_wired = callable(
+            getattr(getattr(state, "sessions", None), "restart_barrier_snapshot", None)
+        )
+        if barrier_wired:
+            status = await _restart_barrier_status(state, open_if_busy=True)
+            if status["ready"] is not True:
+                _publish_restart_barrier(state)
+                state._gateway_restart_refusal = (
+                    "Gateway restart is waiting for session acknowledgements; "
+                    "no sessions were stopped."
+                )
+                state.push_update_progress(
+                    "blocked",
+                    state._gateway_restart_refusal,
+                    maintenance=status,
+                )
+                return GatewayRestartResult(restarted=False, maintenance=status)
         launcher, exe, refusal = await _resolve_restart_target(resolver)
         if refusal is not None:
-            state.push_update_progress("error", refusal[1])
-            return GatewayRestartResult(restarted=False)
+            return refuse(refusal[1])
         # Unwired only where no orchestrator runs (a bare dashboard state), which
         # has no channel work to cut.
         admit = getattr(state, "_restart_admission", None)
@@ -266,8 +282,7 @@ async def _restart_gateway(
             # stand-in's auto-attribute is not an answer.
             if getattr(admission, "admitted", None) is False:
                 logger.info("Gateway restart refused: %s", admission.reason)
-                state.push_update_progress("error", admission.detail())
-                return GatewayRestartResult(restarted=False)
+                return refuse(admission.detail())
             admitted = getattr(admission, "admitted", None) is True
         # The exec below skips the gateway shutdown's app-update drain. An
         # unattended app update between stopping its app and putting it back
@@ -283,10 +298,10 @@ async def _restart_gateway(
             held_app_updates = app_updates
             if not await app_updates.settle_for_restart(UPDATE_INSTALLER_STOP_SECS):
                 logger.info("Gateway restart refused: an app update is still applying")
-                state.push_update_progress("error", app_updates.RESTART_REFUSED_DETAIL)
-                return GatewayRestartResult(restarted=False)
-        state.restart_barrier.clear()
-        _publish_restart_barrier(state)
+                return refuse(app_updates.RESTART_REFUSED_DETAIL)
+        if barrier_wired:
+            state.restart_barrier.clear()
+            _publish_restart_barrier(state)
         state.push_update_progress("restarting", "Restarting server…")
         # circular import: kiro_crew.dashboard.chat imports from
         # kiro_crew.dashboard.handlers (which re-exports the updates facade), so this
@@ -404,6 +419,10 @@ async def _restart_gateway(
         except Exception:
             logger.debug("Breadcrumb flush before restart failed", exc_info=True)
         await asyncio.sleep(0.5)
+        # The audit events still queued die with the image too. Last but for the
+        # gateway.log tail, which carries the line a failed audit write logs.
+        step("draining the audit queue")
+        await flush_audit_queue_before_hard_exit()
         step("exec")
         # Same point of no return as the orchestrator path: the refusal above
         # removed the reachable failures, but only the kernel can refuse the
@@ -419,19 +438,25 @@ async def _restart_gateway(
         if cli_module is not None:
             await cli_module.flush_log_queue_before_exec()
         # The exec skips the orderly exit that marks the crash dump clean, so it
-        # is marked here, with nothing left between the mark and the exec.
+        # is marked here, with only one bounded write left before the exec.
         from kiro_crew.dashboard import crash_dump_store
 
         await crash_dump_store.mark_clean_exit()
+        await kept_wake_marks.save_at_exit(state)
         try:
             if launcher is not None:
                 reexec_launcher(launcher, sys.argv[1:])
             else:
                 reexec_python_module("kiro_crew", sys.argv[1:], executable=exe)
         except OSError:
+            # The loop runs again until this process exits, so the marks may change.
+            await kept_wake_marks.withdraw()
             await crash_dump_store.unmark_clean_exit()
             await exit_after_failed_restart_exec(launcher or exe)
         return GatewayRestartResult(restarted=True)
+    except Exception:
+        state._gateway_restart_refusal = "Restart failed — check logs"
+        raise
     finally:
         if admitted and not committed:
             # Refused or cancelled before the point of no return: the gateway
@@ -491,6 +516,34 @@ def _quiescence_of(state: DashboardState, *, quiet_window_secs: float) -> Any:
         # A census that cannot be read must not look like an idle gateway.
         logger.warning("Quiescence probe failed", exc_info=True)
         return None
+
+
+def _cron_claims_now(state: DashboardState) -> tuple[Any, ...]:
+    """Claimed cron runs the census cannot see, one holder each (``restart_admission.gate_cron_claims``).
+
+    None where no orchestrator is wired; a read that fails is one unreadable holder.
+    """
+    read = getattr(state, "_restart_cron_claims", None)
+    if not callable(read):
+        return ()
+    try:
+        return tuple(read())
+    except Exception:
+        logger.warning("Cron claim count failed", exc_info=True)
+        return (work_holders.Holder(work_holders.UNREADABLE, "cron"),)
+
+
+def _restart_census(state: DashboardState, *, quiet_window_secs: float) -> Any:
+    """:func:`_quiescence_of` for a restart gate: claimed cron runs count as background work.
+
+    A claimed run that is not a running script (one waiting out its jitter
+    included) is in no census count, and the restart's cron stop cancels it
+    with nothing to rerun it.
+    """
+    census = _quiescence_of(state, quiet_window_secs=quiet_window_secs)
+    if census is None:
+        return None
+    return with_cron_claims(census, _cron_claims_now(state))
 
 
 async def _read_update_request(
@@ -756,7 +809,7 @@ async def api_update_simulate(request: web.Request) -> web.Response:
 
 def _busy_census(state: DashboardState) -> Any:
     """The census when a restart now would cut running work, else ``None``."""
-    census = _quiescence_of(state, quiet_window_secs=0.0)
+    census = _restart_census(state, quiet_window_secs=0.0)
     if census is not None and isinstance(census.busy, int) and census.busy > 0:
         return census
     return None

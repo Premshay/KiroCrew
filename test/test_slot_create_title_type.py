@@ -18,8 +18,7 @@ from chat_test_helpers import _make_state
 from dashboard_owner_helpers import as_owner
 
 from kiro_crew.config.loader import KiroCrewAgentConfig, KiroCrewConfig
-from kiro_crew.dashboard import chat_handlers
-from kiro_crew.dashboard.chat_api import claude_code_mode
+from kiro_crew.dashboard import chat_handlers, claude_code_mode
 from kiro_crew.dashboard.chat_utils import slot_history_key
 
 
@@ -116,7 +115,9 @@ async def test_code_mode_create_keeps_the_selected_claude_runtime(tmp_path, monk
     monkeypatch.setattr(loader, "_MATERIALIZED_AGENTS_READY", True)
     monkeypatch.setattr(loader, "_MATERIALIZED_AGENTS", frozenset({"default", "kirocrew"}))
     monkeypatch.setattr(
-        claude_code_mode, "claude_seat_supports_code_mode", lambda identity: identity == "crew-claude"
+        claude_code_mode,
+        "claude_seat_supports_code_mode",
+        lambda identity: identity == "crew-claude",
     )
     status, source = await _post(state, {"agent": "default", "agent_kind": "template"})
     assert status == 200, source
@@ -158,12 +159,12 @@ async def test_auto_tool_mode_uses_the_first_fresh_auto_turn(
 ) -> None:
     from unittest.mock import AsyncMock
 
-    from kiro_crew.dashboard.chat_turn import decisions_hooks
+    from kiro_crew.dashboard import chat_runner
 
     suggest = AsyncMock(return_value=advice)
     monkeypatch.setattr(claude_code_mode, "suggest_claude_code_mode", suggest)
     monkeypatch.setattr(claude_code_mode, "claude_seat_supports_code_mode", lambda _: supported)
-    monkeypatch.setattr(decisions_hooks, "_jev_preview_on", lambda _: preview)
+    monkeypatch.setattr(chat_runner, "_jev_preview_on", lambda _: preview)
     slot = SimpleNamespace(model=model)
     assert (
         await claude_code_mode.initial_claude_code_mode(

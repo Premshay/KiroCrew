@@ -116,7 +116,8 @@ class TestSchedulerAskRules:
 
         assert client._claude_local_settings_excluded is True
         options = client._claude_session_meta()["claudeCode"]["options"]
-        assert options["settingSources"] == ["user"]
+        # The lean profile leaves the user tier out when a server is bound.
+        assert options["settingSources"] == []
         assert options["settings"]["permissions"]["ask"] == [
             *_CREW_ASKS,
             "Bash(git push:*)",

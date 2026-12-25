@@ -140,6 +140,7 @@
   "pages.chat.subagentRunCard.agent_ran_of_total",
   "pages.chat.subagentRunCard.never_started_memory_pressure",
   "pages.chat.subagentRunCard.never_started_low_memory",
+  "pages.chat.subagentRunCard.never_started_lane_share",
   "pages.chat.subagentRunCard.agent_launched",
   "pages.chat.subagentRunCard.agent_queued",
   "pages.chat.subagentRunCard.agent_running",
@@ -589,5 +590,7 @@
   "pages.devFleetPage.pruned_worktrees",
   "pages.devFleetPage.pruned_worktrees_some_failed",
   "pages.devFleetPage.rows_count",
-  "pages.devFleetPage.rows_filtered_count"
+  "pages.devFleetPage.rows_filtered_count",
+  "pages.botMessaging.unread_count",
+  "pages.chatSidebar.search_older_window"
 ]

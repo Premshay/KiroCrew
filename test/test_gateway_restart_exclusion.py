@@ -357,7 +357,8 @@ async def test_the_restarts_own_claim_refuses_during_a_removal_and_lets_go() -> 
         _gateway_restart_in_progress=False,
         push_update_progress=lambda step, detail="": progress.append((step, detail)),
     )
-    assert await finished(updates_apply._restart_gateway(state), "the restart's claim") is False
+    refused = await finished(updates_apply._restart_gateway(state), "the restart's claim")
+    assert refused.restarted is False
     assert progress == [("error", REMOVAL["error"])]
     assert state._gateway_restart_in_progress is False
     assert not restart_pending.held()
@@ -369,7 +370,7 @@ async def test_the_restarts_own_claim_refuses_during_a_removal_and_lets_go() -> 
 @pytest.fixture
 def slack_owner(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(events, "is_owner", lambda user: user == "U_OWNER")
-    monkeypatch.setenv("INVOCATION_ID", "unit-test")
+    monkeypatch.setenv("KIROCREW_SERVICE_MANAGED", "1")
 
 
 @pytest.mark.asyncio

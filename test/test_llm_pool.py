@@ -1093,6 +1093,7 @@ class TestAcpWorkerZeroToolConfirmation:
         client.authored_spec_declares_zero_tools.assert_not_called()
         assert worker._client is client
 
+
 def _ctx_with(registry):
     return type("Ctx", (), {"providers": registry})()
 

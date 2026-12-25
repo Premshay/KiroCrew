@@ -229,7 +229,7 @@ async def test_shared_pre_turn_drain_preserves_notice():
     runtime._last_activity = time.monotonic()
     runtime.send_notification = AsyncMock()
 
-    async def request(method, params):
+    async def request(method, params, **_kwargs):
         queue.put_nowait(JsonRpcMessage(id=7, result={"stopReason": "end_turn"}))
         return 7
 

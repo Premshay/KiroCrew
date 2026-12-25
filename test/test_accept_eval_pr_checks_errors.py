@@ -24,7 +24,9 @@ def _verdict(monkeypatch, checks):
         return _Proc(*checks)
 
     monkeypatch.setattr(work_acceptance.subprocess, "run", _fake_run)
-    return work_acceptance.evaluate({"accept": {"kind": "pr_checks", "pr": 7, "repo": "owner/name"}})[0]
+    return work_acceptance.evaluate(
+        {"accept": {"kind": "pr_checks", "pr": 7, "repo": "owner/name"}}
+    )[0]
 
 
 @pytest.mark.parametrize(

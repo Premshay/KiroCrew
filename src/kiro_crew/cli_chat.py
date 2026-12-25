@@ -75,8 +75,8 @@ from kiro_crew.platform_compat import stdout_renders_escapes
 from kiro_crew.providers.base import (
     EVENT_AGENT_SWITCHED,
     EVENT_COMPLETE,
-    EVENT_NOTICE,
     EVENT_MODEL_FALLBACK,
+    EVENT_NOTICE,
     EVENT_PERMISSION_REQUEST,
     EVENT_SUBAGENT_ACTIVITY,
     EVENT_TEXT_CHUNK,

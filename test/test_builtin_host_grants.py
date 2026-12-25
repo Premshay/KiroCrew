@@ -43,9 +43,7 @@ def test_empty_when_no_builtin_ships_grants(monkeypatch, tmp_path, fresh_cache) 
     from kiro_crew.apps import builtins
 
     monkeypatch.setattr(
-        builtins,
-        "BUILTIN_NAMES",
-        ["auto_improvement", "code_review_sage", "ops_mission_control"],
+        builtins, "BUILTIN_NAMES", ["workflows", "code_review_sage", "ops_mission_control"]
     )
     pin_nothing(monkeypatch, tmp_path)
     seam._read_frozen_host_grants.cache_clear()

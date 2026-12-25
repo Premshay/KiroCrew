@@ -1366,7 +1366,10 @@ Wired sites:
   the headless API server builds none, so the relay client does not start there.
   The client binds the host connection in that ingress once `ready` arrives, with
   the Crew kind and owner the host token names, and unbinds it when the connection
-  ends. When the relay sends `reconnect` (`max-age` or `drain`), the client opens
+  ends. Each connection records its host credential, which a service source answers
+  with (`relay_client/services.py::host_credential`), at `ready`, and drops it as
+  soon as it starts to close.
+  When the relay sends `reconnect` (`max-age` or `drain`), the client opens
   the next connection before the old one closes (`client.py::RelayClient._move`).
   A move whose replacement is ready while the old connection still serves leaves
   no gap, so it keeps `connected_at` and the status uptime goes on; a move whose
@@ -2365,11 +2368,3 @@ out-of-tree companion that composes it today would fail to compose), so the
 slots are kept and marked rather than deleted. None of this warrants a
 `CONTRACT_VERSION` bump: no field is added, removed, or renamed, and no
 interface semantics change — the version stays pinned at 1 pre-launch.
-
-## Authenticated app execution
-
-`platform.app_execution` carries frozen app, user and optional session provenance
-from middleware-authenticated routes to their owned worker threads. Neither config
-nor request bodies mint authority. The carrier grants no permissions; callers pass
-its app and session explicitly to existing governance evaluators. Auto Improvement
-uses it to admit repository runners through its existing strict sandbox executor.

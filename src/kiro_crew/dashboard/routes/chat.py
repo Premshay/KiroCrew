@@ -23,7 +23,7 @@ from kiro_crew.dashboard import (
     session_export,
     session_transfer,
 )
-from kiro_crew.dashboard.chat_api.claude_code_mode import api_suggest_claude_code_mode
+from kiro_crew.dashboard.claude_code_mode import api_suggest_claude_code_mode
 from kiro_crew.dashboard.handlers._shared import require_owner_dashboard_request
 from kiro_crew.dashboard.handlers.chat_steering import (
     api_chat_slot_steering,

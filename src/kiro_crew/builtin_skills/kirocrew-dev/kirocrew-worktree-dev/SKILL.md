@@ -1,6 +1,6 @@
 ---
 name: kirocrew-worktree-dev
-description: "HARD RULE for developing the Kiro Crew source repo ITSELF (not users' projects): develop, build and verify in a git worktree, never against the live gateway. Covers env setup, main-clone sync, build/dist ordering, flags, previews, cleanup, publish authorization; prepare-pr owns the PR workflow."
+description: "HARD RULE for developing the Kiro Crew source repo ITSELF (not users' projects): develop, build and verify in a git worktree, never against the live gateway. Covers env setup, main-clone sync, build/dist ordering, flags, previews, cleanup, publish authorization; kirocrew-prepare-pr owns PRs."
 triggers: kirocrew worktree, kirocrew main clone sync, kirocrew build gate, kirocrew dev, kirocrew source, contribute to kirocrew, kirocrew repo
 ---
 
@@ -55,7 +55,7 @@ Making a worktree live swaps code behind the same URL and REAL data home,
 including DB and sessions. Only one can be live at a time. This is not preview
 isolation: get explicit authorization for a live cutover or migration, and return
 to the clean baseline afterwards. The default home is `~/.kiro/crew`;
-`KIROCREW_HOME` overrides it and legacy `~/.kirocrew` installs auto-migrate.
+`KIROCREW_HOME` overrides it. A legacy `~/.kirocrew` does not auto-migrate.
 
 ## Verification
 
@@ -71,7 +71,7 @@ and never escalates to a full suite -- meta, mixed and large diffs all get a
 related set; an unreadable diff exits 2 and runs nothing. The full suite is CI's
 job; `--full` exists for a human who asks. `--dry-run` prints the plan,
 `--base REF` selects a base. Before publication, MUST load
-[prepare-pr](../kirocrew-prepare-pr/SKILL.md) and run its complete resolved `gates[]`
+[kirocrew-prepare-pr](../kirocrew-prepare-pr/SKILL.md) and run its complete resolved `gates[]`
 floor from the base-ref profile. That skill alone owns PR preparation, local
 reviewers, history, dispositions and push-to-green steps.
 
@@ -79,8 +79,8 @@ Minimum manual checks, not a replacement for that floor:
 
 ```bash
 python3 scripts/local-gate.py
-isort --check-only src/kiro_crew test
-flake8 src/kiro_crew test
+isort --check-only src/kiro_crew test conftest.py xdist_budget.py
+flake8 src/kiro_crew test conftest.py xdist_budget.py
 mypy src/kiro_crew/
 cd website
 npx tsc -p tsconfig.app.json
@@ -95,19 +95,22 @@ cd ..
   free memory and concurrent runs; explicit `-n <N>` only shares slots. Check host
   headroom before a full suite. The gate scripts pass their own bounded `-n`.
   A scoped subagent may use serial targeted tests; the parent owns aggregate gates.
-- To omit coverage during iteration without dropping the parallel safeguards:
-
-  ```bash
-  python scripts/run_agent_pytest.py -q --override-ini="addopts=--ignore=build/private -n auto --dist loadgroup --max-worker-restart=2"
-  ```
-
-  Never a bare `--override-ini=addopts=` for the multi-test gate.
+- Coverage is off by default (`setup.cfg` addopts carries no `--cov`), so no
+  `--override-ini` is needed to skip it. An override REPLACES the whole addopts
+  list; if you must use one for a multi-test run, keep `--ignore=build/private
+  -p no:platformdirs -n auto --dist loadgroup --max-worker-restart=2
+  --timeout=120`. Never a bare
+  `--override-ini=addopts=` for the multi-test gate.
 - Capture logs under `$KIROCREW_SCRATCH`; check the command's exit code, not a
   pipe's last command. A green `tail` does not mean a green test.
 - Reproduce a failure on a clean `origin/main` worktree before calling it
   pre-existing or flaky. A branch-only failure is yours. Never fix a flake with
   a retry, longer sleep, relaxed assertion or skip; use `writing-tests`.
-- To rank suspected flakes, mine CI rather than guessing from a local pass:
+- To rank suspected flakes, start from the flake ledger: the open issues titled
+  `Flaky: <test name> ...`, labelled `area: tests`
+  (`gh issue list --state open --search "flaky in:title"`), where a red confirmed as a
+  flake is recorded before any rerun (`kirocrew-prepare-pr`, *Before you rerun a red
+  test*). For a test not on it, mine CI rather than guessing from a local pass:
 
   ```bash
   gh run list --workflow=ci.yml --limit 250 --json databaseId,conclusion \
@@ -134,17 +137,20 @@ python3 -m venv ~/.kiro/crew/venvs/mypy-ci
 ## The served frontend is built dist
 
 The gateway serves `src/kiro_crew/static/dist/`, not source TSX or a Vite server.
-After creating a worktree or changing frontend code, build and clean-stage:
+After creating a worktree or changing frontend code, build and stage:
 
 ```bash
 cd website && npm ci && npm run build && cd ..
-rm -rf src/kiro_crew/static/dist && cp -R website/dist src/kiro_crew/static/dist
+PYTHONPATH=src python -m kiro_crew.frontend stage .
 ```
 
-Only remove that generated dist in the assigned worktree; rebuilding restores it.
-`make build` also builds, clean-stages and installs. Copying over an old dist
-leaves stale content-hashed assets. Dist is gitignored and does not transfer with
-a fetch or new worktree. To inspect a minified bundle, search surviving route,
+Every Vite build publishes into `website/dist` atomically
+(`website/scripts/publish-dist.mjs`). The stager points `static/dist` at it (the
+dev link), or for an edition at a fresh private copy, and a running gateway
+follows either on its next request. Never `rm -rf` + `cp -R` `static/dist`:
+that deletes the tree a running gateway serves. `make build` builds, installs
+and stages. Dist is gitignored and does not transfer with a fetch or new
+worktree. To inspect a minified bundle, search surviving route,
 API or label strings, not React component names.
 
 ## Flags and isolated preview
@@ -153,8 +159,9 @@ Flags belong in the RUNNING instance's `$KIROCREW_HOME/config.json`, not in code
 The live gateway uses the shared home; `dev-backend.sh` uses `.kirocrew-dev/`;
 each pod has its own home. Editing production config cannot enable a preview
 flag. Check the right instance's flag before blaming the bundle. Config's live
-fingerprint cache picks up edits without a restart; live flags persist across
-live-worktree switches.
+fingerprint cache picks up edits without a restart, except fields marked
+`restart=True` (the schema's `requiresRestart`), which need that instance
+restarted; live flags persist across live-worktree switches.
 
 Green gates are the floor. Preview is optional where unit coverage suffices;
 when verifying changed UI, load `web-verify` and inspect the rendered change.
@@ -179,7 +186,9 @@ refused, while a path is the sanitized config-only form. Other boot flags:
   boot flags. `pod token` re-mints a token; `pod url` prints the base URL without it.
 
 Pods need Linux `systemd --user` or macOS `launchd`; run `kirocrew pod install`
-once per host. See [pod platform requirements](../../../pod/README.md).
+once per host. A Linux container not booted with systemd runs pods as detached
+processes instead, with no resource ceilings; that needs pidfd (kernel 5.3 or
+later) and `pidfd_send_signal` allowed, else use `./dev-backend.sh`. See [pod platform requirements](../../../pod/README.md).
 Every verb above talks to that per-user service manager. On Linux, Kiro Crew's
 own sandbox hides that manager and the session bus from an agent's shell, so
 all of them fail to connect there; an agent session behind an outer sandbox with
@@ -189,8 +198,13 @@ its own user namespace gets `Permission denied` from them too, and
 gateway, which holds the host bus, and `pod_up` returns the `{base_url, port,
 checkout}` handle directly, with no token. `pod_provision_start` /
 `pod_provision_status` do the work of `pod provision`, and `pod_api` sends one
-authenticated GET or HEAD to a pod without handing you its token; a write is the
-owner's own `kirocrew pod api ... --allow-write`. They need the Dev Fleet app enabled.
+authenticated GET or HEAD to a pod without handing you its token. On a gateway
+at App Kit level 106, with a Dev Fleet whose `pod_api` takes a write method, it
+can also drive the pod's chats: send a message (`POST /api/chat`), retitle a
+chat, set the approval mode (`POST /api/chat/mode`) or turn on whole-pod YOLO
+(`POST /api/chat/yolo-scope`). Every other write, a config patch or a file
+included, is the owner's own `kirocrew pod api ... --allow-write`. They need the
+Dev Fleet app enabled.
 `pod ls`, `status`, `logs`, `provision`, `prune`, `exec` and `api` cover inspection,
 provisioning, removal of gone worktrees, in-pod commands and HTTP probes.
 Without a service manager, or for a foreground debugger, run `./dev-backend.sh`
@@ -221,7 +235,7 @@ a complete preview-isolation switch.
 ## Review repair and publication authorization
 
 For Kiro Crew PR CI AI comments, MUST load
-[prepare-pr: Review repair routing](../kirocrew-prepare-pr/SKILL.md#review-repair-routing)
+[kirocrew-prepare-pr: Review repair routing](../kirocrew-prepare-pr/SKILL.md#review-repair-routing)
 BEFORE any repair. Follow that canonical model-pinned delegation procedure;
 parent self-fixing is not a substitute. This pointer does not change the profile's
 read-only local-review gate.
@@ -230,11 +244,12 @@ Committing, pushing and opening a PR each require explicit user authorization.
 Permission to commit is not permission to push, and green gates grant neither.
 A fix-and-push monitoring scope must be explicit; absent it, confirm each push.
 Never push to a protected base branch. For authorized publication, follow
-kirocrew-prepare-pr's SHA-pinned force-with-lease protocol and `single_commit`
-handling, and AGENTS.md's one-logical-change-per-commit rule. Use an explicit
-lease and non-interactive Git. Hand back review-ready work. Arm the prepare-pr
-auto-merge path only with explicit ship intent and no hold. Auto-merge still
-waits for required approvals and checks.
+kirocrew-prepare-pr's SHA-pinned force-with-lease protocol and `single_commit` handling,
+and AGENTS.md's one-logical-change-per-commit rule; never use an implicit lease or
+interactive git. No direct merge: hand back review-ready work, or let kirocrew-prepare-pr's
+Phase 4 arm auto-merge as its Mode table decides. Any hold turns that off,
+including "don't merge", "review only", or a conductor's or work brief's hold.
+Auto-merge still waits for the required approval and every check.
 
 ## Cleanup and comments
 

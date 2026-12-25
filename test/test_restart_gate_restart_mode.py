@@ -532,7 +532,7 @@ class TestRestartWithHeldAdmission:
         )
         state = self._state()
 
-        assert await updates_apply._restart_gateway(state, admission_held=True) is False
+        assert (await updates_apply._restart_gateway(state, admission_held=True)).restarted is False
 
         state._restart_admission.assert_not_called()
         state._restart_release.assert_awaited_once_with()
@@ -542,10 +542,10 @@ class TestRestartWithHeldAdmission:
         state = self._state()
         state._gateway_restart_in_progress = True
 
-        assert await updates_apply._restart_gateway(state) is False
+        assert (await updates_apply._restart_gateway(state)).restarted is False
         state._restart_release.assert_not_awaited()
 
-        assert await updates_apply._restart_gateway(state, admission_held=True) is False
+        assert (await updates_apply._restart_gateway(state, admission_held=True)).restarted is False
         state._restart_release.assert_awaited_once_with()
 
 
