@@ -10427,6 +10427,13 @@ gains `unattended` (`apps/agent_turn_unattended.py`, on the level-43 controls).
   approval-mode policy change during the gate's awaits refuses the call
   (`unattended_grant`) and nothing is written for it. No prompt is shown on any path. With
   no hook manager at drive time every call is refused.
+* **An engine picked by the owner (this fork).** `ctx.model_list` also lists one
+  `seat:<agent>` row per mapped engine in `app_turn_seats.SEAT_BACKENDS` (Claude), and an
+  unattended task whose model is such a row runs the app's agent on that engine. The harness
+  and launch-copy checks below do not apply, because the session opens `side_read_only`: read
+  built-ins alone, no MCP server, each call asked even where the owner's settings approve all.
+  The floor then judges it by the name the host maps from the adapter's stamp
+  (`AcpEvent.harness_builtin_tool`). An unlisted seat, or one on an attended task, refuses.
 * **Only calls that ask.** A call the harness runs without a permission request would
   skip the floor, the gate and its SEL row, so once the claim's harness is known
   (`_gated_turn`, under the key's claim lock) the agent's spec may declare only built-ins

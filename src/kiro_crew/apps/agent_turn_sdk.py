@@ -125,7 +125,9 @@ _ONESHOT_LABEL_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 _ONESHOT_AGENT = "kirocrew-lite"
 #: The session-open options a pooled turn may name (``agent_turn_pool``): its model, its
 #: work dir and its reasoning effort. Never a start priority, an approval or an app.
-_POOL_OPEN_KEYS = frozenset({"model", "cwd", "reasoning_effort_override"})
+_POOL_OPEN_KEYS = frozenset(
+    {"model", "cwd", "reasoning_effort_override", "runtime_agent", "side_read_only"}
+)
 
 
 class AgentTurnRefused(PermissionError):
@@ -712,6 +714,9 @@ class AgentTurnSDK:
         pool_options = dict(open_kwargs or {})
         if set(pool_options) - _POOL_OPEN_KEYS:
             raise ValueError(f"not a pooled turn's session option: {sorted(pool_options)}")
+        # The owner's pick of a mapped engine (``app_turn_seats``): it launches no agent
+        # spec, so the checks of the launched file and of its harness do not apply.
+        seated = bool(pool_options.get("runtime_agent"))
         sessions = self._manager()
         asked = await self._require_spawn_permit(key, agent)
         await self._require_key_owner(sessions, key, agent)
@@ -723,15 +728,26 @@ class AgentTurnSDK:
         from kiro_crew.session_map_selection import AppConversationRefused
 
         async with _claim_lock(key):
-            launch = await self._require_launch(
-                sessions, key, asked, unattended=bool(controls is not None and controls.unattended)
+            launch = (
+                ""
+                if seated
+                else await self._require_launch(
+                    sessions,
+                    key,
+                    asked,
+                    unattended=bool(controls is not None and controls.unattended),
+                )
             )
             if controls is not None and controls.needs_spec:
                 # The spec a task's limits are judged by is the one this turn launches,
                 # read once its copy is published and while the key's claim is held.
-                harness = await _turn_backend(sessions, key) if controls.unattended else None
+                harness = (
+                    await _turn_backend(sessions, key)
+                    if controls.unattended and not seated
+                    else None
+                )
                 over_limits = await asyncio.to_thread(
-                    controls.spec_refusal, asked, launch, harness=harness, at_launch=True
+                    controls.spec_refusal, asked, launch, harness=harness, at_launch=not seated
                 )
                 if over_limits:
                     raise self._refuse(asked, over_limits, by="task limits")
@@ -753,7 +769,11 @@ class AgentTurnSDK:
         try:
             # Before the claimed-session check, so another agent's session is never reset.
             running = await self._require_session_agent(sessions, key, asked)
-            refused = await asyncio.to_thread(_claim_refusal, self._app, provider, launch)
+            refused = (
+                None
+                if seated
+                else await asyncio.to_thread(_claim_refusal, self._app, provider, launch)
+            )
             if not refused and controls is not None and controls.needs_spec:
                 # The session has loaded its spec: a write to it since the limits read
                 # it means the agent may run a spec nobody judged.

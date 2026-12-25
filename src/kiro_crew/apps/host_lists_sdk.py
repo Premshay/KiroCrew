@@ -24,6 +24,8 @@ Owning spec: ``docs/system-specs/modules/app-kit-platform.md`` § 40.
 
 from __future__ import annotations
 
+import asyncio
+import json
 from typing import Any
 
 #: The surfaces an app may ask for, each a read the dashboard's pickers make.
@@ -56,7 +58,16 @@ async def host_list_response(surface: str, request: Any) -> Any:
     handler = _handler(surface)
     if not isinstance(request, web.Request):
         raise TypeError("a host list is answered for the aiohttp request the app's route holds")
-    return await handler(request)
+    response = await handler(request)
+    if surface == "models" and response.status == 200 and response.text:
+        # This fork's mapped engines, pickable as an unattended task's model.
+        from kiro_crew.apps.app_turn_seats import with_seat_rows
+
+        rows = json.loads(response.text)
+        listed = await asyncio.to_thread(with_seat_rows, rows)
+        if listed != rows:
+            return web.json_response(listed)
+    return response
 
 
 __all__ = ["SURFACES", "host_list_response"]

@@ -300,6 +300,10 @@ def call_names(event: Any) -> tuple[str, tuple[str, ...]] | None:
         return None
     tool = getattr(event, "tool_name", "")
     server = getattr(event, "mcp_server_name", "") or ""
+    if not tool and not server:
+        # Claude names its built-in in the adapter's stamp, which the host maps to Crew's
+        # name (``Read`` -> ``fs_read``); it is empty for any tool that is not one.
+        tool = getattr(event, "harness_builtin_tool", "")
     if not isinstance(tool, str) or not tool or not isinstance(server, str):
         return None
     if server:
