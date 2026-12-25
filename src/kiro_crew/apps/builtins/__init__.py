@@ -3,8 +3,6 @@
 BUILTIN_NAMES: list[str] = [
     "aws_control",
     "code_review_sage",
-    # MERGE-REVIEW: The standalone pin lacks our saved reviews and scope builder.
-    "design_critique",
 ]
 
 # Deploy-web lives in the core deploy module, not as a separate builtin.
@@ -59,3 +57,8 @@ _FOLDED_OFF_BY_DEFAULT: frozenset[str] = frozenset({"channels"})
 # still owed that promotion reads ``enabled: false`` without its user having chosen
 # it; any other folded built-in's ``enabled: false`` is the user's own opt-out.
 _FOLDED_PROMOTED_BUILTINS: frozenset[str] = frozenset({"command-bar"})
+
+# Record versions a former built-in of this fork registered past its adoption pin. The
+# copy is gone, so such a record moves to its pinned App Store release like any other
+# (``builtin_adoption_checks.pinned_tree_refusal``).
+_FORK_RECORD_VERSIONS: dict[str, str] = {"design-critique": "1.2.0"}

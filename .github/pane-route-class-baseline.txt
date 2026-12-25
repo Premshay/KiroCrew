@@ -13,7 +13,6 @@ DELETE /api/apps/code-review-sage/learnings/candidates
 DELETE /api/apps/code-review-sage/namespaces
 DELETE /api/apps/code-review-sage/repos
 DELETE /api/apps/code-review-sage/runs/{run_id}
-DELETE /api/apps/design-critique/contexts/{context_id}
 DELETE /api/apps/dev-fleet/live-target/removal-lease
 DELETE /api/apps/issue-radar/crew
 DELETE /api/apps/issue-radar/gitlab-groups
@@ -91,12 +90,6 @@ GET /api/apps/code-review-sage/runs
 GET /api/apps/code-review-sage/runs/{run_id}
 GET /api/apps/code-review-sage/runs/{run_id}/report
 GET /api/apps/code-review-sage/settings
-GET /api/apps/design-critique/contexts
-GET /api/apps/design-critique/design-rounds
-GET /api/apps/design-critique/discover
-GET /api/apps/design-critique/method
-GET /api/apps/design-critique/render
-GET /api/apps/design-critique/runs
 GET /api/apps/dev-fleet/live-target
 GET /api/apps/issue-radar/ci-runs
 GET /api/apps/issue-radar/crew
@@ -324,9 +317,6 @@ GET /v1/crew/workflows/runs/{run_id}
 GET /v1/models
 GET /v1/responses/{response_id}
 GET /v1/responses/{response_id}/input_items
-PATCH /api/apps/design-critique/contexts/{context_id}
-PATCH /api/apps/design-critique/design-rounds/{round_id}
-PATCH /api/apps/design-critique/runs/{run_id}
 PATCH /api/artifacts/{slug}/relocate
 PATCH /api/chat/slots/{slot}/mode
 PATCH /api/chat/slots/{slot}/work-item
@@ -391,11 +381,6 @@ POST /api/apps/code-review-sage/runs/{run_id}/archive
 POST /api/apps/code-review-sage/runs/{run_id}/cancel
 POST /api/apps/code-review-sage/runs/{run_id}/dismiss
 POST /api/apps/code-review-sage/runs/{run_id}/post
-POST /api/apps/design-critique/contexts
-POST /api/apps/design-critique/design-rounds
-POST /api/apps/design-critique/discover
-POST /api/apps/design-critique/render
-POST /api/apps/design-critique/runs
 POST /api/apps/dev-fleet/live-target/removal-lease
 POST /api/apps/dev-fleet/make-live
 POST /api/apps/dev-fleet/restart-gateway

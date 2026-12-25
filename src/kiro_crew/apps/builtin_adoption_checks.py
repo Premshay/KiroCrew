@@ -252,6 +252,10 @@ def pinned_tree_refusal(
     """
     if manifest is None or getattr(manifest, "name", None) != pin.name:
         return "manifest_identity_mismatch"
+    from kiro_crew.apps.builtins import _FORK_RECORD_VERSIONS
+
+    if record_version and record_version == _FORK_RECORD_VERSIONS.get(pin.name):
+        record_version = pin.version
     if manifest.version != pin.version or _version_newer(record_version or "0", pin.version):
         return "version_mismatch"
     if shipped_manifest is not None and getattr(shipped_manifest, "version", "") != pin.version:

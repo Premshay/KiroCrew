@@ -76,49 +76,6 @@ ROUTES: Final[dict[tuple[str, str], RouteAccess]] = {
     ("POST", "/api/apps/code-review-sage/learnings/rules/{action}"): RouteAccess(
         "code_review_sage.rules.change", UNSTABLE
     ),
-    ("GET", "/api/apps/design-critique/contexts"): RouteAccess(
-        "design_critique.contexts.list", UNSTABLE
-    ),
-    ("POST", "/api/apps/design-critique/contexts"): RouteAccess(
-        "design_critique.contexts.create", UNSTABLE
-    ),
-    ("DELETE", "/api/apps/design-critique/contexts/{context_id}"): RouteAccess(
-        "design_critique.contexts.delete", UNSTABLE
-    ),
-    ("PATCH", "/api/apps/design-critique/contexts/{context_id}"): RouteAccess(
-        "design_critique.contexts.update", UNSTABLE
-    ),
-    ("GET", "/api/apps/design-critique/design-rounds"): RouteAccess(
-        "design_critique.rounds.list", UNSTABLE
-    ),
-    ("POST", "/api/apps/design-critique/design-rounds"): RouteAccess(
-        "design_critique.rounds.create", UNSTABLE
-    ),
-    ("PATCH", "/api/apps/design-critique/design-rounds/{round_id}"): RouteAccess(
-        "design_critique.rounds.update", UNSTABLE
-    ),
-    ("GET", "/api/apps/design-critique/discover"): RouteAccess(
-        "design_critique.discover.status", UNSTABLE
-    ),
-    ("POST", "/api/apps/design-critique/discover"): RouteAccess(
-        "design_critique.discover.start", UNSTABLE
-    ),
-    ("GET", "/api/apps/design-critique/method"): RouteAccess(
-        "design_critique.method.read", UNSTABLE
-    ),
-    ("GET", "/api/apps/design-critique/render"): RouteAccess(
-        "design_critique.render.status", UNSTABLE
-    ),
-    ("POST", "/api/apps/design-critique/render"): RouteAccess(
-        "design_critique.render.start", UNSTABLE
-    ),
-    ("GET", "/api/apps/design-critique/runs"): RouteAccess("design_critique.runs.list", UNSTABLE),
-    ("POST", "/api/apps/design-critique/runs"): RouteAccess(
-        "design_critique.runs.create", UNSTABLE
-    ),
-    ("PATCH", "/api/apps/design-critique/runs/{run_id}"): RouteAccess(
-        "design_critique.runs.update", UNSTABLE
-    ),
     ("GET", "/api/arc-board/arcs"): RouteAccess("arc_board.list", UNSTABLE),
     ("POST", "/api/arc-board/arcs"): RouteAccess("arc_board.create", UNSTABLE),
     ("GET", "/api/arc-board/arcs/{arc_id}"): RouteAccess("arc_board.read", UNSTABLE),

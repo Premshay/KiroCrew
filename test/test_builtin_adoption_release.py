@@ -777,6 +777,14 @@ def test_a_shipped_version_unlike_the_pin_is_refused(tmp_path):
     assert pinned_tree_refusal(pin, manifest, tree, record_version="0.2.0") == "version_mismatch"
 
 
+def test_a_record_of_this_forks_own_copy_moves_to_the_pin(tmp_path):
+    from kiro_crew.apps.builtin_adoption_checks import pinned_tree_refusal
+
+    pin, manifest, tree = _pin_and_manifest(tmp_path, name="design-critique")
+    assert pinned_tree_refusal(pin, manifest, tree, record_version="1.2.0") is None
+    assert pinned_tree_refusal(pin, manifest, tree, record_version="1.2.1") == "version_mismatch"
+
+
 def test_a_host_older_than_the_pin_needs_is_refused(tmp_path, monkeypatch):
     import dataclasses
 

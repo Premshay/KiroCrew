@@ -21,9 +21,6 @@ BENIGN_APP_SPAWNS: frozenset[str] = frozenset(
         # covers. Fixed argv, no shell=True, no model-derived input -- the only
         # variables are a tmpdir path and a loop index.
         "apps/builtins/code_review_sage/tests/test_learning.py::test_concurrent_processes_both_land",
-        # Node executes test-owned probes against fixed fixture inputs and scripts.
-        "apps/builtins/design_critique/tests/test_capture_site_resolver_rule.py::_rules",
-        "apps/builtins/design_critique/tests/test_ssrf_guard_fail_closed.py::_run_node",
         # NOT subprocess spawns: the AST heuristic matches ``asyncio.run`` (attr
         # ``run`` on base ``asyncio``). These four TEST functions drive Code Review
         # Sage's ``_save_runs`` coroutine to completion without a running loop --
