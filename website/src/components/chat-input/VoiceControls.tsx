@@ -1,4 +1,6 @@
 import { ArrowUp, ArrowUpLeft, ArrowUpRight, Check, Headset, Keyboard, Loader2, Mic, MicOff, PenLine, Volume2, X } from 'lucide-react'
+import { offlineProps } from '../../utils/offline'
+import { usePaneOnline } from '../../lib/offlineReading'
 import { AnimatePresence } from 'framer-motion'
 import VoiceStatusBar from '../VoiceStatusBar'
 import VoiceDictationPanel from '../VoiceDictationPanel'
@@ -227,6 +229,7 @@ export function HoldToTalkBar({ manualHeight, setHoldTarget, touchPtt, disabled,
   voiceSettling: boolean
   holdBarLabel: string
 }) {
+  const paneOnline = usePaneOnline()
   return (
     <div className={`flex px-2.5 pt-2 pb-0.5 ${manualHeight !== null ? 'flex-1 min-h-0' : ''}`}>
       <Btn
@@ -255,6 +258,7 @@ export function HoldToTalkBar({ manualHeight, setHoldTarget, touchPtt, disabled,
         }`}
         disabled={disabled || micBlocked || optimizing || voiceSettling}
         aria-label={holdBarLabel}
+        {...(paneOnline ? {} : offlineProps(false, i18nT('utils.offline.use_voice')))}
       >
         <Mic size={15} className="shrink-0" />
         {holdBarLabel}
@@ -282,6 +286,7 @@ export function MicButton({ voiceHoldMode, voiceRecording, micIsModeSwitch, tran
   /** The push-to-talk key as an `aria-keyshortcuts` value; absent when no key applies. */
   micKeyShortcuts?: string
 }) {
+  const paneOnline = usePaneOnline()
   // While the hands-free loop runs, the mic is its stop (and barge-in) control.
   const micLabel = handsFreePhase
     ? handsFreePhase === 'speaking'
@@ -336,6 +341,10 @@ export function MicButton({ voiceHoldMode, voiceRecording, micIsModeSwitch, tran
       aria-label={micLabel}
       aria-keyshortcuts={micKeyShortcuts}
       title={micLabel}
+      /* Offline, only STARTING a capture is refused: the mode switch hands the
+         keyboard back and a running capture still stops, neither needing the
+         gateway. The capture start itself is refused in the voice engine. */
+      {...(paneOnline || micIsModeSwitch || voiceRecording ? {} : offlineProps(false, i18nT('utils.offline.use_voice')))}
       {...uiLocation('composer.voice')}
     >
       {!handsFreePhase && !micIsModeSwitch && transcribeInFlight ? <Loader2 size={18} className="animate-spin" /> : !micIsModeSwitch && micHeldElsewhere ? <MicOff size={18} /> : voiceHoldMode ? <><Keyboard size={18} /><span className="leading-none">{i18nT('components.chatInput.type_label')}</span></> : <Mic size={18} />}

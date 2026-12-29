@@ -34,6 +34,7 @@ import { Btn } from './ui'
 import { initialCompanySignIn, sameCompanyPortal } from '../utils/companySignIn'
 import ErrorNotice from './ErrorNotice'
 import KasProfileChoice from './KasProfileChoice'
+import KasSsoRegionField from './KasSsoRegionField'
 import { lazyRetry } from './lazyRetry'
 import { copyToClipboard } from '../utils/clipboard'
 import { safeHref } from '../utils/safeHref'
@@ -71,6 +72,7 @@ const SSO_LOCAL_AGENT_OFF_ID = 'kas-sso-local-agent-off'
  *  AWS refusal it ends with AWS's raw answer. */
 function ssoRefusalText(code: string, reason: string): string {
   if (code === 'invalid_region') return i18nT('components.kasLogin.sso_region_not_a_name')
+  if (code === 'region_not_served') return i18nT('components.kasLogin.sso_region_not_served')
   if (code === 'start_url_or_region_rejected') {
     return i18nT('components.kasLogin.sso_refused_in_region')
   }
@@ -281,13 +283,15 @@ function DeviceCodeCard({
           target="_blank"
           rel="noopener noreferrer"
           data-testid="kas-login-verification-link"
+          // Opens the issuer's page, which needs no crew link: live offline.
+          data-offline-local=""
           className="btn-sweep inline-flex h-11 w-full items-center justify-center rounded-lg bg-accent px-4 text-sm font-semibold text-accent-fg hover:bg-accent-hover focus-ring"
         >
           {i18nT('components.kasLogin.open_sign_in_page')}
         </a>
       ) : null}
-      <ShownLink url={session.verification_uri_complete} wrap className="mt-2" testId="kas-login-verification-url" />
-      <Btn type="button" onClick={() => void copyLink()} className={`mx-auto mt-2 ${SIGN_IN_TEXT_BUTTON}`} data-testid="kas-login-copy-link-text">
+      <ShownLink url={session.verification_uri_complete} wrap className="mt-2" testId="kas-login-verification-url" offlineLocal />
+      <Btn type="button" onClick={() => void copyLink()} className={`mx-auto mt-2 ${SIGN_IN_TEXT_BUTTON}`} data-testid="kas-login-copy-link-text" data-offline-local="">
         {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
         {copied ? i18nT('components.kasLogin.copied') : i18nT('components.kasLogin.copy_link')}
       </Btn>
@@ -352,6 +356,8 @@ function CopyButton({ value, label, testId, onCopied }: {
       type="button"
       onClick={onCopy}
       data-testid={testId}
+      // Copying needs no crew link, so it stays live in a pane that is offline.
+      data-offline-local=""
       className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border bg-bg px-2 text-[12px] font-medium text-muted hover:bg-bg-hover hover:text-text focus-ring"
     >
       {copied ? (
@@ -378,6 +384,8 @@ function LinkField({ value, onCopied }: { value: string; onCopied: (ok: boolean)
           target="_blank"
           rel="noopener noreferrer"
           data-testid="kas-login-verification-link"
+          // Opens the issuer's page, which needs no crew link: live offline.
+          data-offline-local=""
           className="min-w-0 flex-1 overflow-x-auto font-mono text-[13px] text-accent underline underline-offset-2 hover:text-accent-hover focus-ring"
         >
           {value}
@@ -532,7 +540,7 @@ function Chooser({
   // check their connection.
   const eitherBad = beginErrorCode === 'start_url_or_region_rejected'
   const startUrlBad = eitherBad || beginErrorCode === 'invalid_start_url'
-  const regionBad = eitherBad || beginErrorCode === 'invalid_region'
+  const regionBad = eitherBad || beginErrorCode === 'invalid_region' || beginErrorCode === 'region_not_served'
   const chrome = useChrome()
   return (
     <ViewShell
@@ -671,26 +679,12 @@ function Chooser({
             <p className="mt-1 text-[12px] leading-relaxed text-muted">
               {i18nT('components.kasLogin.sso_helper')}
             </p>
-            <label
-              className="mt-3 block text-[12px] font-medium text-text-strong"
-              htmlFor="kas-sso-region"
-            >
-              {i18nT('components.kasLogin.sso_region_label')}
-              <input
-                id="kas-sso-region"
-                type="text"
-                aria-label={i18nT('components.kasLogin.sso_region_label')}
-                aria-invalid={regionBad || undefined}
-                aria-describedby={regionBad ? SSO_ERROR_ID : undefined}
-                value={region}
-                onChange={(e) => setRegion(e.target.value)}
-                placeholder="us-east-1"
-                className="focus-ring mt-1 w-full rounded-lg border border-border bg-bg px-3 py-2 font-mono text-[13px] font-normal text-text-strong placeholder:text-muted aria-invalid:border-danger"
-              />
-            </label>
-            <p className="mt-1 text-[12px] leading-relaxed text-muted">
-              {i18nT('components.kasLogin.org_region_hint')}
-            </p>
+            <KasSsoRegionField
+              startUrl={startUrl}
+              region={region}
+              onRegion={setRegion}
+              errorId={regionBad ? SSO_ERROR_ID : undefined}
+            />
             <div className="mt-3 flex items-center gap-2">
               <Btn type="submit" primary disabled={!startUrlReady || busy}>
                 {i18nT('components.kasLogin.sso_continue')}
@@ -760,11 +754,13 @@ function Chooser({
         title={
           eitherBad
             ? i18nT('components.kasLogin.sso_start_url_or_region_invalid')
-            : regionBad
-              ? i18nT('components.kasLogin.sso_region_invalid')
-              : startUrlBad
-                ? i18nT('components.kasLogin.sso_start_url_invalid')
-                : i18nT('components.kasLogin.could_not_start_sign_in')
+            : beginErrorCode === 'region_not_served'
+              ? i18nT('components.kasLogin.sso_region_not_served_title')
+              : regionBad
+                ? i18nT('components.kasLogin.sso_region_invalid')
+                : startUrlBad
+                  ? i18nT('components.kasLogin.sso_start_url_invalid')
+                  : i18nT('components.kasLogin.could_not_start_sign_in')
         }
         message={ssoRefusalText(beginErrorCode, beginErrorReason) || beginError || null}
         report={beginErrorReport}
@@ -793,7 +789,8 @@ function Chooser({
   )
 }
 
-function LoopbackWaiting({
+/** Exported for its offline test. */
+export function LoopbackWaiting({
   session,
   provider,
   busy,
@@ -873,7 +870,7 @@ function LoopbackWaiting({
         testId="kas-login-settle-error"
       />
       <div className="mt-6 flex flex-wrap items-center gap-2">
-        <Btn type="button" primary disabled={busy} onClick={() => openAuthTab(session.auth_url)}>
+        <Btn type="button" primary disabled={busy} onClick={() => openAuthTab(session.auth_url)} data-offline-local="">
           <ExternalLink className="lucide-inline" />
           {i18nT('components.kasLogin.loopback_open_again')}
         </Btn>
@@ -885,7 +882,7 @@ function LoopbackWaiting({
       </div>
       {/* The page opens on its own after an await, which a popup blocker
           refuses; the address itself stays on screen as the way on. */}
-      <ShownLink url={session.auth_url} className="mt-3 max-w-md" testId="kas-login-auth-url" />
+      <ShownLink url={session.auth_url} className="mt-3 max-w-md" testId="kas-login-auth-url" offlineLocal />
       <button
         type="button"
         disabled={busy}

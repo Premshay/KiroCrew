@@ -798,7 +798,7 @@ class TestCreateAndDeletePinTheDirectory:
 
     @pytest.mark.parametrize("mask", [0o002, 0o022, 0o077])
     def test_the_named_fallback_publishes_a_correct_prompt(
-        self, tmp_path, mock_sel, force_named_fallback, mask
+        self, tmp_path, mock_sel, force_named_fallback, umask_022, mask
     ):
         """The path taken where the mount has no O_TMPFILE still creates cleanly."""
         previous_mask = os.umask(mask)

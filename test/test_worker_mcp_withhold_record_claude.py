@@ -129,6 +129,7 @@ def _client(
     projection = SessionProjection(
         params={"mcpServers": array},
         agent_spec={},
+        hidden_tools=frozenset(),
         withheld_servers=withheld,
         denied_builtin_tools=denied_builtin_tools,
     )

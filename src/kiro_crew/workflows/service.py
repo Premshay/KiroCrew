@@ -24,7 +24,7 @@ import functools
 import hashlib
 import logging
 import threading
-from typing import Any, Callable, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from kiro_crew import autonudge
 from kiro_crew.agent_discovery import list_agents
@@ -40,6 +40,7 @@ from kiro_crew.config import live
 from kiro_crew.llm_helpers import (
     ToolApprovalPolicy,
     acp_error_is_transient,
+    background_session_model,
     provider_active_model,
     provider_advertised_ids,
     resolve_substitute_set_model,
@@ -404,11 +405,13 @@ class WorkflowService:
         workflow_revision: int = 0,
         derived_from_workflow_id: str = "",
         derived_from_revision: int = 0,
+        before_start: Callable[[str], Awaitable[None]] | None = None,
     ) -> str:
         """Register work executed by a trusted host on the shared run substrate.
 
         Host runs publish lifecycle and progress only. Their driver keeps all
         product semantics, including planning, approvals, retries, and cleanup.
+        *before_start* is awaited with the id before the run is registered.
         """
         from kiro_crew.workflow_memory import capture_admission_execution
 
@@ -424,6 +427,8 @@ class WorkflowService:
             expected_store=expected_store,
             execution_context=captured_execution,
         )
+        if before_start is not None:
+            await before_start(run_id)
         handle = RunHandle(
             run_id=run_id,
             name=name or run_id,
@@ -1026,7 +1031,7 @@ class WorkflowService:
                 provider, author_is_new, _resumed = await self._sessions.get_or_create(
                     key,
                     agent=author_agent or "kirocrew-lite",
-                    model=author_model or None,
+                    model=author_model or await asyncio.to_thread(background_session_model),
                     start_priority=start_priority,
                     **author_effort_kwargs,
                 )
@@ -1334,12 +1339,14 @@ class WorkflowService:
         fallback_title: str = "",
         fallback_folder_id: str = "",
         launch: Any = None,
+        before_start: Callable[[str], Awaitable[None]] | None = None,
     ) -> dict:
         """Validate + launch a background run; return {run_id} or {error}.
 
         ``timeout_secs`` overrides the wall-clock ceiling for this run only (clamped
         into the runner's bounds). ``launch`` is one the caller read before its own
-        awaits (:meth:`_launch_of`).
+        awaits (:meth:`_launch_of`). ``before_start`` is awaited with the run's id
+        before anything of it runs; when it raises, the run does not start.
         """
         launch = launch or self._launch_of(session_key)
         vr = validate(source)
@@ -1366,6 +1373,8 @@ class WorkflowService:
         default_agent = await self._inherited_agent(memory_scope)
         if self._admission_closed():
             return {"error": "gateway admission is closed", "admission_closed": True}
+        if before_start is not None:
+            await before_start(run_id)
         started = await self._runner(
             run_id,
             timeout_secs=timeout_secs,
@@ -1739,12 +1748,14 @@ class WorkflowService:
         fallback_title: str = "",
         fallback_folder_id: str = "",
         apps_only: bool = False,
+        before_start: Callable[[str], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         """Run the exact current revision of a named saved workflow.
 
         With *apps_only* (a Crew API app's start) the run starts only when the owner
         allowed apps to run this very revision (:func:`apps_may_run`), judged on the
         same read that supplies the source, and any other workflow is not found.
+        *before_start* is :meth:`start`'s.
         """
         launch = self._launch_of(session_key)
         from kiro_crew.workflow_memory import capture_admission_execution
@@ -1779,6 +1790,7 @@ class WorkflowService:
                 author=author,
                 session_key=session_key or author,
                 execution_context=captured_execution,
+                before_start=before_start,
             )
             if "run_id" in started:
                 started.update(_run_provenance(definition))
@@ -1801,6 +1813,7 @@ class WorkflowService:
             fallback_title=fallback_title,
             fallback_folder_id=fallback_folder_id,
             launch=launch,
+            before_start=before_start,
         )
         if "run_id" in started:
             started.update(_run_provenance(definition))

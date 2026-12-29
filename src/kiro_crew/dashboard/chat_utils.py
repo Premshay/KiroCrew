@@ -592,8 +592,9 @@ def _validate_tool_name(tool_name: str, *, is_shell: bool = False, canonical_nam
     commands on every engine migration or tool rename.
 
     ``canonical_name`` is the adapter-authored tool identity that travelled
-    beside the title (``AcpEvent.tool_name``, read from the harness's own
-    ``_meta`` channel, never from the title or the model's ``description``).
+    beside the title: ``AcpEvent.tool_name``, else ``harness_tool_id``
+    (claude-agent-acp names a built-in like ``Grep`` only there). Neither is
+    ever the model's ``description``.
     The length cap protects the case where the title IS the only identity a
     hook can match on; when a canonical identity is present the title is
     content (a ``read`` title embeds the paths it reads, exactly as a shell
@@ -688,6 +689,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _DISPLAY_REDACTION_STRINGS_PER_ROW,
         _LEGACY_PLACEHOLDER,
         _NO_BASE,
+        _UNOWED_WINDOW_ROLES,
         BLOCKED_LINKS_KEY,
         REDACTION_RECORD_FIELDS,
         RETIRED_RECORD_KEYS,
@@ -763,6 +765,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         APP_AGENT_REFUSED_KIND,
         APP_MESSAGE_END,
         APP_MESSAGE_PREFIX,
+        APPROVAL_ANSWERED_PROMPT_KIND,
         AUTH_REQUIRED_KIND,
         AUTOMATION_NOTICE_KIND,
         AUTOMATION_STEER_META,
@@ -786,6 +789,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         MODEL_UNENTITLED_KIND,
         RECOVERY_PROVENANCE_META_KEY,
         REQUEUED_STEER_ROW_MID_META,
+        RESOURCE_INSTRUCTION_META_KEY,
         RESOURCE_WAKE_KIND,
         SEED_DECLINED_NOTICE_KIND,
         SESSION_START_FAILED_KIND,
@@ -809,6 +813,8 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         TOOLS_WITHHELD_NOTICE_KIND,
         TRANSIENT_RETRY_KIND,
         USAGE_LIMIT_KIND,
+        WEBHOOK_MESSAGE_KIND,
+        WEBHOOK_UNREAD_KEY,
         WIRE_AUTOMATION_META_KEY,
         WORKFLOW_FOLLOWUP_KIND,
         RecoveryPayload,
@@ -824,6 +830,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         app_inject_row,
         carries_attachments,
         has_recovery_provenance,
+        instruction_revision,
         is_synthetic_payload_item,
         is_synthetic_recovery_item,
         is_system_injection,
@@ -874,6 +881,8 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _maybe_inject_persona,
         _owe_listing_refresh,
         _pay_listing_refresh,
+        _publish_new_slot,
+        _publish_saved_link,
         _published_keys_of,
         _published_tab_names,
         _resettle_restricted_key,
@@ -897,6 +906,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         usage_transcript_keys,
     )
     from kiro_crew.dashboard.chat_utils_turn_recovery import (  # noqa: F401
+        _AUTO_RESUME_MSG,
         _CONTINUATION_BY_CAUSE,
         _FALSE_CURRENT_TOOL_BLOCKER_NEAR_MISS_RE,
         _FALSE_CURRENT_TOOL_BLOCKER_RE,
@@ -904,6 +914,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _MANUAL_RESUME_MSG,
         _READ_ONLY_PREPARATION_TOOLS,
         _REFUSAL_FALLBACK_RESUME_MSG,
+        _RESUME_BODY,
         _STOP_CANCELLED_REASON,
         _STOP_END_TURN,
         _STOP_REFUSAL,
@@ -987,10 +998,13 @@ if TYPE_CHECKING:  # names it serves from outside the family, from their homes
     )
     from kiro_crew.dashboard.slot_queue_repository import (  # noqa: F401
         ATTACHMENT_META_KEYS,
+        CHANNEL_REPLIES_KEY,
         PUT_BACK_KEY,
         source_channels_of,
     )
     from kiro_crew.dashboard.state import (  # noqa: F401
+        _TRANSIENT_ROLES,
+        AUTO_RESUME_RECOVERY_PREFIX,
         BUSY_RECOVERY_PREFIX,
         COMPACTION_RECOVERY_PREFIX,
         CONN_RECOVERY_PREFIX,
@@ -1060,6 +1074,7 @@ if TYPE_CHECKING:  # names it serves from outside the family, from their homes
     )
     from kiro_crew.security.redaction import (  # noqa: F401
         _token_param_exempt_prefixes,
+        reads_as_written_here,
     )
     from kiro_crew.security.redaction_allow import (  # noqa: F401
         allowed_hosts_for,
@@ -1070,7 +1085,9 @@ if TYPE_CHECKING:  # names it serves from outside the family, from their homes
         SPACELESS_SENTENCE_ENDS,
     )
     from kiro_crew.session_surface import (  # noqa: F401
+        add_dashboard_surfaced,
         cron_tab_name,
+        dashboard_surfaced_keys,
         dashboard_tab_name,
         has_dashboard_surface,
         set_dashboard_surfaced,

@@ -1,4 +1,3 @@
-import { registerScreenshotFailureTests } from './ChatPageScreenshotTests'
 /**
  * Coverage-directed tests for the ChatPage handlers that are only reachable
  * through a transcript row's own affordances or through a window event — the two
@@ -488,7 +487,7 @@ describe('ChatPage row callbacks — fork', () => {
     await act(async () => { await assistantProps!.onFork!(1) })
     const notice = await waitFor(() => screen.getByTestId('action-error'))
     const said = notice.textContent ?? ''
-    expect(said).toContain('Fork failed')
+    expect(said).toContain("Couldn't fork this chat")
     // `unwrap()` rejects with a SerializedError (a PLAIN OBJECT), so an `e instanceof
     // Error` test reads false and a `String(e)` fallback renders '[object Object]'.
     expect(said).toContain('network down')
@@ -1577,7 +1576,7 @@ describe('ChatPage run-in-terminal dispatch rollback (#10822)', () => {
       // reaches the user through the required error surface -- while the probe's
       // own transport error stays out of copy the user never asked for.
       const said = (await screen.findByTestId('action-error')).textContent ?? ''
-      expect(said).toContain('left open')
+      expect(said).toContain('The tab stays open')
       expect(said).not.toContain('network unavailable')
     } finally {
       stop()
@@ -1727,7 +1726,7 @@ describe('ChatPage run-in-terminal reuse-current (#11641)', () => {
       expect(results[0]).toMatchObject({ reqId: 're-copy-failed', ok: false, copied: false })
       const notice = await screen.findByTestId('action-error')
       expect(notice).toHaveAttribute('role', 'alert')
-      expect(notice.textContent).toContain("The command couldn't be copied")
+      expect(notice.textContent).toContain('The command could not be copied')
     } finally {
       stop()
     }
@@ -1756,7 +1755,7 @@ describe('ChatPage run-in-terminal reuse-current (#11641)', () => {
       // reuse-on cannot be honoured when the read failed, and that is stated.
       const notice = await screen.findByTestId('action-error')
       expect(notice).toHaveAttribute('role', 'alert')
-      expect(notice.textContent).toContain("terminal settings couldn't be read")
+      expect(notice.textContent).toContain('terminal settings did not load')
     } finally {
       stop()
       const id = dock.result.current.tabs[0]?.id
@@ -1912,4 +1911,30 @@ describe('ChatPage widget composer bridge', () => {
   })
 })
 
-registerScreenshotFailureTests({ apiSpy, renderTurn, getInputProps: () => inputProps })
+// A failed screen capture used to be discarded by a bare `catch {}` commented
+// "user cancelled" -- but cancellation is NOT an error path: the route answers a
+// cancelled capture with 200 `{"path": ""}`, which the caller's `if (path)`
+// guard absorbs. So the only things that reached that catch were real failures
+// (the 400 off macOS, the 120s capture timeout, the request never reaching the
+// gateway), and the user saw nothing at all.
+describe('ChatPage screen capture failures', () => {
+  it('reports a failed capture instead of swallowing it', async () => {
+    apiSpy('screenshot').mockRejectedValue(new Error('screenshot timed out'))
+    await renderTurn()
+    await waitFor(() => expect(inputProps?.onScreenshot).toBeTypeOf('function'))
+    await act(async () => { inputProps!.onScreenshot!() })
+    // The notice names the action, not just the transport text: a bare
+    // "screenshot timed out" above the composer tells the user nothing about
+    // which click failed.
+    expect(await screen.findByText("Couldn't take the screenshot. screenshot timed out")).toBeInTheDocument()
+  })
+
+  it('stays silent when the user cancels, which is not a failure', async () => {
+    // The cancelled shape: HTTP 200, empty path. No notice, no attachment.
+    apiSpy('screenshot').mockResolvedValue({ path: '' })
+    await renderTurn()
+    await waitFor(() => expect(inputProps?.onScreenshot).toBeTypeOf('function'))
+    await act(async () => { inputProps!.onScreenshot!() })
+    expect(screen.queryByText(/unknown error/i)).not.toBeInTheDocument()
+  })
+})

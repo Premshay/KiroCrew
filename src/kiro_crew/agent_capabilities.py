@@ -3,7 +3,7 @@
 Only this module interprets inheritance. Agent JSON stays a harness document;
 provenance, pending publication and local tombstones live in agent_state.
 Filesystem entry points run on a worker, never on the inference hot path.
-Credential-safe transport rendering lives in ``agent_capabilities_redaction``;
+Credential-safe transport rendering lives in ``agent_capabilities_masking``;
 patches through this facade reach that owner.
 """
 
@@ -36,7 +36,7 @@ from kiro_crew.agent import (  # noqa: F401 - preserved facade import
     agents_spec_lock,
     kiro_agents_dir_path,
 )
-from kiro_crew.agent_capabilities_redaction import (  # noqa: F401 - compatibility surface
+from kiro_crew.agent_capabilities_masking import (  # noqa: F401 - re-exported
     _argument_secrets,
     _contains_mask,
     _safe_view,
@@ -244,36 +244,50 @@ def _source(name: str, project: str, *, allow_private: bool = False) -> tuple[Pa
 
 
 def _rows(spec: dict, catalog: dict[str, str]) -> dict[str, dict]:
+    from kiro_crew.agent_capabilities_fields import FieldRefusal, approval_names, transport_field
+
     rows: dict[str, dict] = {section: {} for section in SECTIONS}
     servers = spec.get("mcpServers", {})
     if not isinstance(servers, dict):
-        raise CapabilityError("invalid_spec")
+        raise FieldRefusal("mcpServers")
     for name, transport in servers.items():
         if not agent_state.capability_transport_fields_valid(transport):
-            raise CapabilityError("invalid_spec")
+            raise FieldRefusal(transport_field(name, transport))
         rows["mcpServers"][name] = {
             k: copy.deepcopy(v) for k, v in transport.items() if k != "autoApprove"
         }
-        for tool in transport.get("autoApprove", []):
-            if not isinstance(tool, str):
-                raise CapabilityError("invalid_spec")
+        for tool in approval_names(name, transport):
             rows["autoApprove"][f"@{name}/{tool}"] = True
     for section in ("tools", "allowedTools"):
         items = spec.get(section, [])
         if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
-            raise CapabilityError("invalid_spec")
+            raise FieldRefusal(section)
         rows[section] = dict.fromkeys(items, True)
     inverse = {uri: key for key, uri in reversed(list(catalog.items()))}
     split = resource_rows(spec.get("resources", []), inverse)
     if split is None:
-        raise CapabilityError("invalid_spec")
+        raise FieldRefusal("resources")
     rows["skills"], rows["resources"] = split
     for section in ("prompt", "model"):
         if section in spec and spec[section] is not None:
             if not isinstance(spec[section], str):
-                raise CapabilityError("invalid_spec")
+                raise FieldRefusal(section)
             rows[section][section] = spec[section]
     return rows
+
+
+def _parent_rows(parent: dict, catalog: dict[str, str]) -> dict[str, dict]:
+    """:func:`_rows` of a parent template, whose refusal names no field.
+
+    A field refusal says "this Bot's file"; a parent template is another file, so
+    its bad field is a plain ``invalid_spec``, as it was before fields were named.
+    """
+    from kiro_crew.agent_capabilities_fields import FieldRefusal
+
+    try:
+        return _rows(parent, catalog)
+    except FieldRefusal as exc:
+        raise CapabilityError("invalid_spec") from exc
 
 
 def _materialize(base: dict, rows: dict[str, dict], catalog: dict[str, str]) -> dict:
@@ -323,6 +337,15 @@ def _materialize(base: dict, rows: dict[str, dict], catalog: dict[str, str]) -> 
     return result
 
 
+def _write_fork(path: Path, spec: dict) -> None:
+    """Write the fork *spec* to *path*; its hooks, copied from its parent, only narrow."""
+    from kiro_crew.host_import_ledger import crew_written
+
+    payload = (json.dumps(spec, indent=2) + "\n").encode("utf-8")
+    with crew_written(path, spec.get("hooks"), payload=payload, copied=True):
+        atomic_write(path, payload, restrict_to_owner=True)
+
+
 def _approval_ref(ref: str) -> tuple[str, str]:
     if not ref.startswith("@") or "/" not in ref or not all(ref[1:].split("/", 1)):
         error = CapabilityError("invalid_approval_ref", 400)
@@ -350,7 +373,7 @@ def resolve_effective(
 ) -> tuple[dict, dict, list[dict]]:
     """Pure resolver shared by previews, writes and background reconciliation."""
     accepted = copy.deepcopy(intent["accepted"])
-    current = _rows(parent, catalog)
+    current = _parent_rows(parent, catalog)
     overrides = intent["overrides"]
     changes = []
     for section in SECTIONS:
@@ -976,7 +999,7 @@ class CapabilityService:
             intent = {
                 "schema_version": 1,
                 "parent": snap["parent"],
-                "accepted": _rows(snap["parent_spec"], snap["catalog"]),
+                "accepted": _parent_rows(snap["parent_spec"], snap["catalog"]),
                 "overrides": {section: {} for section in SECTIONS},
                 "status": "pending",
             }
@@ -990,7 +1013,7 @@ class CapabilityService:
                             if key in own[section]
                             else {"action": "remove"}
                         )
-        parent_rows = _rows(snap["parent_spec"], snap["catalog"])
+        parent_rows = _parent_rows(snap["parent_spec"], snap["catalog"])
         # Explicit inherit advances the baseline below. Validate acceptance
         # against genuine Parent changes before any operation erases them.
         parent_changes = {
@@ -1002,7 +1025,7 @@ class CapabilityService:
         if reset_parent and intent is not None:
             intent["ordinary_local"] = {}
             intent["overrides"] = {section: {} for section in SECTIONS}
-            intent["accepted"] = _rows(snap["parent_spec"], snap["catalog"])
+            intent["accepted"] = _parent_rows(snap["parent_spec"], snap["catalog"])
         for op in request["operations"]:
             section, key, action = op["section"], op["id"], op["action"]
             if section in ("prompt", "model") and key != section:
@@ -1363,7 +1386,7 @@ class CapabilityService:
             raise CapabilityError("stale_binding")
         if snap["error"]:
             raise CapabilityError(snap["error"])
-        parent_rows = _rows(snap["parent_spec"], snap["catalog"])
+        parent_rows = _parent_rows(snap["parent_spec"], snap["catalog"])
         body = {
             "revision": snap["revision"],
             "operations": [
@@ -1625,11 +1648,7 @@ class CapabilityService:
                     except CapabilityError as exc:
                         if exc.code != "parent_missing":
                             raise
-                        atomic_write(
-                            root / (name + ".json"),
-                            json.dumps(spec, indent=2) + "\n",
-                            restrict_to_owner=True,
-                        )
+                        _write_fork(root / (name + ".json"), spec)
                     else:
                         if (
                             identity["scope"] != "global"
@@ -1672,11 +1691,7 @@ class CapabilityService:
                     "publish": publication,
                 }
                 agent_state._write(state)
-                atomic_write(
-                    root / (name + ".json"),
-                    json.dumps(spec, indent=2) + "\n",
-                    restrict_to_owner=True,
-                )
+                _write_fork(root / (name + ".json"), spec)
                 document["agents"][member]["kiro_agent"] = name
                 return document
 
@@ -1759,7 +1774,7 @@ class CapabilityService:
                 agent_state._write(state)
                 for snap, spec, target in committed:
                     path = root / (target + ".json")
-                    atomic_write(path, json.dumps(spec, indent=2) + "\n", restrict_to_owner=True)
+                    _write_fork(path, spec)
                     document["agents"][snap["member"]]["kiro_agent"] = target
                 return document if changed_binding else None
 
@@ -1935,7 +1950,7 @@ def reconcile_member_capabilities(member: str) -> None:
 
 # Forward facade patches to the owner as well.
 
-_OWNERS = ("kiro_crew.agent_capabilities_redaction",)
+_OWNERS = ("kiro_crew.agent_capabilities_masking",)
 for _owner in _OWNERS:
     _importlib.import_module(_owner)
 _EXPORTS: dict[str, str] = {}

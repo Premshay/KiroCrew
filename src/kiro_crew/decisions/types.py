@@ -143,6 +143,8 @@ class Answer:
     value: object
     p: float
     confidence: float | None = None
+    #: For a ``Choice``: the most that any other option can have, when the provider says.
+    next_p: float | None = None
     #: The provider's one-line account of the answer, when it sent one (``note`` on
     #: the wire, bounded by the adapter). Display text for a card, never consumed.
     note: str = ""

@@ -470,6 +470,7 @@ class ChannelAgent:
     # grant. Set while ``_approval_future`` is pending, cleared with it.
     _pending_approval_command: str = field(default="", repr=False)
     _pending_approval_person_only: bool = field(default=False, repr=False)
+    _pending_approval_id: str = field(default="", repr=False)
     #: The mode whose switch answered the waiting card, ``""`` when a person did.
     _approval_answered_by: str = field(default="", repr=False)
     # The provider's text when the last lost-session verdict was a credential

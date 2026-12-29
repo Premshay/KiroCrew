@@ -35,6 +35,7 @@ from kiro_crew.acp._dispatch import (
     parse_prompt_token_usage,
     parse_refusal,
     parse_usage_cost,
+    parse_usage_model,
     parse_usage_update,
     redact_text,
     sum_credit_values,
@@ -103,6 +104,8 @@ def _track_usage_update(self: AcpClient, msg: JsonRpcMessage) -> None:
         from kiro_crew.vendor_limits import note_usage_meta
 
         note_usage_meta(update)
+        if (model := parse_usage_model(update)) is not None:
+            self.last_prompt_stats.answered_by = model
     elif kind == UPDATE_CONFIG_OPTION:
         self._handle_config_option_update(msg)
     elif kind == UPDATE_AVAILABLE_COMMANDS:
