@@ -16,11 +16,6 @@ _KNOWN = {
     "kiro_crew.channel": {"_APPROVAL_TIMEOUT_SECS", "atomic_write"},
     "kiro_crew.agent_capabilities": {"atomic_write", "member_backend_warning"},
     "kiro_crew.acp.client": {"_is_transient_raw_error"},
-    "kiro_crew.apps.builtins.design_critique.backend.routes": {
-        "app_data_dir",
-        "redact_credentials",
-        "redact_exfiltration_urls",
-    },
 }
 
 
@@ -32,7 +27,7 @@ def _patches() -> dict[str, set[str]]:
     import ast
 
     for path, _text, tree in source_corpus.parsed_candidates(
-        require_any=("channel", "agent_capabilities", "kiro_crew.acp", "design_critique")
+        require_any=("channel", "agent_capabilities", "kiro_crew.acp")
     ):
         rel = path.relative_to(source_corpus.src_root()).with_suffix("")
         module = ".".join(("kiro_crew", *rel.parts)).removesuffix(".__init__")

@@ -75,9 +75,7 @@ class TestClientSignals:
         client._track_claude_background_task(_task_message("task_started"))
         assert client.has_background_work is True
 
-        client._track_claude_background_task(
-            _task_message("task_notification", status="completed")
-        )
+        client._track_claude_background_task(_task_message("task_notification", status="completed"))
         assert client.has_background_work is False
 
     def test_a_terminal_patch_settles_a_task_without_a_notification(self, tmp_path):

@@ -63,6 +63,7 @@ from kiro_crew import platform_compat
 from kiro_crew._facade_bindings import own_methods
 from kiro_crew.config import live
 from kiro_crew.executors import run_in_embed_pool
+from kiro_crew.external_message_contract import is_out_of_memory
 from kiro_crew.frontmatter import SKILL_UPDATE, frontmatter_value
 from kiro_crew.history_consolidation_memory import _semantic_snapshot
 from kiro_crew.history_consolidation_selection import (
@@ -76,7 +77,10 @@ from kiro_crew.history_consolidation_selection import (
     _select_semantic_rows,
     _SemanticSelection,
 )
-from kiro_crew.history_consolidation_skills import _session_touched_sensitive
+from kiro_crew.history_consolidation_skills import (
+    _rotated_session_touched_sensitive,
+    _session_touched_sensitive,
+)
 from kiro_crew.history_consolidation_span import (  # noqa: F401 - facade re-exports
     _CONSOLIDATION_DEFERRED,
     _CONSOLIDATION_EMPTY,
@@ -115,6 +119,7 @@ from kiro_crew.skills_dedupe import (
     VERDICT_NEW,
     VERDICT_UPDATE,
 )
+from kiro_crew.skills_drafting import note_check, skill_drafting
 from kiro_crew.skills_script_validator import validate_skill_script
 from kiro_crew.vector_memory_constants import (
     _MAX_CONSOLIDATION_SEMANTIC_VALUE_CHARS,
@@ -234,6 +239,7 @@ class HistoryConsolidator:
     _release_consolidation_lease = _lease._release_consolidation_lease
     _lease_is_current = _lease._lease_is_current
     _lease_fence = _lease._lease_fence
+    _advance_history_marker = _lease._advance_history_marker
     _advance_history_marker_now = _lease._advance_history_marker_now
     _advance_history_marker_fenced = _lease._advance_history_marker_fenced
     _mark_consolidated_fenced = _lease._mark_consolidated_fenced
@@ -497,32 +503,6 @@ class HistoryConsolidator:
         """
         state = await asyncio.to_thread(self._log.consolidation_retry_state, key, span.total)
         return state[0] + 1 >= _CONSOLIDATION_MAX_ATTEMPTS
-
-    async def _advance_history_marker(
-        self, key: str, span: AttemptedSpan, lease: str | None = None
-    ) -> None:
-        """Make durable the progress a finished history span represents.
-
-        The one place that decides, from the span alone, whether a pass advanced
-        the whole-message ``last_consolidated`` marker or only the sub-message
-        offset INSIDE an over-budget head — used identically on the success path
-        and the abandon-at-cap path, since both end a slice and hand the next
-        pass the slice after it.
-
-        A span is a NON-FINAL sub-slice when its prompt advanced the sub-offset
-        (``sub_prompted > sub_offset``) but did not reach the end of the head
-        (``prompted`` still at ``offset``, i.e. the message marker was told not to
-        move). That case advances the durable sub-offset to ``sub_prompted`` so
-        the next pass resumes at the next slice; every other case — a final slice
-        (``prompted`` moved past the whole chunk prefix, head plus any
-        display-only rows carried with it) or an ordinary message-aligned
-        chunk — advances ``last_consolidated`` to ``prompted`` and clears the
-        sub-offset. Both run off the event loop (blocking file IO).
-
-        *lease* fences the write on this pass's acquisition token (see
-        ``_lease_fence``); a lost lease raises ``_LeaseLostMidRun``.
-        """
-        await asyncio.to_thread(self._advance_history_marker_fenced, key, span, lease)
 
     async def _note_failed_attempt(
         self, key: str, span: AttemptedSpan, reason: str, lease: str | None = None
@@ -1393,7 +1373,9 @@ class HistoryConsolidator:
             return total, unconsolidated, False
         if not self.retry_eligible(key, message_count=total):
             return None
-        sensitive = self._log.read_newest_first(key, _session_touched_sensitive)
+        sensitive = self._log.read_newest_first(
+            key, _session_touched_sensitive
+        ) or _rotated_session_touched_sensitive(self._log, key)
         return total, unconsolidated, sensitive
 
     async def _session_end_pass(self, key: str, claim: _CountClaim) -> None:
@@ -1462,7 +1444,9 @@ class HistoryConsolidator:
         total = self._log._count_messages(key, hold_writer_lock=hold_writer_lock)
         return max(0, total - marker), total, (generation, marker, sub_offset)
 
-    async def _drain_history(self, key: str) -> _ConsolidationRefusedSentinel | ConsolidationOutcome | None:
+    async def _drain_history(
+        self, key: str
+    ) -> _ConsolidationRefusedSentinel | ConsolidationOutcome | None:
         """Run up to :data:`_HISTORY_PASSES_PER_TRIGGER` history passes for *key*.
 
         A later pass runs while the cursor moves, rows are left and none was
@@ -1529,7 +1513,9 @@ class HistoryConsolidator:
         first_pass = True
         while True:
             messages = await asyncio.to_thread(self._log._read_messages, key)
-            if _session_touched_sensitive(messages):
+            if _session_touched_sensitive(messages) or await asyncio.to_thread(
+                _rotated_session_touched_sensitive, self._log, key
+            ):
                 if first_pass:
                     self._logger.info("consolidate_now skipped for %s: sensitive session", key)
                 else:
@@ -1619,9 +1605,11 @@ _BOUND_FOR_IMPORTERS = (
     extracted_lesson_applies,
     frontmatter_value,
     hashlib,
+    is_out_of_memory,
     is_warm_task_brief_message,
     json,
     math,
+    note_check,
     os,
     parse_llm_json,
     platform_compat,
@@ -1630,6 +1618,7 @@ _BOUND_FOR_IMPORTERS = (
     redact_exfiltration_urls,
     run_in_embed_pool,
     scope_is_admissible,
+    skill_drafting,
     strip_image_refs,
     timezone,
     urllib,
@@ -1656,6 +1645,7 @@ _SURFACE = frozenset().union(globals(), *(vars(_sys.modules[o]) for o in _OWNERS
     for n, m in vars(HistoryConsolidator).items()
     if getattr(m, "__module__", None) in _MEMBER_OWNERS
 }
+_SURFACE -= {"_ask_and_stage"}  # a helper the split file lacked: private to its owner
 # Callers import the class from ``kiro_crew.history``, the path it is named by; set here so
 # the name holds however the class is first imported (that facade loads this on first use).
 HistoryConsolidator.__module__ = "kiro_crew.history"
@@ -1741,6 +1731,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _head_exceeds_budget,
         _head_slice_ceiling_reached,
         _lesson_extraction_disabled,
+        _never_prompted,
         _prompt_rows,
         _slice_boundary,
         _slice_head_for_budget,

@@ -958,9 +958,7 @@ async def test_resolve_permission_reports_the_floor_rule(monkeypatch):
 _IDENTITY_GATED_APPROVAL_CALLERS = Counter(
     {
         ("acp/client_permissions.py", "_handle_permission"): 1,
-        ("apps/builtins/auto_improvement/spine/agent_runner.py", "_approve"): 1,
-        ("apps/builtins/code_review_sage/sage_lib/review_pool.py", "_send"): 1,
-        ("channel.py", "_stream_task"): 4,
+        ("channel.py", "_approve"): 1,
         ("cli_chat.py", "_answer_permission"): 1,
         # An installed App's listed tool: matched only on the host-read identity
         # (``agent_turn_limits.call_names`` needs ``mcp_identity_trusted``).
@@ -1434,9 +1432,9 @@ def test_an_identity_bearing_consultation_forwards_app(monkeypatch):
         )
 
     monkeypatch.setattr(hooks_mod.HookManager, "on_tool_call", _gate)
-    reason = floor.refusal_for(_shell_event(36, "ls"), app="code-review-sage", security_only=False)
+    reason = floor.refusal_for(_shell_event(36, "ls"), app="issue-radar", security_only=False)
     assert reason == "policy"
-    assert seen["app"] == "code-review-sage"
+    assert seen["app"] == "issue-radar"
 
 
 def test_an_identity_bearing_consultation_is_counted(monkeypatch):
@@ -1751,10 +1749,7 @@ async def test_channel_human_approval_audits_the_transport_result(monkeypatch, a
     assert order[0][1]["metadata"] == {"human_decision": "trust"}
     assert order[2][1]["outcome"] == expected
     assert order[2][1]["tool_name"] == "Running: ls -la"
-    if approval_sent:
-        assert "metadata" not in order[2][1]
-    else:
-        assert order[2][1]["metadata"] == {"human_decision": "trust"}
+    assert order[2][1]["metadata"] == {"human_decision": "trust"}
     assert channel.trusted is True
 
 

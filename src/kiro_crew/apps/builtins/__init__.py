@@ -1,12 +1,5 @@
-# Built-in apps package.
-
-BUILTIN_NAMES: list[str] = [
-    "auto_improvement",
-    "aws_control",
-    "code_review_sage",
-    # MERGE-REVIEW: The standalone pin lacks our saved reviews and scope builder.
-    "design_critique",
-]
+# Built-in apps package. ``workflows`` is found by its ``app.json`` and runs its own
+# backend process; no package here registers code in the gateway process.
 
 # Deploy-web lives in the core deploy module, not as a separate builtin.
 # Kept as a constant so the startup migration can identify stale installs.
@@ -16,7 +9,7 @@ _MIGRATED_BUILTINS: list[str] = [
     "deploy-web",
     "deploy_web",
     # The auto-triage pipeline is not an app: it is one of Issue Radar's
-    # dashboards. Dropping it from BUILTIN_NAMES stops it being REGISTERED, but an
+    # dashboards. Deleting its package stops it being REGISTERED, but an
     # install that already has it keeps the directory and its installed.json
     # entry -- leaving an App Store card for an app with no manifest behind it,
     # present enough to show and not present enough to open. Both spellings are
@@ -60,3 +53,8 @@ _FOLDED_OFF_BY_DEFAULT: frozenset[str] = frozenset({"channels"})
 # still owed that promotion reads ``enabled: false`` without its user having chosen
 # it; any other folded built-in's ``enabled: false`` is the user's own opt-out.
 _FOLDED_PROMOTED_BUILTINS: frozenset[str] = frozenset({"command-bar"})
+
+# Record versions a former built-in of this fork registered past its adoption pin. The
+# copy is gone, so such a record moves to its pinned App Store release like any other
+# (``builtin_adoption_checks.pinned_tree_refusal``).
+_FORK_RECORD_VERSIONS: dict[str, str] = {"design-critique": "1.2.0"}

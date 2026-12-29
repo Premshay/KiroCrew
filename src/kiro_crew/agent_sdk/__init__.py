@@ -73,6 +73,7 @@ from kiro_crew.agent_sdk.backends import (
     CODEX_CLI_OVERRIDE_UNUSABLE,
     CODEX_CLI_UNRESOLVED,
 )
+
 #: Every other name the facade re-exports, by the submodule that defines it. Each loads on
 #: first use (:func:`__getattr__`, PEP 562): importing the facade runs none of them, so a
 #: process that only needs one name, or none, does not hold the backend registry, the
@@ -132,6 +133,7 @@ _LAZY_EXPORTS: dict[str, tuple[str, ...]] = {
         "kas_engine_verdict",
         "kas_session_spec",
         "kas_start_was_refused",
+        "spec_narrows_server_tools",
         "spec_with_default_crew_servers",
         "spec_withholds_server_whole",
     ),
@@ -196,6 +198,7 @@ if TYPE_CHECKING:
         kas_engine_verdict,
         kas_session_spec,
         kas_start_was_refused,
+        spec_narrows_server_tools,
         spec_with_default_crew_servers,
         spec_withholds_server_whole,
     )
@@ -223,6 +226,7 @@ else:
     def __dir__() -> list[str]:
         """The module's names, the lazy re-exports included before their first use."""
         return sorted(set(globals()) | set(_LAZY_MODULE))
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -381,6 +385,24 @@ def cached_mcp_tool_names(server: str) -> list[str] | None:
     return cached(server)
 
 
+def mcp_grant_pattern(entry: str) -> str | None:
+    """``<server>/<tool glob>`` that KAS runs unasked for the ``allowedTools`` *entry*, or
+    ``None`` when it grants nothing. Imported lazily, as above."""
+    from kiro_crew.acp.kas_permissions import _mcp_pattern
+
+    return _mcp_pattern(entry)
+
+
+def mcp_runs_unasked(
+    spec: dict[str, Any], server: str, agent_id: str = ""
+) -> tuple[Callable[[str], bool], bool, list[str]]:
+    """Which tools of MCP *server* KAS runs under *spec* with no permission request: one by
+    name, every one, and the names the rules write out. Imported lazily, as above."""
+    from kiro_crew.acp.kas_auto_approve import mcp_runs_unasked as unasked
+
+    return unasked(spec, server, agent_id)
+
+
 def watch_agent_turns(provider: object, callback: Callable[[], None] | None) -> bool:
     """Call *callback* when *provider*'s agent starts a turn between prompts; ``None`` stops it.
 
@@ -414,6 +436,7 @@ __all__ = [
     "crew_added_server_entries",
     "spec_with_default_crew_servers",
     "spec_withholds_server_whole",
+    "spec_narrows_server_tools",
     "CODEX_CLI_ADAPTER_MISSING",
     "CODEX_CLI_OVERRIDE_UNUSABLE",
     "CODEX_CLI_UNRESOLVED",
@@ -424,6 +447,8 @@ __all__ = [
     "batch_guard_refusal_outcome",
     "mcp_call_arguments",
     "cached_mcp_tool_names",
+    "mcp_grant_pattern",
+    "mcp_runs_unasked",
     "harness_id_tool_name",
     "claude_fused_mcp_tool",
     "watch_agent_turns",

@@ -1067,18 +1067,20 @@ async def test_code_mode_resume_refusal_keeps_the_old_chat(tmp_path, agents_dir,
         if method != "session/load":
             return await send(method, params)
         wire.sent.append((method, params))
-        wire._frame({
-            "jsonrpc": "2.0",
-            "id": len(wire.sent),
-            "error": {
-                "code": -32603,
-                "message": "Internal error",
-                "data": {
-                    "details": "This session was started in Code Mode (experimental), "
-                    "which is off in this run, so it can't be resumed.",
+        wire._frame(
+            {
+                "jsonrpc": "2.0",
+                "id": len(wire.sent),
+                "error": {
+                    "code": -32603,
+                    "message": "Internal error",
+                    "data": {
+                        "details": "This session was started in Code Mode (experimental), "
+                        "which is off in this run, so it can't be resumed.",
+                    },
                 },
-            },
-        })
+            }
+        )
         return len(wire.sent)
 
     monkeypatch.setattr(client, "_send_request", refuse_code_mode_load)

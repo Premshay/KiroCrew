@@ -215,8 +215,8 @@ class TestDecisionsSettingCrossLayer:
             f"the reader names {sorted(frontend - backend)} which the backend does "
             "not ship: a strip line waiting for a record nothing writes"
         )
-        monkeypatch.setattr(decisions, "_sampling_admits_anybody", lambda: False)
-        monkeypatch.setattr(decisions, "_judge_lane", lambda _armed: "jev")
+        monkeypatch.setattr(decisions, "_sampling_admits_anybody", lambda *_: False)
+        monkeypatch.setattr(decisions, "_judge_lane", lambda *_: "jev")
         rows = decisions._points({}, permits=False)
         assert [row["id"] for row in rows] == list(DECISION_POINT_NAMES)
         assert {row["id"] for row in rows} - frontend == backend - frontend

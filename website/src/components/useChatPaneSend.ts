@@ -25,6 +25,7 @@ import { resolveAskAfterSend } from '../lib/resolveAskAfterSend'
 import type { ComposerHandle } from '../chat-core/composer/Composer'
 import { isComposerSendHeld } from '../utils/composerSendHolds'
 import { i18nT } from '../i18n/t'
+import { usePaneOnline } from '../lib/offlineReading'
 import type { useChatPaneDraft } from './useChatPaneDraft'
 
 /**
@@ -130,6 +131,7 @@ export function useChatPaneSend({ slotKey, crewmate, dispatch, draft, composerRe
   const [slashError, setSlashError] = useState<{ slot: string; message: string; elsewhere?: boolean } | null>(null)
   // A whole message staged as the quote of the next send (one at a time, dropped
   // on a slot switch). Both send paths consume it; a failed send restages it.
+  const paneOnline = usePaneOnline()
   const messageQuote = useMessageQuote({ slot: slotKey, revealComposer, assistantName: crewmate ? (crewmate.label || crewmate.name) : undefined })
   const { consume: consumeQuote, recoverInto: recoverQuoteInto } = messageQuote
   /** Say, in the transcript that owns the message, that it never went out.
@@ -262,6 +264,9 @@ export function useChatPaneSend({ slotKey, crewmate, dispatch, draft, composerRe
     //
     // `queueOnly` (the MCP sign-in notice's button): the send must start its
     // own turn, so a crewmate chat leaves out `responsive`, which steers first.
+    // An embedded pane offline sends nothing, whichever gesture asked (Enter,
+    // Send, a follow-up chip's double-click): the draft stays in the composer.
+    if (!paneOnline) { onOutcome?.('refused'); return false }
     const text = (optionText || input).trim()
     // A staged quote alone is a sendable message. An option pill's send is its
     // own text and leaves the stage untouched, as it leaves files and pastes.
@@ -493,7 +498,7 @@ export function useChatPaneSend({ slotKey, crewmate, dispatch, draft, composerRe
       void resolveAskAfterSend(receipt.body, askAtSend, dispatch, slotKey)
       return delivered
     })
-  }, [input, pendingFiles, pasteBlocks, setPasteBlocks, busy, running, paneSlot?.running, crewmate, slotKey, project, dispatch, restoreIntoComposer, reportSendFailure, scrollToBottom, consumeQuote, recoverQuoteInto, interceptPaneSlash, markCrewmateSent, announceSent, beforeSend, composerRef, mountedRef, slotKeyRef, setInput, setPendingFiles, takeRecovered, readPastes, inputRef, draft.pendingFilesRef])
+  }, [paneOnline, input, pendingFiles, pasteBlocks, setPasteBlocks, busy, running, paneSlot?.running, crewmate, slotKey, project, dispatch, restoreIntoComposer, reportSendFailure, scrollToBottom, consumeQuote, recoverQuoteInto, interceptPaneSlash, markCrewmateSent, announceSent, beforeSend, composerRef, mountedRef, slotKeyRef, setInput, setPendingFiles, takeRecovered, readPastes, inputRef, draft.pendingFilesRef])
 
   // Mid-turn steer: inject the composer content into the RUNNING turn instead
   // of queueing behind it. The pane's counterpart to ChatPage.steer, on the

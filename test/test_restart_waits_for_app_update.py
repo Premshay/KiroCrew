@@ -103,7 +103,7 @@ class TestTheDashboardRestart:
             "kiro_crew.cli.drain_log_queue_before_hard_exit", AsyncMock(return_value=None)
         )
         monkeypatch.setattr(platform_compat, "hard_exit", lambda code: order.append(f"exit:{code}"))
-        monkeypatch.setenv("INVOCATION_ID", "abc")
+        monkeypatch.setenv("KIROCREW_SERVICE_MANAGED", "1")
         set_owner_id("U_OWNER")
         orch = MagicMock()
         orch.dashboard_state = None
@@ -133,7 +133,9 @@ class TestTheDashboardRestart:
         monkeypatch.setattr(updates, "reexec_python_module", execs)
         state = _dashboard_state()
 
-        assert not await updates._restart_gateway(state, resolver=lambda: _executable(tmp_path))
+        assert not (
+            await updates._restart_gateway(state, resolver=lambda: _executable(tmp_path))
+        ).restarted
 
         execs.assert_not_called()
         state.sessions.close_all.assert_not_awaited()
@@ -156,7 +158,7 @@ class TestTheDashboardRestart:
         monkeypatch.setattr(auto_update, "settle_for_restart", _settle)
         monkeypatch.setattr("kiro_crew.slack.events.sel", lambda: MagicMock())
         monkeypatch.setattr(platform_compat, "hard_exit", lambda code: order.append(f"exit:{code}"))
-        monkeypatch.setenv("INVOCATION_ID", "abc")
+        monkeypatch.setenv("KIROCREW_SERVICE_MANAGED", "1")
         set_owner_id("U_OWNER")
         orch = MagicMock()
         orch.dashboard_state = None
@@ -177,7 +179,9 @@ class TestTheDashboardRestart:
         monkeypatch.setattr(updates, "resolve_restart_launcher", lambda: None)
         state = _dashboard_state()
 
-        assert not await updates._restart_gateway(state, resolver=lambda: str(tmp_path / "gone"))
+        assert not (
+            await updates._restart_gateway(state, resolver=lambda: str(tmp_path / "gone"))
+        ).restarted
 
         settle.assert_not_awaited()
         assert auto_update.restart_hold_reason() == ""

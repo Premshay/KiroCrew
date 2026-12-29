@@ -72,6 +72,7 @@ _PROVIDER_EFFORT_ID_SITES = (
     "a session runs in place of one it does not offer",
     "the option check in ``apply_turn_effort``, which also names the option whose "
     "``currentValue`` is read before a Bot thread's background push",
+    "the confirmed option value read in ``reported_effort``",
 )
 
 
@@ -107,7 +108,7 @@ def test_no_site_that_asks_about_effort_spells_the_id_itself() -> None:
     assert 'supports_config_option("effort")' not in body + writer
     assert 'set_config_option("effort"' not in body + writer
     assert writer.count("effort_config_option_id(backend)") == 1
-    assert body.count("effort_config_option_id(self._client.backend)") == 4
+    assert body.count("effort_config_option_id(self._client.backend)") == 5
     assert body.count("effort_config_option_id(ACP_BACKEND_KAS)") == 2
     assert body.count("effort_config_option_id(backend)") == 1
 

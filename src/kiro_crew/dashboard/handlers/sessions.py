@@ -54,6 +54,7 @@ if TYPE_CHECKING:
         _MAX_BONUS_NAME_CHARS,
         _REASON_ACCOUNT_UNPROVEN,
         _REASON_API_KEY,
+        _REASON_API_KEY_NO_CREDITS,
         _REASON_PLAN_WITHOUT_LIMIT,
         _REASON_SIGNIN_REQUIRED,
         _WHOAMI_DIFFERENT,
@@ -189,6 +190,7 @@ if TYPE_CHECKING:
         api_sessions_summarize,
     )
     from kiro_crew.dashboard.handlers.sessions_parts.delete_claim import (  # noqa: F401
+        _CLOSED_ROW_FLUSH_SECS,
         _CRON_RELEASE_ATTEMPTS,
         _CRON_RELEASE_BACKOFF_SECS,
         CRON_OWNERSHIP_UNKNOWN_CODE,
@@ -199,6 +201,7 @@ if TYPE_CHECKING:
         _HistoryDeleteClaim,
         _OwnerKeyUnreadable,
         _capture_history_delete_claim,
+        _closed_row_units,
         _cron_ownership_unknown_refusal,
         _cron_store_refusal,
         _delete_history_session,
@@ -213,6 +216,8 @@ if TYPE_CHECKING:
         _release_cron_ownership,
         _resolve_history_delete_claim,
         _rollback_ledger_exclusion,
+        _row_crew_log_slots,
+        _row_slot_spellings,
         _stranded_job_ids,
         _unstrand_shared_ledger_unit,
         _warn_stranded_cron_ownership,
@@ -233,6 +238,7 @@ if TYPE_CHECKING:
         _clear_history_rows,
         _clearable_history_keys,
         _delete_claimed_session,
+        _forget_saved_copies,
         _release_work_binding,
         _user_only_query,
         api_session_delete,
@@ -243,12 +249,16 @@ if TYPE_CHECKING:
         _HEARTBEAT_ID_MAX_CHARS,
         _HEARTBEAT_SUBAGENTS_MAX,
         _MODEL_THINK_WINDOW_DEFAULT_SECS,
+        _end_on_own_job,
+        _keepalive_body,
         _model_think_window,
         _note_tool_heartbeat,
         _forget_wait,
+        _own_job_ended,
         _provider_steer_stamp,
         _refuse_override_answer,
         _resolve_app_approval,
+        _run_keepalive,
         _service_wait_ping,
         _queued_ids,
         _subagent_activity_at,
@@ -405,7 +415,7 @@ if TYPE_CHECKING:
     from kiro_crew.sandbox import configured_sandbox_mode  # noqa: F401
     from kiro_crew.sandbox import scrub_agent_subprocess_env  # noqa: F401
     from kiro_crew.sandbox import wrap_argv  # noqa: F401
-    from kiro_crew.search_shown_text import shown_text  # noqa: F401
+    from kiro_crew.search_shown_text import installed_text, rules_added, shown_text  # noqa: F401
     from kiro_crew.security import redact  # noqa: F401
     from kiro_crew.security import redact_credentials  # noqa: F401
     from kiro_crew.security import redact_exfiltration_urls  # noqa: F401
@@ -443,6 +453,7 @@ if TYPE_CHECKING:
     from kiro_crew.platform_compat import _SUBPROCESS_NO_WINDOW  # noqa: F401
     from kiro_crew.platform_compat import kill_and_reap  # noqa: F401
     from kiro_crew.sandbox import cgroup_scope_argv  # noqa: F401
+    from kiro_crew.sandbox_wrap import held_wrap  # noqa: F401
 
 from kiro_crew import _facade_mirror
 from kiro_crew.dashboard.handlers._shared import guard_owner_surface_routes

@@ -6,7 +6,7 @@ import argparse
 import asyncio
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from default_data_home_helpers import default_data_home  # noqa: F401
@@ -427,7 +427,11 @@ class TestOnSessionExpire:
 
         # reset still called despite callback failure
         mock_reset.assert_called_once_with(
-            "expired-key", expect_session=sess, skip_if_busy=True, skip_if_injecting=True
+            "expired-key",
+            expect_session=sess,
+            skip_if_busy=True,
+            skip_if_injecting=True,
+            refuse_if=ANY,
         )
 
 
@@ -717,7 +721,11 @@ class TestExpireIdleSelFailure:
 
         callback.assert_called_once_with("expired-cb")
         mock_reset.assert_called_once_with(
-            "expired-cb", expect_session=sess, skip_if_busy=True, skip_if_injecting=True
+            "expired-cb",
+            expect_session=sess,
+            skip_if_busy=True,
+            skip_if_injecting=True,
+            refuse_if=ANY,
         )
 
 

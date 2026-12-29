@@ -23,6 +23,7 @@ import { useAppDispatch } from '../store'
 import { triggerRefresh } from '../store/dashboardSlice'
 
 import ListDetailBack from '../components/ListDetailBack'
+import { useOwnerOnlyAction } from '../hooks/sharedCrew/useOwnerOnlyAction'
 import { useAutoGrowTextarea } from '../hooks/useAutoGrowTextarea'
 import { useListDetailView } from '../hooks/useListDetailView'
 import { i18nT } from '../i18n/t'
@@ -663,6 +664,7 @@ const apiError = (err: unknown, fallback: string) => {
 }
 
 export default function ChannelPage() {
+  const closeHeld = useOwnerOnlyAction('session.delete')
   const [channels, setChannels] = useState<Channel[]>([])
   const [presets, setPresets] = useState<Preset[]>(FALLBACK_PRESETS)
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -1512,7 +1514,8 @@ export default function ChannelPage() {
                         closeDetail()
                     }}
                     danger
-                    title={i18nT('pages.channelPage.close_channel')}
+                    disabled={closeHeld}
+                    title={closeHeld ? i18nT('sharedCrew.owner_only') : i18nT('pages.channelPage.close_channel')}
                   >
                     <X className="lucide-inline" /> {i18nT('pages.channelPage.close')}
                   </Btn>
@@ -1543,7 +1546,7 @@ export default function ChannelPage() {
                       onApprove={
                         msg.msgType === 'approval'
                           ? (action, pattern) =>
-                              api.channelApproveAgent(channel.id, msg.fromId, action, pattern)
+                              api.channelApproveAgent(channel.id, msg.fromId, action, pattern, msg.meta?.approval_id)
                           : undefined
                       }
                     />
@@ -1626,6 +1629,7 @@ export default function ChannelPage() {
                                           parent.fromId,
                                           action,
                                           pattern,
+                                          parent.meta?.approval_id,
                                         )
                                     : undefined
                                 }
@@ -1645,6 +1649,7 @@ export default function ChannelPage() {
                                           msg.fromId,
                                           action,
                                           pattern,
+                                          msg.meta?.approval_id,
                                         )
                                     : undefined
                                 }

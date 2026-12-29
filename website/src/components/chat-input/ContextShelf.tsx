@@ -1,4 +1,6 @@
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
+import { offlineProps } from '../../utils/offline'
+import { usePaneOnline } from '../../lib/offlineReading'
 import { Trans } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { Bot, FileDiff } from 'lucide-react'
@@ -177,6 +179,7 @@ export function AgentChip({ agentName, agentLabel, agentIsInheritedDefault, agen
   shelfCompact: boolean
   onAgentClick: NonNullable<ChatInputProps['onAgentClick']>
 }) {
+  const agentOnline = usePaneOnline()
   // Opens on the mouse press (usePressActivation); keyboard and touch on click.
   const bindPress = usePressActivation()
   const press = bindPress<HTMLButtonElement>(el => onAgentClick(el.getBoundingClientRect(), el))
@@ -213,6 +216,7 @@ export function AgentChip({ agentName, agentLabel, agentIsInheritedDefault, agen
       title={cycleLine ? `${label}\n${cycleLine}` : label}
       aria-label={label}
       aria-keyshortcuts={!isRunning && nextHint ? nextHint.ariaKeyshortcuts : undefined}
+      {...(agentOnline ? {} : offlineProps(false, i18nT('utils.offline.switch_agents')))}
     >
       <Bot size={13} className="shrink-0 opacity-70" />
       {!shelfCompact && <span className="truncate max-w-[160px]">{withMemorySource(agentLabel ?? agentName, agentMemory ?? null)}</span>}
@@ -361,7 +365,7 @@ export function ContextUsageControl({ contextPct, contextUnknown = false, contex
         side="top"
         align="end"
         sideOffset={4}
-        className="w-52"
+        className="w-[min(13rem,calc(100vw-16px))]"
         data-testid="context-usage-popover"
       >
                 <div className="flex items-center justify-between mb-2">
@@ -533,6 +537,7 @@ export function ModelChip({ modelName, modelIsJevRouted, modelIsInheritedDefault
   modelChipPressedFromComposerRef: React.MutableRefObject<boolean>
   onModelClick: NonNullable<ChatInputProps['onModelClick']>
 }) {
+  const offlineOnline = usePaneOnline()
   // The chip shows the level in every state (running, routed, pinned
   // or inherited), so its title / accessible name carries it in every
   // state too -- one suffix, appended to each branch.
@@ -605,6 +610,7 @@ export function ModelChip({ modelName, modelIsJevRouted, modelIsInheritedDefault
     // the only readout left when the shelf is too narrow to show it.
     title={modelChipLabel}
     aria-label={modelChipLabel}
+    {...(offlineOnline ? {} : offlineProps(false, i18nT('utils.offline.switch_models')))}
   >
     {/* The chip's own title / aria-label above carry the harness name; the
         span's title lets a hover on the mark alone say it too. */}

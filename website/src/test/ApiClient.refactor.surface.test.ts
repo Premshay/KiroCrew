@@ -28,7 +28,6 @@ vi.mock('../utils/resizeImage', () => ({
 }))
 
 const NO_SESSION_KEY = [
-  'autoImprovementResponse',
   'status', 'tunnelStatus', 'system', 'sessionCrewLogProjections',
   'telemetryStartup', 'telemetryContextTrace', 'usageTurns', 'wakatimeStats',
   'sessionSummary', 'dashboardCard', 'generateSessionSummary', 'beaconStatus', 'collectionStatus',

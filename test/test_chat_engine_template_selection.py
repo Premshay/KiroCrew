@@ -22,6 +22,8 @@ async def test_engine_template_selection_is_atomic_and_opt_in(
     state, slot, _ = await _finished(
         _template_chat(tmp_path, monkeypatch, first_turn=False), "template setup"
     )
+    # Before the stand-in context below: naming a chat reads the real one's rules.
+    twin = state.get_or_create_slot("linked-view")
     target = "transport-template"
     cfg = KiroCrewConfig.load()
     cfg.agents[target] = KiroCrewAgentConfig(kiro_agent=target)
@@ -42,7 +44,6 @@ async def test_engine_template_selection_is_atomic_and_opt_in(
     slot.model = "old-model"
     slot.reasoning_effort = "high"
     slot.served_model = "old-live-model"
-    twin = state.get_or_create_slot("linked-view")
     twin.linked_session_key = "dashboard:template-chat"
     twin.agent = "different-member" if mismatched else slot.agent
     twin.memory_store = slot.memory_store

@@ -206,7 +206,7 @@ async def _pin_claude_starting_mode(self: ClaudeAcpClient, resp: dict) -> str | 
     floor, since its empty ``tools`` option is what removes the built-ins, but
     is not pinned: it mounts no tool, so its mode approves nothing. A crewmate
     worker whose native-tool excludes narrow ``tools``, or a named agent whose
-    spec ``tools`` list does (``_claude_worker_builtin_tools``), is stopped below
+    spec ``tools`` list does (``_claude_denied_builtin_tools``), is stopped below
     the floor for the same reason; above it, its mode is handled as any other
     session's. So is a session that holds a project MCP server, or runs with
     ``strictMcpConfig`` because its project MCP file could not be read: the

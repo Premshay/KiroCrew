@@ -1461,5 +1461,3 @@ class TestSegmentFlushRecords:
 
         assert chat_runner._cleared_segment_text(slot) == ""
         assert slot.segment_raw_text == ""
-
-

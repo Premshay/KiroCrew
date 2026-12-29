@@ -68,6 +68,7 @@ from kiro_crew.apps.agent_turn_sdk import (
     AgentTurnRefused,
     _own_agent_by_session,
 )
+from kiro_crew.apps.app_redaction import masks_errors
 from kiro_crew.apps.worker_auto_approve import MAX_GRANT_TTL_SECS
 
 if TYPE_CHECKING:
@@ -290,6 +291,7 @@ class AgentTurnPool:
         if max_concurrent:
             self._bound.set_width(min(max_concurrent, MAX_CONCURRENT_CEILING))
 
+    @masks_errors
     async def run(
         self,
         text: str,
@@ -339,6 +341,13 @@ class AgentTurnPool:
         app = sdk.app_name
         if not isinstance(label, str) or not _ONESHOT_LABEL_RE.fullmatch(label):
             raise _bad_value(app, agent, "the task label is not 1-32 of a-z 0-9 _ -")
+        from kiro_crew.apps.app_turn_seats import available_seats, seat_of
+
+        seat = seat_of(model)
+        if seat:
+            if not unattended or seat not in await asyncio.to_thread(available_seats):
+                raise _bad_value(app, agent, "the model names no engine this task can run on")
+            model = ""
         if model and not _model_ok(model):
             raise _bad_value(app, agent, "the model is not a model id")
         if effort:
@@ -372,6 +381,8 @@ class AgentTurnPool:
         open_kwargs: dict[str, Any] = {}
         if model:
             open_kwargs["model"] = model
+        if seat:
+            open_kwargs.update(runtime_agent=seat, side_read_only=True)
         if effort:
             open_kwargs["reasoning_effort_override"] = effort
         if work_dir is not None:

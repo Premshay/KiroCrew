@@ -7,10 +7,10 @@ round at a time. Live rows carry the agent and harness too.
 
 import threading
 import time
-from test import test_decisions_points as _points
 from unittest.mock import AsyncMock
 
 import pytest
+import test_decisions_points as _points
 
 from kiro_crew import decisions as core
 from kiro_crew.decisions.points import skills_select as sel

@@ -165,6 +165,7 @@ def probe(name: str) -> dict[str, object]:
     purged = sys.modules.pop(owner_name)
     fresh = importlib.import_module(owner_name)
     result["reimport_is_new"] = fresh is not purged
+    held = getattr(fresh, attribute, _ABSENT)
     if contract == "read":
         setattr(fresh, attribute, SENTINEL)
         try:
@@ -187,6 +188,11 @@ def probe(name: str) -> dict[str, object]:
         else:
             result["write_resolves"] = getattr(fresh, attribute, _ABSENT) == SENTINEL
         result["purged_unchanged"] = getattr(purged, attribute, _ABSENT) is before
+    if held is _ABSENT:
+        if hasattr(fresh, attribute):
+            delattr(fresh, attribute)
+    else:
+        setattr(fresh, attribute, held)
 
     result["retained"] = sorted(
         attr

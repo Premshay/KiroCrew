@@ -88,33 +88,6 @@ class TestEmailRedactionInLogs:
                 ), f"Email logged without redaction: {line.strip()}"
 
 
-# ── SEC-7B8BA5B4: sage routes error info disclosure ──
-
-
-class TestSageRoutesErrorDisclosure:
-    """The 502 catch-all handlers must not return str(e)."""
-
-    def test_no_raw_exception_in_502_response(self):
-        src = (
-            Path(__file__).resolve().parent.parent
-            / "src"
-            / "kiro_crew"
-            / "apps"
-            / "builtins"
-            / "code_review_sage"
-            / "backend"
-            / "routes.py"
-        )
-        text = "\n".join(
-            p.read_text(encoding="utf-8")
-            for p in [src, *sorted(src.with_name("routes_parts").glob("*.py"))]
-        )
-        # Find all lines with status=502 and ensure none pass str(e)
-        lines_502 = [line for line in text.splitlines() if "status=502" in line]
-        for line in lines_502:
-            assert "str(e)" not in line, f"str(e) leaked in 502 response: {line.strip()}"
-
-
 # ── SEC-EECD3B66: weak cryptography ──
 
 
@@ -129,22 +102,6 @@ class TestWeakCryptography:
             assert (
                 "usedforsecurity=False" in line or "usedforsecurity = False" in line
             ), f"MD5 call without usedforsecurity=False: {line.strip()}"
-
-    def test_sage_learning_no_sha1(self):
-        src = (
-            Path(__file__).resolve().parent.parent
-            / "src"
-            / "kiro_crew"
-            / "apps"
-            / "builtins"
-            / "code_review_sage"
-            / "sage_lib"
-            / "learning.py"
-        )
-        text = "\n".join(
-            path.read_text(encoding="utf-8") for path in (src, src.with_name("learning_format.py"))
-        )
-        assert "hashlib.sha1(" not in text, "SHA-1 must be replaced with SHA-256"
 
 
 # ── SEC-48EC51B5: S3 bucket policy TLS enforcement ──

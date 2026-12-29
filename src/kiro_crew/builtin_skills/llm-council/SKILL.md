@@ -1,6 +1,6 @@
 ---
 name: llm-council
-description: Use for hard, high-stakes, ambiguous, or subjective questions, group decisions, and reviews needing independent opinions from different model families. Convene a cross-vendor LLM council for synthesis, voting, or adversarial review; the main session chairs and combines the results.
+description: "Use for hard, high-stakes or subjective questions: convene a cross-vendor LLM council of DIFFERENT models (Anthropic/OpenAI/DeepSeek/Zhipu/Qwen via the Kiro account); synthesis, vote or adversarial."
 triggers: ask the council, convene the council, council on this, panel of models, vote on this, models vote, red-team, adversarial review, other models say, cross-check with other models, second opinion from multiple models
 inject_on_trigger: false
 ---
@@ -204,15 +204,14 @@ adversarial member prompts too.
 
 **Backend caveat (important):** the MCP `spawn_run` tool exposes no `allowed_tools`
 parameter, so members cannot be tool-scoped per call. Members
-INHERIT the main session's trusted tools, and under a `yolo`/trust-all session that
-includes write and exec. The read-only restriction is therefore enforced by the
+INHERIT the main session's tools, which can include write and exec. The read-only restriction is therefore enforced by the
 member PROMPT; keep that clause in. `allowed_tools` itself IS honored on the ACP
 backend — `kas_permissions.allowed_tools_to_permissions` converts it into a KAS
 inline policy that is then ceiling-clamped, and shipped in-process callers pass it —
 it is simply not reachable from `spawn_run`. To narrow what members load, spawn them
 on a named agent whose spec lists only read-only MCP servers, leaves
 `includeMcpJson` and `includePowers` unset or `false`, defines no hooks, and grants
-no write or exec tools. Members still inherit the session's trust, so keep the
+no write or exec tools. Members still inherit the session's tools, so keep the
 prompt clause.
 
 ## Presenting to the user

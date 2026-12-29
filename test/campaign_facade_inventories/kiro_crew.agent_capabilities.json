@@ -61,7 +61,7 @@
   "parse_agent_spec_bytes": "kiro_crew.agent_spec_format",
   "project_agents_dir": "kiro_crew.config.paths",
   "redact_via_context": "kiro_crew.platform",
-  "safe_view": "kiro_crew.agent_capabilities_redaction",
+  "safe_view": "kiro_crew.agent_capabilities_masking",
   "sanitize_agent_config_governance": "kiro_crew.platform.governance",
   "update_config_locked": "kiro_crew.config.loader"
  }

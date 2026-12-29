@@ -131,7 +131,6 @@ export const SURFACES = [
   // that dominates sits at the front and a `--surface` probe reaches it first.
   { id: 'channels', url: '/channels' },
   { id: 'workflows', url: '/workflows' },
-  { id: 'code-review-sage', url: '/code-review-sage' },
 
   // THE REST OF THE QUERY-PARAM TABS. `settings`, `capabilities` and `developer`
   // each hold more tabs than were registered: 8 of 16 settings tabs, 3 of 7

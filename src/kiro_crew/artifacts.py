@@ -18,7 +18,8 @@ point the oldest are pruned.
 
 Security
 ~~~~~~~~
-- Slugs are validated against ``_SLUG_RE`` to block path-traversal attempts.
+- Slugs are validated against the store's slug grammar (``artifact_store.rules._SLUG_RE``)
+  to block path-traversal attempts.
 - All filesystem writes go through ``Path.resolve()`` + a parent-directory
   check to prevent escapes.
 - The sensitive-path fence is queried before any read/write, so the store
@@ -95,6 +96,12 @@ from kiro_crew import hooks, pinned_fs, platform_compat  # noqa: F401 - facade s
 from kiro_crew.artifact_source import is_verifiable_root  # noqa: F401 - facade surface
 from kiro_crew.artifact_store import comments as _threads  # noqa: F401 - facade surface
 from kiro_crew.artifact_store import dashboard_package as _dashboard  # noqa: F401 - facade surface
+from kiro_crew.artifact_store import (  # noqa: F401 - loads owner
+    dashboard_refresh as _dashboard_refresh,
+)
+from kiro_crew.artifact_store import (  # noqa: F401 - loads owner
+    dashboard_summaries as _dashboard_summaries,
+)
 from kiro_crew.artifact_store import (  # noqa: F401 - loads owner
     dashboard_widgets as _dashboard_widgets,
 )
@@ -224,7 +231,6 @@ _FORWARDS: dict[str, str] = {
     "_HTML_SNIFF_MARKERS": "kiro_crew.artifact_store.rules",
     "_MD_HEADING_RE": "kiro_crew.artifact_store.rules",
     "_SLUG_NORMALIZE_RE": "kiro_crew.artifact_store.rules",
-    "_SLUG_RE": "kiro_crew.artifact_store.rules",
     "_SVG_ROOT_RE": "kiro_crew.artifact_store.rules",
     "_strip_session_scope": "kiro_crew.artifact_store.rules",
 }
@@ -1169,7 +1175,6 @@ if TYPE_CHECKING:  # every forwarded name, for type checkers and IDEs
         _HTML_SNIFF_MARKERS,
         _MD_HEADING_RE,
         _SLUG_NORMALIZE_RE,
-        _SLUG_RE,
         _SVG_ROOT_RE,
         ALLOWED_KINDS,
         ALLOWED_SOURCES,

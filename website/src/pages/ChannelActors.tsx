@@ -67,6 +67,7 @@ export interface ApprovalMeta {
   base_derivable?: string
   base_command?: string
   name_grants_refused?: string
+  approval_id?: string
 }
 
 export interface AttachRequest {

@@ -5,9 +5,9 @@ A route missing from ``_STRICT_INTERNAL_API_PATHS`` and ``_MIXED_INTERNAL_API_PA
 
 Callers are in scope by "sends the internal secret", not "is an MCP module": the
 ``mcp_core`` helpers (``_post``/``_get``/``_put``/``_patch``/``_delete``), modules that
-build their own ``urllib.request.Request`` (``mcp_computer``, ``cron_script``, the
-code-review-sage driver), and ``mcp_tools.table.ToolTable`` servers, whose rows declare
-their routes and are resolved from ``_TABLE_SERVERS``.
+build their own ``urllib.request.Request`` (``mcp_computer``, ``cron_script``), and
+``mcp_tools.table.ToolTable`` servers, whose rows declare their routes and are resolved
+from ``_TABLE_SERVERS``.
 
 The scan must never skip a call site it cannot understand, since a guard that does reads
 green while checking nothing. ``test_every_transport_call_resolves_to_a_path`` fails on
@@ -77,6 +77,7 @@ _SOURCES = (
     _SRC / "mcp_secrets.py",
     _SRC / "kas_connection_bridge.py",
     _SRC / "mcp_dashboard.py",
+    _SRC / "remote_turn.py",
     _SRC / "mcp_shared.py",
     _SRC / "mcp_shared_policy.py",
     _SRC / "mcp_listing_relay.py",
@@ -108,7 +109,6 @@ _SOURCES = (
     _SRC / "cron_script.py",
     *sorted(_SRC.glob("cron_script_*.py")),
     _SRC / "cron_trigger.py",
-    _SRC / "apps/builtins/code_review_sage/sage_lib/review_driver.py",
     _SRC / "computer_use/screencast.py",
     _SRC / "doctor_checks/workload.py",
     _SRC / "subagent_read_collected.py",
@@ -160,7 +160,8 @@ _KNOWN_UNRESOLVED = frozenset(
         # /api path to resolve because the peer is the CDN, and no secret is
         # attached (the feed is unauthenticated display metadata; the signed
         # manifest is verified by the wheel engine before anything installs).
-        "cli_server_update.py:_update_wheel",
+        # The fetch runs in ``_update_wheel``'s nested ``_fetch``, on a daemon thread.
+        "cli_server_update.py:_fetch",
     }
 )
 
