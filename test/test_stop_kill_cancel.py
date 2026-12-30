@@ -455,7 +455,7 @@ class TestOrphanReapIsPlatformCorrect:
         ):
             await manager._reap_orphaned_backends("test")
 
-        assert calls == [(111, True), (222, True)]
+        assert sorted(calls) == [(111, True), (222, True)]
 
 
 # --- Scope A (gatewayd): abort frame handler tests ---------------------------
@@ -544,6 +544,8 @@ class TestDetachOnCancelFailure:
             (non-exclusive stub), and ``_teardown_connection`` calls
             ``pool.release_exclusive`` then ``pool.spawn_shutdown``.
             All three are no-ops here: no real backend process is held."""
+
+            dropped_servers: frozenset[str] = frozenset()
 
             def unreserve(self, _key: object) -> None:
                 pass

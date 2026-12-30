@@ -167,7 +167,7 @@ const createFailReason = (e: unknown): string => {
  *  so a 404 from its detail fetch is a create/fetch race on a slot that exists
  *  -- the reducer keeps it selected instead of unwinding to the previous chat
  *  (#6309). Defined here because this page owns the classified call site. */
-const activateHandoffSlot = (dispatch: AppDispatch, key: string) => dispatch(switchSlot({ key, keepTargetOnMissing: true })).unwrap()
+const activateHandoffSlot = (dispatch: AppDispatch, key: string) => dispatch(switchSlot({ key, keepTargetOnMissing: true, leaveSplit: true })).unwrap()
 
 
 // `mentionBoundary` / `strictMentionBoundary` / `leadingMentionBoundary`
@@ -286,7 +286,7 @@ export default function ChatPage({ mode, embedded, embedMode, popout, noUrlSync 
     dispatch, activeSlot, drafts, saveDrafts, composerSlotRef, composerMountedRef, setInput, inputRef,
   })
   const {
-    automationOpen, setAutomationOpen, automation, automationId, automationCreationReady, automationSnapshotFailed,
+    automationOpen, setAutomationOpen, automation, automationId, automationCreationReady, automationSnapshotFailed, automationAbsenceUnproven,
     applyAutomationChange,
   } = useSessionAutomation({ activeSlot, queryClient, dispatch })
   const approvalMode = useAppSelector(s => s.dashboard.approvalMode)
@@ -755,7 +755,7 @@ export default function ChatPage({ mode, embedded, embedMode, popout, noUrlSync 
 
   // The armed auto-send (?autoSend=1, a signed token, an app launch) and a
   // widget action's prefill.
-  useAutoSendIntake({ connected, send, autoSendTick, autoSendRef, appLaunchSendRef, widgetPrefillRef, setInput, raisePrefillHint })
+  useAutoSendIntake({ connected, send, autoSendTick, autoSendRef, appLaunchSendRef, widgetPrefillRef, setInput, raisePrefillHint, composerShown: pageOwnsComposer, getInput: composerDraft.get })
   const {
     decideRow, switchAgent, switchModel, pickModel, setProject, projectSwitching,
   } = useSessionChoices({
@@ -1486,7 +1486,7 @@ export default function ChatPage({ mode, embedded, embedMode, popout, noUrlSync 
               modelPickerConfigured={modelPickerConfigured} modelPickerReturnsFocusRef={modelPickerReturnsFocusRef} setModelDropdown={setModelDropdown} setModelFilter={setModelFilter}
               onAgentListKeyDown={onAgentListKeyDown} onModelListKeyDown={onModelListKeyDown} anchorModelBtn={anchorModelBtn} modelBtnRect={modelBtnRect} messageQuote={messageQuote} onJumpToQuote={handleJumpToQuote}
               applyAutomationChange={applyAutomationChange} automation={automation} automationCreationReady={automationCreationReady} automationOpen={automationOpen}
-              automationSnapshotFailed={automationSnapshotFailed} setAutomationOpen={setAutomationOpen} prefillHint={prefillHint} setPrefillHint={setPrefillHint} pasteSlice={pasteSlice}
+              automationSnapshotFailed={automationSnapshotFailed} automationAbsenceUnproven={automationAbsenceUnproven} setAutomationOpen={setAutomationOpen} prefillHint={prefillHint} setPrefillHint={setPrefillHint} pasteSlice={pasteSlice}
               pendingFiles={pendingFiles} pendingSessions={pendingSessions} resizedInfo={resizedInfo} unstageSessionRef={unstageSessionRef} uploading={uploading} agentBtnRect={agentBtnRect}
               anchorAgentBtn={anchorAgentBtn} projectPickerOpen={projectPickerOpen} setProjectPickerOpen={setProjectPickerOpen} anchorProjectBtn={anchorProjectBtn} projectBtnRect={projectBtnRect}
               pendingDirs={pendingDirs} composerRef={composerRef} composerVoiceOptions={composerVoiceOptions} isMac={isMac} composerUploadFiles={composerUploadFiles}

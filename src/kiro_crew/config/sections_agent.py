@@ -38,6 +38,8 @@ from kiro_crew.config.sections_agent_fields import (
     KAS_WORKFLOWS_HELP,
     OPTIMIZER_INSTRUCTIONS_HELP,
     PROVIDER_LIST_META,
+    REQUEST_LIMIT_GATE_HELP,
+    REQUEST_LIMIT_WAIT_HELP,
     WORKER_REPORTS_EVERY_TURN,
     WORKER_REPORTS_MODES,
     YOLO_UNTIL_SHUTDOWN,
@@ -1171,6 +1173,12 @@ class AgentConfig:
     dependency_wake_spacing_secs: float = field(
         default=1.0,
         metadata=CAPACITY_META["dependency_wake_spacing_secs"],
+    )
+    request_limit_gate: bool = field(
+        default=True, metadata=_meta("Kiro Request Limit Gate", REQUEST_LIMIT_GATE_HELP)
+    )
+    request_limit_wait_secs: float = field(
+        default=900.0, metadata=_meta("Kiro Request Limit Wait (seconds)", REQUEST_LIMIT_WAIT_HELP)
     )
     interactive_command_policy: str = field(
         default="cancel",
