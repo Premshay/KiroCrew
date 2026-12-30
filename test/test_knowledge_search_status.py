@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from knowledge_agent_search_helpers import gateway_post
 
 from kiro_crew.dashboard.handlers.knowledge import list_items
 from kiro_crew.knowledge import retrieval
@@ -131,7 +132,7 @@ def test_the_agent_search_tool_leaves_an_archived_item_out(tmp_path, monkeypatch
     store = opened(KnowledgeStore(str(db_dir / "knowledge.db")))
     _runbooks(store)
     monkeypatch.setattr(mcp_core, "config_dir", lambda: tmp_path)
-    monkeypatch.setattr(mcp_core, "_get_knowledge_search", lambda _db, _cfg: (store, None))
+    monkeypatch.setattr(mcp_core, "_post", gateway_post(store))
     result = mcp_core._call_tool_inner("local_knowledge_search", {"query": "zebrafish"})
     assert "Runbook A" in result
     assert "Runbook B" not in result
@@ -161,7 +162,7 @@ def test_agent_search_can_explicitly_find_archived_items(
         foreign = store.add_item("Foreign runbook", "zebrafish steps", "doc", source_id=other)
         store.update_item(foreign, status="archived")
     monkeypatch.setattr(mcp_core, "config_dir", lambda: tmp_path)
-    monkeypatch.setattr(mcp_core, "_get_knowledge_search", lambda _db, _cfg: (store, None))
+    monkeypatch.setattr(mcp_core, "_post", gateway_post(store))
     args = {"query": "zebrafish", "status": status}
     if scoped:
         args["source_id"] = source
@@ -173,7 +174,7 @@ def test_agent_search_can_explicitly_find_archived_items(
 
 def test_archived_search_skips_remote_sources(tmp_path, monkeypatch, opened):
     from kiro_crew import mcp_core
-    from kiro_crew.mcp_tools import knowledge
+    from kiro_crew.knowledge.connectors import bedrock_kb
 
     db_dir = tmp_path / "workspace" / "knowledge"
     db_dir.mkdir(parents=True)
@@ -181,9 +182,9 @@ def test_archived_search_skips_remote_sources(tmp_path, monkeypatch, opened):
     _runbooks(store)
     store.add_source("remote", "bedrock_kb", "example")
     remote = MagicMock(return_value=[])
-    monkeypatch.setattr(knowledge, "_fetch_remote_results", remote)
+    monkeypatch.setattr(bedrock_kb, "search_remote_sources_bounded", remote)
     monkeypatch.setattr(mcp_core, "config_dir", lambda: tmp_path)
-    monkeypatch.setattr(mcp_core, "_get_knowledge_search", lambda _db, _cfg: (store, None))
+    monkeypatch.setattr(mcp_core, "_post", gateway_post(store))
     result = mcp_core._call_tool_inner(
         "local_knowledge_search", {"query": "zebrafish", "status": "archived"}
     )

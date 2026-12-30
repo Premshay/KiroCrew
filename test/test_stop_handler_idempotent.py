@@ -29,6 +29,9 @@ class _FakeSlot:
         self._reports_held = False
         self._held_reports: list[dict] = []
         self._queue: list[dict] = []
+        self._pending_consumers: list = []
+        #: No decision card's answer waits here.
+        self._answers_kept: dict = {}
         self.running = True
         self.key = "test-slot"
         #: Set on every slot whose turns run on a session it did not name

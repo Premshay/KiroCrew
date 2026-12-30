@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { FileCard } from '../components/FileCard'
+import { i18nT } from '../i18n/t'
 
 describe('FileCard', () => {
   it('renders audio player for audio/mpeg', () => {
@@ -92,6 +93,55 @@ describe('FileCard', () => {
     expect(link).toHaveAccessibleName(/Save/)
   })
 
+  it('opens any non-media file in the side panel when the host wires onFileOpen, with Save kept separate', () => {
+    for (const [filename, content_type] of [['report.pdf', 'application/pdf'], ['notes.zip', 'application/zip'], ['logo.svg', 'image/svg+xml']]) {
+      const onFileOpen = vi.fn()
+      const path = `/home/u/.kiro/crew/workspace/outbox/${filename}`
+      const { unmount } = render(<FileCard file={{ filename, content_type, path }} onFileOpen={onFileOpen} />)
+      const open = screen.getByTestId('file-card-open')
+      expect(open.tagName).toBe('BUTTON')
+      // Save is a sibling control, never nested in the Open button.
+      const save = document.querySelector('a[download]')!
+      expect(open.contains(save)).toBe(false)
+      expect(save).toHaveAccessibleName(`${i18nT('components.fileCard.save')} ${filename}`)
+      expect(save.textContent?.trim()).toBe(i18nT('components.fileCard.save'))
+      expect(save.getAttribute('href')).toBe(`/api/outbox/${filename}?download=1`)
+      fireEvent.click(open)
+      expect(onFileOpen).toHaveBeenCalledWith(path)
+      fireEvent.click(save)
+      expect(onFileOpen).toHaveBeenCalledTimes(1)
+      unmount()
+    }
+  })
+
+  it('names each Save link independently when several cards are rendered', () => {
+    const filenames = ['first.pdf', 'second.pdf']
+    render(<>{filenames.map(filename => (
+      <FileCard key={filename} file={{ filename, path: `/outbox/${filename}` }} onFileOpen={vi.fn()} />
+    ))}</>)
+    for (const filename of filenames) {
+      expect(screen.getByRole('link', { name: `${i18nT('components.fileCard.save')} ${filename}` }))
+        .toHaveAttribute('download', filename)
+    }
+  })
+
+  it('stays a download card when the record carries no path or the host has no side panel', () => {
+    const a = render(<FileCard file={{ filename: 'old.pdf', content_type: 'application/pdf' }} onFileOpen={vi.fn()} />)
+    expect(screen.queryByTestId('file-card-open')).not.toBeInTheDocument()
+    expect(screen.getByText('old.pdf').closest('a[download]')).not.toBeNull()
+    a.unmount()
+    render(<FileCard file={{ filename: 'new.pdf', content_type: 'application/pdf', path: '/o/new.pdf' }} />)
+    expect(screen.queryByTestId('file-card-open')).not.toBeInTheDocument()
+    expect(screen.getByText('new.pdf').closest('a[download]')).not.toBeNull()
+  })
+
+  it('draws the type glyph in the same 40px box as an attachment tile', () => {
+    render(<FileCard file={{ filename: 'sheet.xlsx' }} />)
+    const glyph = screen.getByTestId('file-card-glyph')
+    expect(glyph).toHaveClass('size-10', 'bg-bg-hover', 'text-ok')
+    expect(glyph.dataset.family).toBe('spreadsheet')
+  })
+
   it('points the Save of a media card at the attachment URL and the player at the inline one', () => {
     render(<FileCard file={{ filename: 'clip.mp4', content_type: 'video/mp4' }} />)
     expect(document.querySelector('a[download]')?.getAttribute('href')).toBe('/api/outbox/clip.mp4?download=1')
@@ -138,6 +188,6 @@ describe('FileCard', () => {
     expect(img?.src).toContain('/api/outbox/screenshot.png')
     expect(img?.alt).toBe('A screenshot')
     expect(screen.getByText('Open in new tab')).toHaveAttribute('href', '/api/outbox/screenshot.png')
-    expect(screen.getByText('Save')).toHaveAttribute('download')
+    expect(screen.getByRole('link', { name: /Save/ })).toHaveAttribute('download')
   })
 })

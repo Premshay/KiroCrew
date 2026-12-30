@@ -61,7 +61,7 @@ from kiro_crew.agent_spec_format import (  # noqa: F401 - preserved facade impor
     iter_agent_spec_files,
     parse_agent_spec_bytes,
 )
-from kiro_crew.atomic_write import atomic_write  # noqa: F401 - preserved facade import
+from kiro_crew.atomic_write import atomic_write, on_event_loop
 from kiro_crew.config.loader import (  # noqa: F401 - preserved facade import
     KiroCrewConfig,
     config_local_path,
@@ -343,7 +343,7 @@ def _write_fork(path: Path, spec: dict) -> None:
 
     payload = (json.dumps(spec, indent=2) + "\n").encode("utf-8")
     with crew_written(path, spec.get("hooks"), payload=payload, copied=True):
-        atomic_write(path, payload, restrict_to_owner=True)
+        atomic_write(path, payload, restrict_to_owner=True, fsync=not on_event_loop())
 
 
 def _approval_ref(ref: str) -> tuple[str, str]:

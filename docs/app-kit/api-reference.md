@@ -849,8 +849,10 @@ read; a send that is refused or unconfirmed hands its text back to the composer
 as usual.
 
 A file the agent sends with `file_send` appears in the transcript as the same
-card the main chat shows: a download card, or an inline player or image for
-audio, video and pictures. The card links to `/api/outbox/<filename>` (its
+card the main chat shows: a file card, or an inline player or image for
+audio, video and pictures. A non-media file card opens the file through the
+renderer context's `onFileOpen` when the host supplies one, and is otherwise
+the download link. The card links to `/api/outbox/<filename>` (its
 Save adds `?download=1`, which the gateway answers as an attachment) as an
 ordinary same-origin URL, so the browser fetches it with the viewer's dashboard
 sign-in and the gateway's own download checks apply. It does not go through
@@ -1786,6 +1788,8 @@ the dashboard draws that part.
   so you need no close button of your own.
 - Label the button that calls `next()` Next, and Done on the last step: the line of an
   agent's guide names them.
+- Call `next()` only from the person's press. A step that moves on by itself skips lines
+  the person never read, and on an agent's guide it skips the agent's steps too.
 - When a component throws while drawing, the dashboard draws that part itself, at the same
   step, until the page is loaded again. An error in your click handler is yours to catch.
 - Your look appears only while the control is on screen; otherwise the dashboard's card
@@ -3347,8 +3351,8 @@ is not text, among them), `"write_not_allowed"` (any method but exactly one of t
 above, no case folding; or a write that does not only drive the pod's chats),
 `"credential_route"` (the route mints, returns or manages a credential, or reads a file,
 a stored credential or the config's env maps, or lists or searches the files of the pod's
-computer, or reads the audit rows, the memory history, a chat's export, the knowledge
-export or a prompt as it was sent, or reads the prompts, the steering files, the agent
+computer, or reads the audit rows, the memory history, a chat's export, a picture
+an answered decision card left in its chat, the knowledge export or a prompt as it was sent, or reads the prompts, the steering files, the agent
 catalog, a project folder's tree or git state or anything under `/api/skills`, or a
 cloud launch job or the decision model presets, or looks something up outside the pod
 (an app store, MCP server or update check, a Discord or Slack app's status), which only
@@ -3929,7 +3933,8 @@ Windows does not have), `build_failed` (the sessions archive could not be built)
 `nothing_to_export` or `write_failed`. `conversationsSkipped` is not a refusal: it names why the conversation tables
 were not carried (`store_absent`, `store_relocated_outside_fence`, `store_rejected_link`,
 `store_unreadable`, `no_conversation_table`, `credential_audit_unavailable` and the like) so
-you can record it. Every call writes one Security Event Log row under your app. Delete an
+you can record it. `store_rejected_link` means the store's path holds a link the Gateway
+does not follow: one below the home, a home link that leads nowhere or links to itself or, on Windows, any link. Every call writes one Security Event Log row under your app. Delete an
 export once you have used it; the Gateway does not.
 
 ### Data home (`ctx.data_home`)

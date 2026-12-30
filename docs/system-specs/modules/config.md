@@ -151,7 +151,7 @@ module imports the ACP layer. The rest lives in one owner per responsibility, lo
 | `config/loader_credentials.py` | Credential keys (`CRED_*`, `CREDENTIAL_KEYS`, named by [code-style](../common/code-style.md)), the `.env` reader and its decoder, `secret://` env resolution, the `kiro-cli` API-key injection, the dashboard port. |
 | `config/launch_cred_keys.py` | The `.env` credential names a container launch wrote (`.env-launch-keys`, names only), kept across starts so a launch hand-over never sends such a line; Kiro Crew's own `.env` writer drops a name it writes. |
 | `config/loader_locations.py` | The data-home and workspace path helpers (`config_path`, `config_local_path`, the per-feature state paths, `workspace_root`, `pending_saved_workspace_root` (the gateway boot's "saved root not there yet" check, see [Workspace Root](#workspace-root)), `workspace_dir_from_entry`, `usable_workspace_dir_from_entry` (the base workspace folder instead of one that is missing, sensitive, or exactly the filesystem root, the owner's home folder or the data home (`_is_broad_root`), for a cron fire and a Slack channel turn; a folder it keeps comes back as the realpath it judged, and one with a link that appeared on it since is refused), `materialize_workspace_dir`), `read_local_secret`, and `read_merged_config_files`, the raw read for a reader that stays off the dataclass graph: it merges `config.local.json` over `config.json` as whole documents, as the loader does, before any section is read. |
-| `config/bot_loss.py` | `holdings`: the Bots and named memory stores of a document, names only; `bot_loss` / `bot_loss_refusal`: whether a `config.json` write would drop every Bot or every named memory store |
+| `config/bot_loss.py` | `holdings`: the Bots, named memory stores and adopted apps of a document, names only; `bot_loss` / `bot_loss_refusal`: whether a `config.json` write would drop every Bot or every named memory store, and `bot_loss_refusal` also whether it drops an `adopted` entry of `agent.apps_builtin_adoption` (an owner's write may) |
 | `config/config_history.py` | The kept earlier versions of `config.json`: which there are (`copies`), keeping one (`keep`), and why the last one could not be kept (`failure`). See "Earlier versions" below. |
 | `config/config_history_writes.py` | When a version is kept: `keep_replaced` and `keep_version` around each write (called by `endorsing` alone), `keep_loaded_config` at each gateway load. Imported only by a write or the gateway, never by a process that just reads settings. |
 | `config/loader_document.py` | Document I/O: `_raw_config`, `read_config_for_update`, the publish floor, `write_config_atomically`, `update_config_locked` and its lock, the meta stamp, the unsandboxed-exec policy and `acp_backend_declared` read from the raw document, and the validated-document cache fingerprint. The config-writer scans exempt it with `loader_config.py` (`save`). |
@@ -3549,6 +3549,14 @@ load reports `onboarded=false`, validates the whole body first (a 400 writes not
 answers an unreadable file with `500 {"code": "config_unreadable"}` and the bytes
 untouched, and builds its response from a fresh load.
 
+`run_config_write` holds the loop-side config lock until its worker thread is done,
+through `run_to_completion`: a cancelled caller keeps waiting, and the cancellation is
+re-raised afterwards. Its worker is the executor's future (`run_in_executor` with the
+caller's context), not a task, so a loop teardown (`asyncio.run` cancelling every task
+after a second Ctrl-C) cancels only the caller: the caller ends once the write is done,
+a write still queued behind a busy executor still runs, and nothing re-awaits a
+cancelled task forever. Pinned by `test/test_run_config_write_loop_teardown.py`.
+
 ### Partial config updates: `read_config_for_update()` / `write_config_atomically()`
 
 Many callers do not hold a whole `KiroCrewConfig` — they flip one toggle
@@ -3599,6 +3607,14 @@ data home (see security.md "Data Home File Modes"); a newly created one is owner
 Windows it also applies a real owner-only DACL via
 `platform_compat.restrict_to_owner` (`restrict_on_error="warn"`, so a DACL that
 cannot be applied warns rather than making the config unwritable).
+
+**Off the event loop the file is synced before the rename**, so a power cut leaves the old
+or the new file and never an empty one. On the loop it is not, because a slow disk would
+stall every chat; `fsync=True` syncs there too. The writers of the other files whose loss
+stops chats or loses a person's work follow the same rule (`fsync=not on_event_loop()`):
+`agent_model_state.json`, `mcp.json`, agent specs, skills, memory files and lessons. Caches,
+markers and UI preferences are written without a sync
+(`test_state_files_survive_power_cut.py`).
 
 **On POSIX it records the inode it is about to publish** for `config.json` and
 `config.local.json` under the data home (`config/write_provenance.py`,
@@ -4785,6 +4801,8 @@ class AgentConfig:
     dependency_wait_deadline_secs: int = 3600  # wall-clock ceiling on one dependency wait; 0 = attempts cap only. Load-time clamped to [0, 86400]
     dependency_wake_per_tick: int = 0          # waiters released per wake tick after the recovery probe; 0 = the current effective admission capacity. Load-time clamped to [0, 4096]
     dependency_wake_spacing_secs: float = 1.0  # pause between staged wake ticks. Load-time clamped to [0, 60]
+    request_limit_gate: bool = True            # on by default (RFC provider-throttle-queue §4.6): one gate paces every Kiro prompt once Kiro sends its per-user limit (USER_REQUEST_RATE_EXCEEDED): one shared cool-down, a learned cap on prompts in flight (halved per throttled window, +1 per clean minute), typed turns first. false = every prompt sent at once. Live. See modules/acp-client.md § Kiro request limit gate
+    request_limit_wait_secs: float = 900.0     # how long a chat turn Kiro throttled for that limit keeps re-sending through the gate before the throttle row. Load-time clamped to [0, 86400]. Live
     interactive_command_policy: str = "cancel"  # "cancel" | "wait": what the tool-stall watchdog does when a stalled shell command is classified waiting_input -- cancel that call non-lethally and re-drive with a non-interactive hint, or announce waiting_input once and keep the turn open (bounded by the turn ceiling). Never answers the prompt. An unknown value loads as "cancel". Read by _load_watchdog_settings (new handles + hot-apply). See modules/acp-client.md § Interactive-command policy
 
 @dataclass
@@ -6380,6 +6398,19 @@ starts with `import_onboarded=true` and retains legacy status past the new first
 gate, while a new or not-yet-onboarded workspace sees import before the existing
 onboarding. `GET /api/theme/boot` exposes the resolved `import_onboarded` boolean
 alongside the existing non-secret theme boot fields.
+
+With the `dashboard.feature_previews.first_run_cards` preview on, first run opens neither
+the import nor the tour: the boot answer carries `first_run_cards: true`, and the owner's
+first page saves both flags in one `PUT /api/config/theme`. The harness choice and sign-in
+before them (`FirstRunSignInHold`) are unchanged, and the save waits until they let the app
+go. A page load that left a setup screen for Settings saves nothing. After their Skip or
+"Set up later", or when their status cannot be read, both chapters still open on that page
+load, as the tour's last card names the sign-in. In a tab that holds "Tell Kiro about you"
+answers not saved yet, the tour goes on after a reload. A save that is refused
+is said once, and the next page load tries again. A flag that `config.local.json` holds at
+`false` is no refusal: it asks for first run on each page load, and this one has no
+screens, so nothing is said. `/onboarding` still plays both chapters, and
+Settings > General still opens the import alone.
 
 The frontend also recognizes the older browser-only `mc-onboarded` marker when
 no `mc-import-onboarded` marker exists. Before applying false server defaults,

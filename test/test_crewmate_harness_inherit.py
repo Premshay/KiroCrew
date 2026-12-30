@@ -402,7 +402,7 @@ class TestPanelReadout:
     def test_the_agent_harness_panel_reports_the_crewmate_harness(
         self, declared, _floor_monkeypatch
     ):
-        from kiro_crew.crewmate_harness import kas_bot_route_pins
+        from kiro_crew.crewmate_harness import crewmate_harnesses, kas_bot_route_pins
         from kiro_crew.dashboard.handlers import acp_backend_status
 
         _floor_monkeypatch.setattr(
@@ -414,6 +414,9 @@ class TestPanelReadout:
             "source": "fallback",
             "settings_harness": "goose",
             "kept_on_kas": [],
+            "inherits_kas": [],
+            "pins": {},
+            "harnesses": crewmate_harnesses(_cfg("goose", "kas")),
             "bots_need_sign_in": False,
         }
         assert kas_bot_route_pins(_cfg("goose", "kas"))
@@ -433,10 +436,30 @@ class TestPanelReadout:
         got = acp_backend_status._crewmate_harness()
         assert (got["harness"], got["source"]) == ("claude", "settings")
         assert (got["kept_on_kas"], bool(kas_bot_route_pins(load["cfg"]))) == ([], False)
+        assert got["inherits_kas"] == []
         # A pin to the same provider also keeps the Bot off the Kiro sign-in list.
         load["cfg"] = _cfg("claude", "claude", pin="claude", inherited=True)
         got = acp_backend_status._crewmate_harness()
         assert (got["kept_on_kas"], bool(kas_bot_route_pins(load["cfg"]))) == ([], False)
+
+    @pytest.mark.parametrize(
+        "stored, shown",
+        [
+            ("claude", {"atlas": "claude"}),
+            ("kiro", {"atlas": "kas"}),
+            ("", {}),
+            ("not-a-harness", {"atlas": "unknown"}),
+        ],
+    )
+    def test_the_panel_lists_each_bots_own_pick(self, declared, stored, shown, _floor_monkeypatch):
+        """The Bot list shows them; a hand-written value never leaves as it was typed."""
+        from kiro_crew.dashboard.handlers import acp_backend_status
+
+        _floor_monkeypatch.setattr(
+            "kiro_crew.config.loader.KiroCrewConfig.load",
+            staticmethod(lambda *a, **k: _cfg("kas", "kas", pin=stored)),
+        )
+        assert acp_backend_status._crewmate_harness()["pins"] == shown
 
     def test_a_bot_pinned_to_kas_needs_the_kiro_sign_in_but_is_not_named(
         self, declared, limits, _floor_monkeypatch
@@ -472,12 +495,13 @@ class TestPanelReadout:
         assert lacks_sign_in["asked"] == ["kas"]
         lacks_sign_in["lacking"] = {""}
         assert acp_backend_status._crewmate_harness()["bots_need_sign_in"] is False
-        # An unpinned Bot that inherits KAS goes by the installation's route.
+        # A Bot that inherits KAS goes by the installation's route.
         load["cfg"] = _cfg("claude", "kas", inherited=False)
         assert acp_backend_status._crewmate_harness()["bots_need_sign_in"] is True
         assert lacks_sign_in["asked"][-1] == ""
-        # No Bot on KAS: nothing needs the sign-in, and the gateway is not asked.
+        # Worker hooks do not silently move a Claude Bot to KAS.
         load["cfg"] = _cfg("claude", "claude", inherited=True)
+        limits["value"], limits["revision"] = ("hooks",), ("r", 1)
         asked = list(lacks_sign_in["asked"])
         assert acp_backend_status._crewmate_harness()["bots_need_sign_in"] is False
         assert lacks_sign_in["asked"] == asked

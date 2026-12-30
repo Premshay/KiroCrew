@@ -13,6 +13,7 @@ import { SessionAccountSubmenu, useSessionAccountQuery } from '../../components/
 import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from '../../components/ui/dropdown-menu'
 import SearchMenuRow from '../../components/chatHistorySearch/SearchMenuRow'
 import HeaderControl from './HeaderControl'
+import { useMenuOpensDialog } from '../../hooks/useMenuOpensDialog'
 
 /**
  * The Bot thread's session menu shares the dashboard's channel and Claude
@@ -76,6 +77,7 @@ export default function BotLinkedChannels({ slotKey, inBar, onOpenSearch, search
       : t('pages.membersPage.connect_channel')
   const tip = useLabelTip(label)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const menuLayer = useMenuOpensDialog()
   // The tip names the chip; once its menu is open the rows say it, and a tip
   // left up would paint over the first row.
   const [open, setOpen] = useState(false)
@@ -114,6 +116,8 @@ export default function BotLinkedChannels({ slotKey, inBar, onOpenSearch, search
         align="end"
         className="min-w-[220px]"
         onCloseAutoFocus={event => {
+          // Search opened a field that takes the focus.
+          if (menuLayer.onCloseAutoFocus(event)) return
           // If the chip left with the menu (an Unlink with nothing left to
           // connect to), Radix would restore focus to a detached trigger and
           // drop it on `document.body`. Hand it to the identity pill instead,
@@ -130,7 +134,7 @@ export default function BotLinkedChannels({ slotKey, inBar, onOpenSearch, search
 
         {onOpenSearch && (
           <>
-            <SearchMenuRow onSelect={onOpenSearch} testId="member-header-search" />
+            <SearchMenuRow onSelect={() => menuLayer.openField(onOpenSearch)} testId="member-header-search" />
             <DropdownMenuSeparator />
           </>
         )}
