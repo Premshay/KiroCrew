@@ -69,6 +69,27 @@ def test_unenforced_harness_array_is_untouched(backend):
     assert with_sandboxed_tool_server_profile(_ARRAY, backend=backend) is _ARRAY
 
 
+def _facade(entry: dict, name: str) -> dict:
+    env = [{"name": k, "value": v} for k, v in entry["env"].items()]
+    return {"name": name, "command": entry["command"], "args": entry["args"], "env": env}
+
+
+def test_bot_messaging_facade_boots_standalone_and_a_granted_channel_does_not(monkeypatch):
+    from kiro_crew.channel_host.bot_grant import facade_entry
+    from kiro_crew.channel_host.bot_messaging import facade
+
+    # The facade copies a profile the gateway was given; here it was given none.
+    monkeypatch.delenv(PROFILE_ENV, raising=False)
+    builtin = _facade(facade("momo", "home-momo"), "bot-messaging")
+    granted = _facade(facade_entry("slack", "momo", "/home/x/.kiro/crew"), "slack")
+    out = with_sandboxed_tool_server_profile([builtin, granted], backend="codex")
+    assert _env(out[0])[PROFILE_ENV] == "standalone"
+    # It asks the channels policy, so it never drops the installed profile.
+    assert PROFILE_ENV not in _env(out[1])
+    unmasked = with_sandboxed_tool_server_profile([builtin], backend="claude")
+    assert PROFILE_ENV not in _env(unmasked[0])
+
+
 def test_a_profile_the_element_names_is_kept():
     named = _direct("kirocrew-dashboard", "mcp-dashboard", [{"name": PROFILE_ENV, "value": "x"}])
     (out,) = with_sandboxed_tool_server_profile([named], backend="codex")
