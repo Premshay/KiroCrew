@@ -85,6 +85,21 @@ def _runs_crew_tool_server(element: dict[str, Any]) -> bool:
     return any(token in SLIM_SERVERS for token in argv)
 
 
+def _runs_bot_messaging_facade(element: dict[str, Any]) -> bool:
+    """Whether *element* starts Kiro bot messaging's own facade (``bot_messaging.facade``).
+
+    Only the ``--builtin`` one: it asks no governance rule
+    (``bot_messaging_boot.bot_messaging_refusal``), so no companion overlay bears on
+    it. A granted channel server's facade asks the channels policy and keeps its
+    profile.
+    """
+    args = element.get("args")
+    if not isinstance(args, list):
+        return False
+    head = ["-P", "-m", "kiro_crew.channel_host", "connect"]
+    return args[:4] == head and "--builtin" in args
+
+
 def with_sandboxed_tool_server_profile(
     servers: list[dict[str, Any]], *, backend: str
 ) -> list[dict[str, Any]]:
@@ -96,7 +111,8 @@ def with_sandboxed_tool_server_profile(
     (``sandbox_leaves._CREW_CHILD_WITHHELD_LEAVES``), so admission fails closed and
     the server exits with ``PluginAdmissionError`` before it serves a tool. Those
     servers reach the gateway over its routes and never use the companion's
-    provider or speech registry, so they boot the standalone profile instead. The
+    provider or speech registry, so they boot the standalone profile instead. Bot
+    messaging's facade boots the platform the same way and gets it too. The
     mask stays as it is, and the gateway keeps its companion. A profile the element
     already names is kept. Every other harness's array is returned unchanged.
     """
@@ -106,7 +122,7 @@ def with_sandboxed_tool_server_profile(
     for element in servers:
         if (
             isinstance(element, dict)
-            and _runs_crew_tool_server(element)
+            and (_runs_crew_tool_server(element) or _runs_bot_messaging_facade(element))
             and not any(
                 isinstance(p, dict) and p.get("name") == PROFILE_ENV
                 for p in element.get("env") or []
