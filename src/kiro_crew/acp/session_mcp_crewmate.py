@@ -105,17 +105,19 @@ def _crewmate_conductor_spec(
     the channel servers granted to it (``channel_host.bot_grant``). A Bot's own chat
     on any other agent but the worker's gets its channel servers alone
     (``bot_grant.granted_chat_spec``), since the app servers' decision covers the
-    conductor only. No session key or no spec keeps *spec*. Never narrows.
+    conductor only. No session key or no spec keeps *spec*. Never narrows. What it
+    adds stays apart from the saved file for the capability check
+    (``agent_capabilities_consumed.CrewExtendedSpec``).
     """
     from kiro_crew.mate_worker import MATE_CONDUCTOR_AGENT, MATE_WORKER_AGENT
 
     if agent == MATE_WORKER_AGENT or not session_key or not isinstance(spec, dict):
         return spec
+    from kiro_crew.agent_capabilities_consumed import CrewExtendedSpec
     from kiro_crew.channel_host.bot_grant import bot_chat_spec, granted_chat_spec
 
-    if agent == MATE_CONDUCTOR_AGENT:
-        return bot_chat_spec(spec, session_key)
-    return granted_chat_spec(spec, session_key)
+    build = bot_chat_spec if agent == MATE_CONDUCTOR_AGENT else granted_chat_spec
+    return CrewExtendedSpec.of(build(spec, session_key), spec)
 
 
 def crewmate_worker_deny_rules(
