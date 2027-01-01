@@ -93,6 +93,7 @@ import { api } from '../api/client'
 import { useNewSessionPicks, useSessionChoices } from '../pages/chat/page/sessionPicks'
 import { store } from '../store'
 import { loadPromptStash } from '../utils/promptStash'
+import { editField } from './editField'
 import { pressMouse } from './mousePress'
 
 const SLOT = 'chat-1-parity'
@@ -243,7 +244,7 @@ describe('ChatPane composer parity (chat-core P3-d): @ mentions through the Comp
   const box = () => screen.getByLabelText('Message input') as HTMLTextAreaElement
   /** Type an @-token and wait out the search debounce for the row named `name`. */
   async function search(query: string, name: string) {
-    fireEvent.change(box(), { target: { value: query } })
+    editField(box(), query)
     return screen.findByText(name, undefined, { timeout: 3000 })
   }
 
@@ -261,6 +262,25 @@ describe('ChatPane composer parity (chat-core P3-d): @ mentions through the Comp
     fireEvent.click(within(chip).getByRole('button', { name: 'Remove' }))
     expect(screen.queryByRole('group', { name: '/repo/src/main.ts' })).toBeNull()
     expect(box().value).toBe('see now')
+  })
+
+  it('sends what the person typed as their own text, and no draft the pane filled in', async () => {
+    vi.mocked(api.getPreferenceAdvice).mockResolvedValueOnce({
+      id: '', current: '', model: '', reason: 'disabled',
+    }).mockResolvedValueOnce({
+      id: '', current: '', model: '', reason: 'disabled',
+    })
+    await renderPane()
+    editField(box(), 'open localhost:5173')
+    await act(async () => { fireEvent.keyDown(box(), { key: 'Enter' }) })
+    await waitFor(() => expect(api.sendChat).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(api.sendChat).mock.calls[0][10]).toBe('open localhost:5173')
+
+    pressMouse(await search('open localhost:1 @mai', 'main.ts'))
+    await waitFor(() => expect(box().value).toContain('@src/main.ts'))
+    await act(async () => { fireEvent.keyDown(box(), { key: 'Enter' }) })
+    await waitFor(() => expect(api.sendChat).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(api.sendChat).mock.calls[1][10]).toBeUndefined()
   })
 
   it('a picked folder serializes against the pane project on send', async () => {

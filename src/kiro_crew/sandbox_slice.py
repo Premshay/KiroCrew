@@ -22,6 +22,7 @@ from kiro_crew import platform_compat
 from kiro_crew.sandbox_cgroup import (
     _CGROUP_AGENTS_SLICE,
     _CGROUP_DEFAULT_MAX_PROCESSES,
+    _USER_MANAGER_CGROUP_BASE,
     _agents_slice_name,
     _cgroup_limits_from_config,
     _cgroup_scope_epoch,
@@ -1131,13 +1132,6 @@ def ensure_agents_slice_limits() -> bool:
     if unit != _CGROUP_AGENTS_SLICE:
         _fill_unset_parent_limits(systemctl, total_mem_mb, total_tasks)
     return True
-
-
-# cgroup v2 directory of the systemd user manager's subtree (transient
-# --user units always live under user@<uid>.service on the unified
-# hierarchy); ``{uid}`` is filled at resolve time. Module-level so tests can
-# point the resolver at a fabricated tree.
-_USER_MANAGER_CGROUP_BASE = "/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service"
 
 
 def _agents_slice_cgroup_dir() -> Path | None:

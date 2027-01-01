@@ -176,7 +176,8 @@ you can interrupt at any time by typing or speaking your next message.
 3. Nothing else if the default Piper provider is installed; otherwise pick a
    provider under **Settings > Voice** first.
    On the built-in engine, pick a voice matching your language if the OS
-   default speaks another one.
+   default speaks another one. A Chinese,
+   Japanese or Korean reply is read by a voice of that language when the computer has one.
 
 ### Manual Replay
 

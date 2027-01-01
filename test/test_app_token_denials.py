@@ -524,7 +524,8 @@ async def test_the_in_place_restart_writes_and_drains_the_counts_before_its_exec
         _mcp_gateway_stop=AsyncMock(),
     )
 
-    assert await updates._restart_gateway(state, resolver=lambda: "/python") is True
+    result = await updates._restart_gateway(state, resolver=lambda: "/python")
+    assert result.restarted is True
 
     assert seen == [
         "row",

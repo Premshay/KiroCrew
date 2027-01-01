@@ -863,7 +863,9 @@ async def run_night(
         # reopens it when it stops short.
         handed = True
         # A result, not a bool: a refused or maintenance-blocked restart is still truthy.
-        result = await updates._restart_gateway(state, force=True, admission_held=held)
+        result = await updates._restart_gateway(
+            state, force=True, admission_held=held, overnight=True
+        )
         restarted = result.restarted
     finally:
         # A restart past its point of no return (it closed the sessions) leaves its

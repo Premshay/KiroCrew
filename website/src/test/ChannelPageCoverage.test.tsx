@@ -197,7 +197,7 @@ describe('ChannelPage — message list', () => {
     await renderPage()
     await userEvent.click(screen.getByRole('button', { name: /Approve/ }))
     await waitFor(() => expect(vi.mocked(api).channelApproveAgent)
-      .toHaveBeenCalledWith('ch1', 'a1', 'approved', undefined, undefined))
+      .toHaveBeenCalledWith('ch1', 'a1', 'approved', undefined, undefined, undefined))
   })
 
   it('hides the per-command tiers on a non-shell approval card', async () => {
@@ -249,7 +249,7 @@ describe('ChannelPage — message list', () => {
     const cmdItem = items.find(b => b.textContent?.includes('rm -rf build'))!
     fireEvent.click(cmdItem)
     await waitFor(() => expect(vi.mocked(api).channelApproveAgent)
-      .toHaveBeenCalledWith('ch1', 'a1', 'trust_command', 'rm -rf build', undefined))
+      .toHaveBeenCalledWith('ch1', 'a1', 'trust_command', 'rm -rf build', undefined, undefined))
   })
 
   it('forwards the trust_base pattern from the trust dropdown', async () => {
@@ -265,7 +265,7 @@ describe('ChannelPage — message list', () => {
     const baseItem = items.find(b => b.textContent?.includes('commands'))!
     fireEvent.click(baseItem)
     await waitFor(() => expect(vi.mocked(api).channelApproveAgent)
-      .toHaveBeenCalledWith('ch1', 'a1', 'trust_base', 'rm *', undefined))
+      .toHaveBeenCalledWith('ch1', 'a1', 'trust_base', 'rm *', undefined, undefined))
   })
 
   it('restores the live card when a command trust decision is refused', async () => {
@@ -317,7 +317,7 @@ describe('ChannelPage — message list', () => {
     await renderPage()
     await userEvent.click(screen.getByRole('button', { name: 'Trust all tools in this channel — persists across restarts' }))
     await waitFor(() => expect(vi.mocked(api).channelApproveAgent)
-      .toHaveBeenCalledWith('ch1', 'a1', 'trust', undefined, undefined))
+      .toHaveBeenCalledWith('ch1', 'a1', 'trust', undefined, undefined, undefined))
     // Legacy cards must never send a command-scoped action.
     for (const call of vi.mocked(api).channelApproveAgent.mock.calls) {
       expect(['approved', 'rejected', 'trust']).toContain(call[2])

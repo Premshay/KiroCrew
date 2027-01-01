@@ -907,12 +907,8 @@ async def _on_subagent_activity(turn: _ChatTurn, event) -> None:
             if child_info is not None:
                 _native_tc_card[event.tool_call_id] = str(child_info["id"])
         return
-    # kiro-cli's _kiro.dev/session/update tags a sub-agent's inner
-    # tool call with its sessionId. This ALWAYS arrives before the
-    # corresponding flat tool_call/tool_call_update, so building the
-    # toolCallId->card map here lets those flat events (which carry
-    # the full tool title AND the real output) attribute to the
-    # right sub-agent card.
+    # Claude may first name the child on an update. Attribute the held
+    # announcement only once its card mapping is known.
     _sid = event.sub_session_id
     if _sid and event.tool_call_id:
         # A child's call whether or not it has a card: the directive refusal
