@@ -330,6 +330,7 @@ export function MentionInput({
         value={value}
         onChange={handleChange}
         rows={1}
+        data-composer-editor=""
         aria-label={i18nT('pages.channelPage.message_the_channel')}
         className="w-full bg-bg-elevated border border-border rounded-md px-3 py-2 text-text text-sm font-body outline-hidden flex-1 transition-colors focus-ring resize-none"
         placeholder={i18nT('pages.channelPage.message_the_channel_type_to_mention')}
@@ -1545,8 +1546,8 @@ export default function ChannelPage() {
                       onOpenThread={() => openThread(msg.id)}
                       onApprove={
                         msg.msgType === 'approval'
-                          ? (action, pattern) =>
-                              api.channelApproveAgent(channel.id, msg.fromId, action, pattern, msg.meta?.approval_id)
+                          ? (action, pattern, reason) =>
+                              api.channelApproveAgent(channel.id, msg.fromId, action, pattern, msg.meta?.approval_id, reason)
                           : undefined
                       }
                     />
@@ -1623,13 +1624,14 @@ export default function ChannelPage() {
                                 agents={channel.agents}
                                 onApprove={
                                   parent.msgType === 'approval'
-                                    ? (action, pattern) =>
+                                    ? (action, pattern, reason) =>
                                         api.channelApproveAgent(
                                           channel.id,
                                           parent.fromId,
                                           action,
                                           pattern,
                                           parent.meta?.approval_id,
+                                          reason,
                                         )
                                     : undefined
                                 }
@@ -1643,13 +1645,14 @@ export default function ChannelPage() {
                                 agents={channel.agents}
                                 onApprove={
                                   msg.msgType === 'approval'
-                                    ? (action, pattern) =>
+                                    ? (action, pattern, reason) =>
                                         api.channelApproveAgent(
                                           channel.id,
                                           msg.fromId,
                                           action,
                                           pattern,
                                           msg.meta?.approval_id,
+                                          reason,
                                         )
                                     : undefined
                                 }

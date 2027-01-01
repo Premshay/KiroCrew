@@ -68,6 +68,8 @@ export interface ApprovalMeta {
   base_command?: string
   name_grants_refused?: string
   approval_id?: string
+  /** "1" when a reason typed with Reject reaches the model for this request. */
+  rejection_reason_accepted?: string
 }
 
 export interface AttachRequest {
@@ -313,6 +315,7 @@ export function approvalCardProps(msg: Pick<ChannelMessage, 'content' | 'fromRol
   hasCommand: boolean
   baseCommand?: string
   baseDerivable?: boolean
+  takesReason?: boolean
 } {
   const meta = msg.meta
   if (meta) {
@@ -322,6 +325,8 @@ export function approvalCardProps(msg: Pick<ChannelMessage, 'content' | 'fromRol
       hasCommand: meta.command_grantable === '1',
       baseCommand: meta.base_command || undefined,
       baseDerivable: meta.base_derivable === '1',
+      // The server's word that a reason typed with Reject reaches the model.
+      ...(meta.rejection_reason_accepted === '1' ? { takesReason: true } : {}),
     }
   }
   const title = approvalToolTitle(msg.content)
@@ -358,7 +363,7 @@ export function MessageBubble({
   agents: ChannelAgent[]
   onReply?: () => void
   onOpenThread?: () => void
-  onApprove?: (action: string, pattern?: string) => Promise<unknown>
+  onApprove?: (action: string, pattern?: string, reason?: string) => Promise<unknown>
 }) {
   const isHuman = msg.fromId === 'human'
   const approvalMode = useAppSelector((s: RootState) => s.dashboard.approvalMode)

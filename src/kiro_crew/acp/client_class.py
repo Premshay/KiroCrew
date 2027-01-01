@@ -43,6 +43,7 @@ from kiro_crew.acp._dispatch import (
     InFlightIdSet,
     NativeCompactionStates,
     SessionNoticeState,
+    TextNotice,
 )
 from kiro_crew.acp.client_model_selection import ACP_EFFORT_CONFIG_IDS, acp_config_option
 from kiro_crew.acp.client_permissions import _scrub_observed
@@ -852,6 +853,7 @@ class AcpClient:
         # The folders this spawn handed its wrap as its own (project, scratch).
         self._spawn_write_dirs: tuple[str, ...] = ()  # set by the launch tail
         self._spawn_sandbox_tier = ""  # set by the launch tail
+        self._applied_sandbox_tier = ""  # set by the launch tail
         self._ssh_auth_sock_forwarded = False  # set by the launch tail
         self._child_env_names: frozenset[str] = frozenset()  # set by the launch tail
         self._jsonl_pos: int = 0  # track read position in session JSONL for tool results
@@ -1343,9 +1345,9 @@ class AcpClient:
         calls. Reached only where ``_ends_background_only_turns`` is True."""
         return None
 
-    def _harness_compaction_event(self, chunk: str) -> AcpEvent | None:
-        """The compaction event a text chunk carries, or None: on this class a text
-        chunk is only text."""
+    def _harness_text_notice(self, chunk: str, msg: JsonRpcMessage) -> TextNotice | None:
+        """The backend notice the text chunk of frame *msg* is, or None: on this class a
+        text chunk is only text."""
         return None
 
     def _settle_harness_compaction(self, reason: str) -> AcpEvent | None:
@@ -1483,6 +1485,13 @@ class AcpClient:
         this session (see ``session_allocation._collect_parent_runtime_kwargs``).
         """
         return self._shared_scratch or self._scratch_dir
+
+    @property
+    def sandbox_level(self) -> str:
+        """The live process's recorded sandbox tier; empty when not known or not running."""
+        from kiro_crew.mcp_gateway.runtime_confinement import applied_sandbox_level
+
+        return applied_sandbox_level(self)
 
     @property
     def sandbox_mode(self) -> str:

@@ -473,6 +473,9 @@ class ChannelAgent:
     _pending_approval_id: str = field(default="", repr=False)
     #: The mode whose switch answered the waiting card, ``""`` when a person did.
     _approval_answered_by: str = field(default="", repr=False)
+    # The reason typed with Reject, kept by the approve endpoint as it settles the Future;
+    # the card takes it as its wait ends (``channel_approval_card``).
+    _rejection_reason: str = field(default="", repr=False)
     # The provider's text when the last lost-session verdict was a credential
     # failure ("" otherwise), so the recovery notices can name the real cause.
     _credential_error: str = field(default="", repr=False)

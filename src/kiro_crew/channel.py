@@ -80,7 +80,11 @@ from kiro_crew.constants import (
     DENY_CAUSE_SURFACE_POLICY,
 )
 from kiro_crew.credential_errors import KIRO_PROFILE_GONE_TEXT, KIRO_REFUSED_TEXT
-from kiro_crew.deny_notice import DENY_CAUSE_APPROVAL_DEFERRED, host_reject_kwargs
+from kiro_crew.deny_notice import (
+    DENY_CAUSE_APPROVAL_DEFERRED,
+    host_reject_kwargs,
+    person_reject_kwargs,
+)
 from kiro_crew.late_approvals import ApprovalDeferred
 from kiro_crew.llm_helpers import (  # noqa: F401 - preserved facade import
     SESSION_NOT_FOUND_GIVE_UP_TEXT,
@@ -100,10 +104,10 @@ from kiro_crew.messaging.renderer import (  # noqa: F401 - preserved facade impo
     redaction_notice,
 )
 from kiro_crew.safety_override import safety_override
-from kiro_crew.trust_patterns import (
+from kiro_crew.trust_patterns import (  # noqa: F401 - preserved facade import
     extract_base_command,
     extract_bash_command,
-)  # noqa: F401 - preserved facade import
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1798,6 +1802,8 @@ async def _stream_task(
                     "base_command": _base_binary or "",
                     "name_grants_refused": "1" if _grants_refused else "",
                 }
+                if getattr(event, "takes_rejection_reason", False) is True:
+                    approval_meta["rejection_reason_accepted"] = "1"
 
                 async def _answered_already(
                     event: Any = event, cmd: str = _cmd, no_profile: bool = _no_profile
@@ -1892,7 +1898,9 @@ async def _stream_task(
                         cause=DENY_CAUSE_APPROVAL_TIMEOUT,
                         title=event.text or event.title or "",
                     )
-                await client.reject_tool(event.request_id)
+                await client.reject_tool(
+                    event.request_id, **person_reject_kwargs(event, answer.reason)
+                )
 
             elif event.kind == EVENT_COMPLETE:
                 # A turn the backend never finished is not the agent's reply:

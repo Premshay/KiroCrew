@@ -345,6 +345,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _DEV_MODE_CONFIRM_FLAG,
         _DIR_LOOP_BODY_PROGRAMS,
         _ENV_ASSIGN_PREFIX_RE,
+        _GLUED_ASSIGNMENT_RE,
         _HEREDOC_DATA_PROGRAMS,
         _HEREDOC_OPENER_RE,
         _PYTHON_INERT_OPTIONS,
@@ -379,6 +380,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _powershell_tokens,
         _python_stdin_program,
         _quoted_assignment_scripts,
+        _reads_glued_assignments,
         _self_cli_operands,
         _self_floor_can_fire,
         _self_frames,
@@ -390,6 +392,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _self_token_frames,
         _SelfModuleScan,
         _shell_payload_sources,
+        _spaced_glued_assignments,
         _static_substitution_output,
         reads_quoted_separators,
     )
