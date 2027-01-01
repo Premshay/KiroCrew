@@ -14,13 +14,37 @@ from kiro_crew import agent_state
 from kiro_crew.agent_capabilities import CapabilityError, _digest
 
 
+class CrewExtendedSpec(dict[str, Any]):
+    """A session's spec plus servers Crew itself mounted for that one session.
+
+    A Bot's own chat gets its channel and app servers on top of its saved file, so
+    the spec it runs is not the one saved. :attr:`declared` is the same parse before
+    those additions, the value the saved intent is compared with. A copy of this
+    mapping is a plain spec and is compared whole, so losing it refuses, never passes.
+    """
+
+    declared: dict[str, Any] | None = None
+
+    @classmethod
+    def of(cls, spec: dict[str, Any], declared: dict[str, Any]) -> dict[str, Any]:
+        """*spec* carrying *declared*, or *declared* itself when nothing was added."""
+        if spec == declared:
+            return declared
+        extended = cls(spec)
+        extended.declared = declared
+        return extended
+
+
 def consumed_spec_matches(spec: dict[str, Any] | None, intent: dict[str, Any]) -> bool:
     """Whether the spec a session CONSUMED is the one the saved intent materialized.
 
     The spec must be the projection's own parse, the one the session's array was
     built from, never a re-read after startup: a re-read proves the file, not the
-    session.
+    session. Servers Crew mounted for this session alone are not part of the saved
+    intent, so they are left out (:class:`CrewExtendedSpec`).
     """
+    if isinstance(spec, CrewExtendedSpec) and spec.declared is not None:
+        spec = spec.declared
     return spec is not None and _digest(spec) == intent.get("materialized")
 
 
